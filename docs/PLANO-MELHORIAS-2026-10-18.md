@@ -80,7 +80,9 @@ Feito, com a caixa "Ajuste manual" na área das chapas: selecionar, arrastar (ve
 - **Fixar e reencaixar o resto:** peças posicionadas à mão podem ser fixadas (cadeado); "Reencaixar" roda o motor com elas como obstáculos (o motor passa a aceitar peças fixas por chapa, que ocupam a grade antes da busca).
 - Desfazer/refazer (Ctrl+Z / Ctrl+Y). O encaixe salvo guarda as posições manuais; exportação e relatório usam o que está na tela.
 
-## Fase 6 — Chapa desenhada (formato livre)
+## Fase 6 — Chapa desenhada (formato livre) — FEITA em 18/10, sem arco nem raio
+
+O editor tem retângulo, lado por medida e ângulo, cotas editáveis, tabela de vértices, chanfro, recortes retangulares e importação de contorno DXF/DWG/SVG. O desenho fica em `settings.sheets` e é escolhido em "Chapa padrão". O motor recebe as áreas bloqueadas (`block`), tanto no Rust quanto no `nest.py`, e a margem vale até o contorno e os recortes. O ajuste manual, a tela, o relatório, o DXF, o SVG e o EPS chapa por chapa usam o contorno real. Fora: arco e raio no canto, ímã na grade do editor e desfazer no editor. No "todas em um arquivo", a moldura continua retangular. O motor do navegador recusa chapa desenhada. Teste: `tests/test_shape.py`.
 
 - Em Encaixar, **"Nova chapa…"** abre um editor 2D:
   - Ferramentas: retângulo por medida, linha por comprimento + ângulo (digitado, como no CAD), arco, recorte (furo/defeito da chapa) e chanfro/raio no canto.

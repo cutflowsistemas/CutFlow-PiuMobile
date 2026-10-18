@@ -100,11 +100,24 @@ def _lin(rings, f):
     return [[list(f(float(p[0]), float(p[1]))) for p in r] for r in rings]
 
 
+def _shape_block(g: dict) -> list:
+    """Chapa desenhada (shape: contorno e recortes, em mm da chapa) vira áreas bloqueadas para o
+    motor: o que fica entre um retângulo bem maior que a chapa e o contorno, e cada recorte."""
+    sh = g.get("shape")
+    if not isinstance(sh, dict) or len(sh.get("outline") or []) < 3:
+        return []
+    w, h, far = float(g.get("w", 0)), float(g.get("h", 0)), 1000.0
+    big = [[-far, -far], [w + far, -far], [w + far, h + far], [-far, h + far]]
+    return [[big, sh["outline"]]] + [[r] for r in sh.get("holes") or [] if len(r) >= 3]
+
+
 def orient(payload: dict):
     """Devolve (payload para o motor, função que traz o resultado de volta à chapa real)."""
     sx, sy = START.get(str(payload.get("start") or "bl"), (False, False))
     rows = payload.get("dir") == "row"
     par = bool(payload.get("parallel"))
+    if any(isinstance(g, dict) and g.get("shape") for g in payload.get("groups", {}).values()):
+        payload = dict(payload, groups={k: dict(g, block=_shape_block(g)) for k, g in payload["groups"].items()})
     if not (sx or sy or rows or par) or "order" in payload:
         same = lambda res: res
         same.group = lambda key, res: res   # a prévia do motor também passa por aqui
@@ -131,7 +144,13 @@ def orient(payload: dict):
             it["rings"] = _lin(rings, to_e)
             items.append(it)
         w, h = float(g.get("w", 0)), float(g.get("h", 0))
-        groups[key] = dict(g, items=items, w=h if rows else w, h=w if rows else h)
+        # áreas bloqueadas estão em mm da chapa: espelhar é refletir dentro dela, não em torno de 0
+        if rows:
+            at = lambda u, v, w=w, h=h: [h - v if sy else v, w - u if sx else u]
+        else:
+            at = lambda u, v, w=w, h=h: [w - u if sx else u, h - v if sy else v]
+        block = [[[at(float(p[0]), float(p[1])) for p in r] for r in rs] for rs in g.get("block") or []]
+        groups[key] = dict(g, items=items, w=h if rows else w, h=w if rows else h, block=block)
     k = sx + sy + rows
     real = {key: (float(g.get("w", 0)), float(g.get("h", 0))) for key, g in payload.get("groups", {}).items()}
     eng_rings = {key: {it["id"]: it["rings"] for it in g["items"]} for key, g in groups.items()}

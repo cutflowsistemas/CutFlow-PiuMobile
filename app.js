@@ -375,7 +375,7 @@ function cancelNest(){if(!NEST.busy)return;NEST.run++;NEST.busy=false;
   JOB=null;progHide();$('#go').disabled=false;$('#nmsg').className='msg w';$('#nmsg').textContent='Encaixe interrompido: o projeto mudou.'}
 async function serverNest(o,run){
   const G=groupsOf(),groups={},byId={},secs=+$('#secs').value,nGroups=Object.keys(G).length;
-  for(const k in G){const items=[];G[k].forEach(p=>{byId[p.id]=p;for(let i=0;i<p.qty;i++)items.push({id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',...(p.gap!=null?{gap:p.gap}:{}),...(p.mar!=null?{mar:p.mar}:{}),...(p.product?{prod:p.product,rank:p.rank||0}:{})})});groups[k]={w:S.groups[k].w,h:S.groups[k].h,items}}
+  for(const k in G){const items=[];G[k].forEach(p=>{byId[p.id]=p;for(let i=0;i<p.qty;i++)items.push({id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',...(p.gap!=null?{gap:p.gap}:{}),...(p.mar!=null?{mar:p.mar}:{}),...(p.product?{prod:p.product,rank:p.rank||0}:{})})});groups[k]={w:S.groups[k].w,h:S.groups[k].h,items,...(S.groups[k].shape?{shape:{outline:S.groups[k].shape.outline,holes:S.groups[k].shape.holes||[]}}:{})}}
   const r=await sfetch('/api/nest/start',{method:'POST',body:JSON.stringify({...o,seconds:secs,groups})});
   if(!r.ok)throw Error(await r.text());
   const id=(await r.json()).id;
@@ -415,7 +415,7 @@ function takeSnap(o,engine){
 }
 /* ---------- encaixe salvo no projeto ---------- */
 /* Só posições são gravadas (peça, x, y, ângulo, espelho); o contorno é refeito a partir da peça ao abrir. */
-const nestSig=()=>{const G=groupsOf();return JSON.stringify([S.parts.filter(p=>p.on).map(p=>[p.id,p.qty,p.mat,p.th,p.mirror,p.rot,p.sig]),Object.keys(G).sort().map(k=>[k,(S.groups[k]||{}).w,(S.groups[k]||{}).h])])};
+const nestSig=()=>{const G=groupsOf();return JSON.stringify([S.parts.filter(p=>p.on).map(p=>[p.id,p.qty,p.mat,p.th,p.mirror,p.rot,p.sig]),Object.keys(G).sort().map(k=>[k,(S.groups[k]||{}).w,(S.groups[k]||{}).h,JSON.stringify((S.groups[k]||{}).shape||null)])])};
 function packNest(){const o={};for(const k in S.res){const g=S.res[k];o[k]={sheets:g.sheets.map(sh=>sh.placed.map(q=>({id:q.it.id,x:q.x,y:q.y,a:q.a,mi:q.mi?1:0}))),fail:(g.fail||[]).map(p=>p.id),failWhy:g.failWhy||[],ext:g.ext||null,gapMin:g.gapMin??null,marMin:g.marMin??null,gapOk:g.gapOk??null,workers:g.workers||null,iters:g.iters||0}}return o}
 function unpackNest(R){const byId=new Map(S.parts.map(p=>[p.id,p])),need=id=>{const it=byId.get(id);if(!it)throw Error('peça ausente');return it},o={};
   for(const k in R){const g=R[k];o[k]={sheets:g.sheets.map(sh=>({placed:sh.map(q=>{const it=need(q.id),t=tf(it.rings,q.a,q.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:q.x,y:q.y,a:q.a,mi:q.mi}})})),fail:g.fail.map(need),failWhy:g.failWhy||[],ext:g.ext||undefined,gapMin:g.gapMin??undefined,marMin:g.marMin??undefined,gapOk:g.gapOk??undefined,workers:g.workers||undefined,iters:g.iters||0}}
@@ -426,7 +426,7 @@ function applySnap(sn){if(!sn||!sn.opt)return;const o=sn.opt;
   if(sn.rules)$('#mix').checked=sn.rules.mix!==false;if(o.srv!=null)$('#srv').checked=!!o.srv;
   if(sn.preset&&loadPresets().some(p=>p.id===sn.preset.id))S.activePreset={id:sn.preset.id,name:sn.preset.name};$('#gmOver').checked=!!o.override;gapLock();
   const m=curProj();if(m&&o.seq!=null){m.seq=!!o.seq;m.near=!!o.near}
-  for(const k in sn.groups||{}){const g=sn.groups[k];if(g&&+g.w>0&&+g.h>0){S.groups[k]={w:+g.w,h:+g.h};S.sheetMemory&&(S.sheetMemory[k]={w:+g.w,h:+g.h})}}}
+  for(const k in sn.groups||{}){const g=sn.groups[k];if(g&&+g.w>0&&+g.h>0){S.groups[k]={w:+g.w,h:+g.h,...(g.shape?{shape:g.shape}:{})};S.sheetMemory&&(S.sheetMemory[k]=S.groups[k])}}}
 function snapText(sn){if(!sn||!sn.opt)return'';const o=sn.opt,t=v=>v>=60?(v/60)+' min':v+' s';
   return['Espaço '+o.gap+' mm','margem '+o.mar+' mm'+(o.override?' (alterados; preset '+o.presetGap+' / '+o.presetMar+' mm)':''),sn.rotLabel||('giro '+o.rot),'resolução '+(sn.askedCs||o.cs)+' mm',startText(o),o.parallel?'peças paralelas':'','tempo '+t(o.secs),o.fill===false?'sem encaixe nos furos':'encaixe nos furos',
     o.seq?'ordem da lista':'',o.near?'produtos juntos':'',...Object.entries(sn.groups||{}).map(([k,g])=>k+' '+g.w+'×'+g.h)].filter(Boolean).join(' · ')}
@@ -473,6 +473,7 @@ async function nestRun(run){
       /* só cai para o navegador com o servidor desligado; erro do servidor (400, 429, falha no job) é mostrado e para */
       if(e.message!==OFF){status(e.message||'Falha no encaixe do servidor.',true);return}
       $('#nmsg').className='msg w';$('#nmsg').textContent='Servidor indisponível ('+e.message+'); usando o motor do navegador…';await new Promise(r=>setTimeout(r,800))}}
+  if(Object.keys(groupsOf()).some(k=>S.groups[k]&&S.groups[k].shape)){status('Chapa desenhada só encaixa no motor do servidor. Ligue o servidor e encaixe de novo.',true);return}
   const asked=o.cs;o.cs=Math.max(o.cs,3);const out={};const keys=Object.keys(groupsOf());let k=0;
   for(const key of keys){const g=S.groups[key],items=[];groupsOf()[key].forEach(p=>{for(let i=0;i<p.qty;i++)items.push(p)});
     $('#nmsg').textContent=`Encaixando ${key} (${++k}/${keys.length})…`;await new Promise(r=>setTimeout(r,20));if(run!==NEST.run)return;
@@ -794,11 +795,13 @@ const gk=p=>p.mat+' · '+p.th+' mm';
 function sheetOptions(k,g){
   const lk=k.toLowerCase(),mine=p=>p.mat&&presetKey(p).toLowerCase()===lk;
   const ps=loadPresets().filter(p=>+p.w>0&&+p.h>0).sort((a,b)=>mine(b)-mine(a));
-  const hit=ps.find(p=>mine(p)&&+p.w===g.w&&+p.h===g.h);
+  const hit=g.shape?null:ps.find(p=>mine(p)&&+p.w===g.w&&+p.h===g.h);
   const sizes=[[2750,1840],[2750,1850],[2440,1220],[3000,1250],[3000,1500]];
-  return '<option value="">Personalizada</option>'+
+  const ms=sheetModels();
+  return `<option value="" ${g.shape?'':'selected'}>Personalizada</option>`+
+    (ms.length?'<optgroup label="Chapas desenhadas">'+ms.map(m=>`<option value="s:${esc(m.id)}" ${g.shape&&g.shape.id===m.id?'selected':''}>${esc(m.name)}</option>`).join('')+'</optgroup>':'')+
     (ps.length?'<optgroup label="Presets">'+ps.map(p=>`<option value="p:${esc(p.id)}" ${p===hit?'selected':''}>${esc(p.name)} · ${esc(+p.w)}×${esc(+p.h)} mm</option>`).join('')+'</optgroup>':'')+
-    '<optgroup label="Medidas comuns">'+sizes.map(([w,hh])=>`<option value="${w}x${hh}" ${!hit&&g.w===w&&g.h===hh?'selected':''}>${w}×${hh} mm</option>`).join('')+'</optgroup>'}
+    '<optgroup label="Medidas comuns">'+sizes.map(([w,hh])=>`<option value="${w}x${hh}" ${!hit&&!g.shape&&g.w===w&&g.h===hh?'selected':''}>${w}×${hh} mm</option>`).join('')+'</optgroup>'}
 function groupsOf(){const o={};S.parts.filter(p=>p.on).forEach(p=>(o[gk(p)]||(o[gk(p)]=[])).push(p));return o}
 const path=rs=>rs.map(r=>'M'+r.map(p=>p[0].toFixed(1)+' '+(-p[1]).toFixed(1)).join('L')+'Z').join('');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -868,9 +871,10 @@ function renderCore(){
   $('#pvInfo').textContent=S.parts.length&&(PV.q||PV.f)?'Mostrando '+shown+' de '+S.parts.length+' peças'+(fl?' · '+fl:'')+(PV.q?' · busca "'+PV.q+'"':''):'';
   if(fk){const el=$(`#parts .part[data-i="${fk[0]}"] [data-f="${fk[1]}"]`);if(el&&!el.disabled)el.focus({preventScroll:true})}$('#panel').scrollTop=pst;$('.mid').scrollTop=mst;
   const G=groupsOf();
-  Object.keys(G).forEach(k=>{if(!S.groups[k]){const mem=S.sheetMemory&&S.sheetMemory[k];if(mem&&+mem.w>0&&+mem.h>0)S.groups[k]={w:+mem.w,h:+mem.h};else{const t=+k.split('· ')[1].replace(' mm','');const mdf=/mdf|mdp|compens/i.test(k);S.groups[k]=mdf?{w:2750,h:1840}:{w:3000,h:t>=6?1500:1250}}}});
+  Object.keys(G).forEach(k=>{if(!S.groups[k]){const mem=S.sheetMemory&&S.sheetMemory[k];if(mem&&+mem.w>0&&+mem.h>0)S.groups[k]={w:+mem.w,h:+mem.h,...(mem.shape?{shape:mem.shape}:{})};else{const t=+k.split('· ')[1].replace(' mm','');const mdf=/mdf|mdp|compens/i.test(k);S.groups[k]=mdf?{w:2750,h:1840}:{w:3000,h:t>=6?1500:1250}}}});
   $('#groups').innerHTML=Object.keys(G).map(k=>{const g=S.groups[k],q=G[k].reduce((s,p)=>s+p.qty,0),a=G[k].reduce((s,p)=>s+p.A*p.qty,0)/1e6;
-   return`<div class="grp" data-k="${esc(k)}"><div class="t">${esc(k)} <span>${q} un · ${a.toFixed(2)} m²</span></div><label class="f">Chapa padrão<select data-preset>${sheetOptions(k,g)}</select></label><div class="row3"><label class="f">Comprimento<input type="number" data-g="w" value="${esc(g.w)}" aria-label="Comprimento da chapa ${esc(k)}"></label><label class="f">Largura<input type="number" data-g="h" value="${esc(g.h)}" aria-label="Largura da chapa ${esc(k)}"></label></div></div>`}).join('')||'<div class="msg">Sem grupos ainda.</div>';
+   return`<div class="grp" data-k="${esc(k)}"><div class="t">${esc(k)} <span>${q} un · ${a.toFixed(2)} m²</span></div><label class="f">Chapa padrão<select data-preset>${sheetOptions(k,g)}</select></label><div class="row3"><label class="f">Comprimento<input type="number" data-g="w" value="${esc(g.w)}"${g.shape?' readonly':''} aria-label="Comprimento da chapa ${esc(k)}"></label><label class="f">Largura<input type="number" data-g="h" value="${esc(g.h)}"${g.shape?' readonly':''} aria-label="Largura da chapa ${esc(k)}"></label></div>
+     <div class="grp-sh">${g.shape?`<span>Desenhada: ${esc(g.shape.name)} · ${esc(nfmt(sheetArea(g)/1e6,2))} m² úteis</span><button type="button" data-sh-edit>Editar desenho</button>`:''}<button type="button" data-sh-new>Desenhar chapa…</button></div></div>`}).join('')||'<div class="msg">Sem grupos ainda.</div>';
   renderLegend();updateColorButtons();
   const R=S.res,tabs=R?Object.keys(R):[];if(R&&!R[S.tab])S.tab=tabs[0];
   $('#tabs').innerHTML=tabs.map(k=>`<button type="button" class="tab ${k===S.tab?'on':''}" data-t="${esc(k)}">${esc(k)}</button>`).join('');
@@ -880,7 +884,7 @@ function renderCore(){
   const sv=S.savedNest,old=savedNestStale();$('#nestSave').disabled=!ready;$('#nestOpen').disabled=!sv||old;
   $('#nestInfo').className='msg'+(old?' w':'');$('#nestInfo').textContent=sv?'Encaixe salvo em '+whenLabel(sv.savedAt)+' · '+sv.sheets+' chapa(s).'+(old?' As peças ou chapas mudaram desde então: ele não pode mais ser aberto.':''):'Nenhum encaixe salvo neste projeto.';
   if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else stage.innerHTML='<div class="empty"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</div>';return}
-  const gr=R[S.tab],g=S.groups[S.tab];let tot=0,ar=0,ns=0;Object.keys(R).forEach(k=>{ns+=R[k].sheets.length;const gg=S.groups[k];ar+=R[k].sheets.length*gg.w*gg.h;tot+=used(R[k])});
+  const gr=R[S.tab],g=S.groups[S.tab];let tot=0,ar=0,ns=0;Object.keys(R).forEach(k=>{ns+=R[k].sheets.length;const gg=S.groups[k];ar+=R[k].sheets.length*sheetArea(gg);tot+=used(R[k])});
   /* folga medida pelo motor do servidor depois da compactação (o motor do navegador não mede) */
   const fol=gr.gapMin!=null?` · folga medida <b>${esc(nfmt(gr.gapMin,2))} mm</b>`+(gr.marMin!=null?` · margem <b>${esc(nfmt(gr.marMin,2))} mm</b>`:''):'';
   $('#kpi').innerHTML=(ns?`<b>${ns}</b> chapa${ns>1?'s':''} · aproveitamento <b>${(tot/ar*100).toFixed(1)}%</b>`:`<b>0</b> chapas · nada encaixado`)+fol;
@@ -893,7 +897,7 @@ function renderCore(){
   const play=stage.dataset.sheetSig!==sig||(done==='1'&&stage.dataset.sheetDone!=='1');
   stage.dataset.sheetSig=sig;stage.dataset.sheetDone=done;stage.classList.remove('sheets-in');stage.classList.toggle('manual',!!(S.manual&&S.snap));
   stage.innerHTML=(warn?`<div class="msg w" style="margin-bottom:8px">${esc(warn)}</div>`:'')+legendBar()+manualBar(gr)+gr.sheets.map((sh,si)=>{
-    const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/(g.w*g.h)*100;
+    const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/sheetArea(g)*100;
     return`<div class="sheetbox" style="--i:${Math.min(si,8)}"><div class="hd"><b>Chapa ${si+1}</b><span>${esc(g.w)}×${esc(g.h)} mm</span><span>${sh.placed.length} ${sh.placed.length===1?'peça':'peças'}</span>${gr.ext&&gr.ext[si]!=null?`<span>usado ${esc(gr.ext[si])} mm</span>`:''}<span class="bar"><i style="width:${Math.max(0,Math.min(100,u))}%"></i></span><b>${u.toFixed(1)}%</b></div><div class="cv">${sheetSVG(sh,g,false,si)}</div></div>`}).join('');
   if(play){void stage.offsetWidth;stage.classList.add('sheets-in')}}
 /* si (só na tela): índice da chapa, para o encaixe manual achar a peça clicada */
@@ -903,8 +907,89 @@ function sheetSVG(sh,g,plain,si){
     const col=partColor(p.it);
     return `<path${man?` class="pc${pi===sel?' sel':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
   }).join('');
+  if(g.shape){const sp=`<path d="${path([g.shape.outline,...(g.shape.holes||[])])}" fill="${plain?'#fff':'var(--sheet)'}" fill-rule="evenodd" stroke="${plain?'#000':'currentColor'}" stroke-opacity=".5" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+    return `<svg${man?` data-si="${si}"`:''} viewBox="-20 ${esc(-g.h-20)} ${esc(g.w+40)} ${esc(g.h+40)}" xmlns="http://www.w3.org/2000/svg">${sp}${body}</svg>`}
   return `<svg${man?` data-si="${si}"`:''} viewBox="-20 ${esc(-g.h-20)} ${esc(g.w+40)} ${esc(g.h+40)}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="${esc(-g.h)}" width="${esc(g.w)}" height="${esc(g.h)}" fill="${plain?'#fff':'none'}" stroke="${plain?'#000':'currentColor'}" stroke-opacity=".5" stroke-width="2"/>${body}</svg>`;
 }
+/* ---------- chapa desenhada ----------
+   Modelos em settings.sheets: {id, name, outline:[[x,y]...], holes:[[[x,y]...]...]}, em mm, canto inferior
+   esquerdo em (0, 0). A chapa do grupo leva uma cópia em S.groups[k].shape (o encaixe salvo fica completo). */
+const sheetModels=()=>{const st=S.store.settings;if(!Array.isArray(st.sheets))st.sheets=[];return st.sheets};
+const ringArea=r=>r.reduce((a,p,i)=>{const q=r[(i+1)%r.length];return a+p[0]*q[1]-q[0]*p[1]},0)/2;
+/* área útil para o aproveitamento: o contorno desenhado menos os recortes */
+const sheetArea=g=>g.shape?Math.abs(ringArea(g.shape.outline))-(g.shape.holes||[]).reduce((a,h)=>a+Math.abs(ringArea(h)),0):g.w*g.h;
+const shapeOf=m=>{const xs=m.outline.map(p=>p[0]),ys=m.outline.map(p=>p[1]);return{w:Math.max(...xs),h:Math.max(...ys),shape:{id:m.id,name:m.name,outline:m.outline.map(p=>[+p[0],+p[1]]),holes:(m.holes||[]).map(r=>r.map(p=>[+p[0],+p[1]]))}}};
+const SH={k:null,id:null,pts:[],holes:[]};
+const segX=(a,b,c,d)=>{const o=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return o(a,b,c)*o(a,b,d)<-1e-9&&o(c,d,a)*o(c,d,b)<-1e-9};
+const ptIn=(q,r)=>{let c=false;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];if((a[1]>q[1])!==(b[1]>q[1])&&q[0]<a[0]+(q[1]-a[1])/(b[1]-a[1])*(b[0]-a[0]))c=!c}return c};
+function shProblem(){const P=SH.pts,n=P.length;if(n<3)return 'O contorno precisa de pelo menos 3 vértices.';
+  if(Math.abs(ringArea(P))<1)return 'O contorno não tem área.';
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){if(Math.abs(i-j)<=1||(i===0&&j===n-1))continue;if(segX(P[i],P[(i+1)%n],P[j],P[(j+1)%n]))return 'O contorno se cruza entre os lados '+(i+1)+' e '+(j+1)+'.'}
+  for(const[hi,h]of SH.holes.entries()){if(!h.every(p=>ptIn(p,P)))return 'O recorte '+(hi+1)+' sai do contorno.';
+    for(let i=0;i<h.length;i++)for(let j=0;j<n;j++)if(segX(h[i],h[(i+1)%h.length],P[j],P[(j+1)%n]))return 'O recorte '+(hi+1)+' cruza o contorno.'}
+  return ''}
+function openSheetEditor(k,id){const own=S.groups[k]&&S.groups[k].shape,m=id?sheetModels().find(x=>x.id===id)||(own&&own.id===id?own:null):null;SH.k=k;SH.id=m?m.id:null;
+  const g=S.groups[k]||{w:2750,h:1840};$('#shName').value=m?m.name:'Chapa '+(sheetModels().length+1);$('#shW').value=g.w;$('#shH').value=g.h;
+  SH.pts=m?m.outline.map(p=>[+p[0],+p[1]]):[[0,0],[g.w,0],[g.w,g.h],[0,g.h]];SH.holes=m?(m.holes||[]).map(r=>r.map(p=>[+p[0],+p[1]])):[];
+  $('#shDel').hidden=!(m&&sheetModels().includes(m));renderSheetEditor();showModal('shModal','#shName')}
+const r1=v=>Math.round(v*10)/10;
+function renderSheetEditor(){const P=SH.pts,n=P.length;
+  $('#shEdges').innerHTML=P.map((p,i)=>{if(n<2)return '';const q=P[(i+1)%n];if(i===n-1&&n<3)return '';const L=Math.hypot(q[0]-p[0],q[1]-p[1]),a=Math.atan2(q[1]-p[1],q[0]-p[0])*180/Math.PI;
+    return `<div class="sh-row"><span>Lado ${i+1}</span><input type="number" min="0.1" step="0.1" data-shl="${i}" value="${esc(r1(L))}" aria-label="Medida do lado ${i+1} (mm)"><span>${esc(r1((a+360)%360))}°</span></div>`}).join('');
+  $('#shVerts').innerHTML=P.map((p,i)=>`<div class="sh-row"><span>V${i+1}</span><input type="number" step="0.1" data-shx="${i}" value="${esc(r1(p[0]))}" aria-label="X do vértice ${i+1}"><input type="number" step="0.1" data-shy="${i}" value="${esc(r1(p[1]))}" aria-label="Y do vértice ${i+1}"><button type="button" data-shvdel="${i}" aria-label="Apagar vértice ${i+1}">×</button></div>`).join('');
+  $('#shHoles').innerHTML=SH.holes.map((h,i)=>{const xs=h.map(p=>p[0]),ys=h.map(p=>p[1]);return `<div class="sh-row"><span>Recorte ${i+1}</span>${esc(r1(Math.max(...xs)-Math.min(...xs)))}×${esc(r1(Math.max(...ys)-Math.min(...ys)))} mm em (${esc(r1(Math.min(...xs)))}, ${esc(r1(Math.min(...ys)))})<button type="button" data-shhdel="${i}" aria-label="Apagar recorte ${i+1}">×</button></div>`}).join('')||'<div class="msg">Nenhum recorte.</div>';
+  $('#shCv').innerHTML=P.map((_,i)=>`<option value="${i}">V${i+1}</option>`).join('');
+  // desenho com cotas
+  const all=P.concat(...SH.holes),xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),x0=Math.min(0,...xs),y0=Math.min(0,...ys),x1=Math.max(1,...xs),y1=Math.max(1,...ys),sz=Math.max(x1-x0,y1-y0),m=sz*.12,fs=sz/45;
+  const ccw=ringArea(P)>0,cot=P.map((p,i)=>{if(n<2||(i===n-1&&n<3))return '';const q=P[(i+1)%n],L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(L<1e-9)return '';
+    const nx=(q[1]-p[1])/L*(ccw?1:-1),ny=-(q[0]-p[0])/L*(ccw?1:-1),cx=(p[0]+q[0])/2+nx*fs*2.2,cy=(p[1]+q[1])/2+ny*fs*2.2,t=esc(r1(L)),tw=fs*(String(r1(L)).length*.62+.8);
+    return `<g class="sh-cota" data-shc="${i}"><rect x="${cx-tw/2}" y="${-cy-fs*.8}" width="${tw}" height="${fs*1.6}" rx="${fs*.3}"/><text x="${cx}" y="${-cy+fs*.45}" text-anchor="middle" font-size="${fs}">${t}</text></g>`}).join('');
+  $('#shSvg').setAttribute('viewBox',`${x0-m} ${-y1-m} ${x1-x0+2*m} ${y1-y0+2*m}`);
+  $('#shSvg').innerHTML=(n>=2?`<path class="sh-out" d="${path([P,...SH.holes])}" vector-effect="non-scaling-stroke"/>`:'')+
+    P.map((p,i)=>`<circle class="sh-v" cx="${p[0]}" cy="${-p[1]}" r="${fs*.35}"/><text x="${p[0]+fs*.5}" y="${-p[1]-fs*.5}" font-size="${fs*.9}">V${i+1}</text>`).join('')+cot;
+  const bad=shProblem();$('#shMsg').className='msg'+(bad?' w':'');$('#shMsg').textContent=bad||('Área útil '+nfmt(sheetArea({shape:{outline:P,holes:SH.holes}})/1e6,3)+' m² · '+r1(x1-Math.min(...xs))+' × '+r1(y1-Math.min(...ys))+' mm');
+  $('#shOk').disabled=!!bad}
+$('#groups').addEventListener('click',e=>{const b=e.target.closest('[data-sh-new],[data-sh-edit]'),gr=b&&b.closest('.grp');if(!gr)return;
+  const k=gr.dataset.k,g=S.groups[k];openSheetEditor(k,b.hasAttribute('data-sh-edit')&&g&&g.shape?g.shape.id:null)});
+$('#shRect').onclick=()=>{const w=+$('#shW').value,h=+$('#shH').value;if(!(w>0&&h>0))return toast('Informe comprimento e largura.','bad');SH.pts=[[0,0],[w,0],[w,h],[0,h]];renderSheetEditor()};
+$('#shZero').onclick=()=>{SH.pts=[[0,0]];SH.holes=[];renderSheetEditor();$('#shLen').focus()};
+$('#shAdd').onclick=()=>{const L=+$('#shLen').value,a=(+$('#shAng').value||0)*Math.PI/180;if(!(L>0))return toast('Informe a medida do lado.','bad');
+  const p=SH.pts[SH.pts.length-1]||[0,0];SH.pts.push([r1(p[0]+L*Math.cos(a))+0,r1(p[1]+L*Math.sin(a))+0]);renderSheetEditor();$('#shLen').select()};
+$('#shCham').onclick=()=>{const i=+$('#shCv').value,d=+$('#shCd').value,P=SH.pts,n=P.length;if(n<3||!(d>0))return;
+  const v=P[i],a=P[(i-1+n)%n],b=P[(i+1)%n],la=Math.hypot(a[0]-v[0],a[1]-v[1]),lb=Math.hypot(b[0]-v[0],b[1]-v[1]);if(d>=la||d>=lb)return toast('O chanfro é maior que um dos lados do vértice.','bad');
+  P.splice(i,1,[v[0]+(a[0]-v[0])*d/la,v[1]+(a[1]-v[1])*d/la],[v[0]+(b[0]-v[0])*d/lb,v[1]+(b[1]-v[1])*d/lb]);renderSheetEditor()};
+$('#shHadd').onclick=()=>{const x=+$('#shHx').value,y=+$('#shHy').value,w=+$('#shHw').value,h=+$('#shHh').value;if(!(w>0&&h>0))return toast('Informe a medida do recorte.','bad');
+  SH.holes.push([[x,y],[x+w,y],[x+w,y+h],[x,y+h]]);renderSheetEditor()};
+$('#shModal').addEventListener('change',e=>{const t=e.target,v=+t.value;if(!Number.isFinite(v))return;
+  if(t.dataset.shl!=null){const i=+t.dataset.shl,P=SH.pts,n=P.length,p=P[i],j=(i+1)%n,q=P[j],L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(!(v>0)||L<1e-9)return renderSheetEditor();
+    P[j]=[r1(p[0]+(q[0]-p[0])*v/L)+0,r1(p[1]+(q[1]-p[1])*v/L)+0];renderSheetEditor();return}
+  if(t.dataset.shx!=null){SH.pts[+t.dataset.shx][0]=v;renderSheetEditor();return}
+  if(t.dataset.shy!=null){SH.pts[+t.dataset.shy][1]=v;renderSheetEditor()}});
+$('#shModal').addEventListener('click',e=>{const t=e.target.closest('[data-shvdel],[data-shhdel],[data-shc]');if(!t)return;
+  if(t.dataset.shvdel!=null){SH.pts.splice(+t.dataset.shvdel,1);renderSheetEditor()}
+  else if(t.dataset.shhdel!=null){SH.holes.splice(+t.dataset.shhdel,1);renderSheetEditor()}
+  else{const d=$('#shModal details');d.open=true;const el=$(`[data-shl="${t.dataset.shc}"]`);if(el){el.focus();el.select()}}});
+$('#shImport').onclick=()=>$('#shFile').click();
+$('#shFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const row=await analyze(f);
+  if(row.err||!row.parts.length)return toast('Não deu para ler o contorno: '+(row.err||'nenhum contorno fechado'),'bad');
+  const p=row.parts.reduce((a,b)=>b.A>a.A?b:a);SH.pts=p.rings[0].map(q=>[r1(q[0])+0,r1(q[1])+0]);SH.holes=p.rings.slice(1).map(r=>r.map(q=>[r1(q[0])+0,r1(q[1])+0]));
+  if(!$('#shName').value.trim()||/^Chapa \d+$/.test($('#shName').value))$('#shName').value=f.name.replace(/\.\w+$/,'');renderSheetEditor()};
+$('#shNo').onclick=()=>hideModal('shModal');
+$('#shDel').onclick=async()=>{const m=sheetModels().find(x=>x.id===SH.id);if(!m)return;
+  if(!await ask('Excluir o desenho "'+m.name+'"? As chapas que já usam este desenho continuam com ele até trocar.','Excluir',true))return;
+  S.store.settings.sheets=sheetModels().filter(x=>x!==m);hideModal('shModal');render()};
+$('#shOk').onclick=()=>{const bad=shProblem();if(bad)return toast(bad,'bad');const name=$('#shName').value.trim()||'Chapa desenhada';
+  // canto inferior esquerdo em (0, 0); sentido anti-horário
+  const x0=Math.min(...SH.pts.map(p=>p[0])),y0=Math.min(...SH.pts.map(p=>p[1])),mv=r=>r.map(p=>[r1(p[0]-x0)+0,r1(p[1]-y0)+0]);
+  let outline=mv(SH.pts);if(ringArea(outline)<0)outline=outline.reverse();
+  const m={id:SH.id||nid('sh'),name,outline,holes:SH.holes.map(mv)},L=sheetModels(),i=L.findIndex(x=>x.id===m.id);if(i>=0)L[i]=m;else L.push(m);
+  if(SH.k){S.groups[SH.k]=shapeOf(m);S.sheetMemory[SH.k]=S.groups[SH.k];S.res=null;S.snap=null;S.pdf=null}
+  hist('sheet.save',{id:m.id,name});hideModal('shModal');render();toast('Chapa "'+name+'" salva'+(SH.k?' e usada em '+SH.k:'')+'.','ok')};
+/* obstáculos da chapa desenhada (encaixe manual): fora do contorno e cada recorte; a distância deles é a margem da peça */
+function shapeBodies(g){if(!g.shape)return[];const far=1000,mk=rings=>{const pts=[],segs=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
+    for(const r of rings)for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];pts.push(a);segs.push([a,b]);bb[0]=Math.min(bb[0],a[0]);bb[1]=Math.min(bb[1],a[1]);bb[2]=Math.max(bb[2],a[0]);bb[3]=Math.max(bb[3],a[1])}
+    return{pts,segs,bb,gap:-1,mar:0}};
+  return[mk([[[-far,-far],[g.w+far,-far],[g.w+far,g.h+far],[-far,g.h+far]],g.shape.outline]),...(g.shape.holes||[]).map(h=>mk([h]))]}
 /* ---------- encaixe manual ----------
    Com "Ajuste manual" ligado: clicar seleciona; arrastar move (a peça fica vermelha onde invade outra peça, o
    espaço ou a margem, e solta encostando na vizinha a exatamente o espaço, se estiver perto: ímã, Alt desliga);
@@ -934,7 +1019,8 @@ function bodyGap(A,B,lim){
 function marginOk(B,g){return B.bb[0]>=B.mar-0.01&&B.bb[1]>=B.mar-0.01&&B.bb[2]<=g.w-B.mar+0.01&&B.bb[3]<=g.h-B.mar+0.01}
 /* a peça q cabe na chapa sh sem invadir as outras (skip = índice dela mesma) */
 function fitsAt(sh,g,q,skip){const A=bodyOf(q);if(!marginOk(A,g))return false;
-  return sh.placed.every((o,i)=>{if(i===skip)return true;const B=bodyOf(o),need=Math.max(A.gap,B.gap);const d=bodyGap(A,B,need+0.02);return d>=need-0.01})}
+  return sh.placed.every((o,i)=>{if(i===skip)return true;const B=bodyOf(o),need=Math.max(A.gap,B.gap);const d=bodyGap(A,B,need+0.02);return d>=need-0.01})
+    &&shapeBodies(g).every(O=>bodyGap(A,O,A.mar+0.02)>=A.mar-0.01)}
 /* quanto a peça anda na direção u até encostar (a `espaço` mm de outra peça ou na margem) */
 function raySeg(p,u,a,b,g,o){const c=segPt(p,a,b),ex=p[0]-c[0],ey=p[1]-c[1],dist=Math.hypot(ex,ey);
   if(dist<g+1e-7){if(dist>1e-7)return u[0]*ex+u[1]*ey<-1e-9?0:Infinity;return inBody(o,[p[0]+1e-3*u[0],p[1]+1e-3*u[1]])?0:Infinity}
@@ -952,6 +1038,7 @@ function travel(sh,g,q,skip,u,lim){const A=bodyOf(q);
     const ex=[A.bb[0]-need+Math.min(0,u[0]*t),A.bb[1]-need+Math.min(0,u[1]*t),A.bb[2]+need+Math.max(0,u[0]*t),A.bb[3]+need+Math.max(0,u[1]*t)];
     if(B.bb[0]>ex[2]||B.bb[2]<ex[0]||B.bb[1]>ex[3]||B.bb[3]<ex[1])return;
     t=sweepPts(A,B,u,need,t);t=sweepPts(B,A,[-u[0],-u[1]],need,t)});
+  for(const O of shapeBodies(g)){if(t<=0)break;t=sweepPts(A,O,u,A.mar,t);t=sweepPts(O,A,[-u[0],-u[1]],A.mar,t)}
   return Math.max(0,t-1e-6)}
 /* ímã: em cada eixo, encosta no que estiver mais perto (até SNAP_MM) */
 function magnet(sh,g,q,skip){const lim=SNAP_MM+1,near=t=>t<SNAP_MM;   // travel volta lim quando nada encosta até lá
@@ -959,8 +1046,9 @@ function magnet(sh,g,q,skip){const lim=SNAP_MM+1,near=t=>t<SNAP_MM;   // travel 
     const d=near(lo)&&(lo<=hi||!near(hi))?-lo:near(hi)?hi:0;if(ax)q.y+=d;else q.x+=d}}
 /* folga medida de novo depois de mexer à mão */
 function remeasure(key){const gr=S.res[key],g=S.groups[key];let gmin=Infinity,mmin=Infinity,ok=true;
+  const O=shapeBodies(g);
   for(const sh of gr.sheets){const B=sh.placed.map(bodyOf);
-    B.forEach((a,i)=>{const m=Math.min(a.bb[0],a.bb[1],g.w-a.bb[2],g.h-a.bb[3]);mmin=Math.min(mmin,m);ok=ok&&m>=a.mar-0.01;
+    B.forEach((a,i)=>{const m=Math.min(a.bb[0],a.bb[1],g.w-a.bb[2],g.h-a.bb[3],...O.map(o=>{const d=bodyGap(a,o,a.mar+1);return d<0?0:d}));mmin=Math.min(mmin,m);ok=ok&&m>=a.mar-0.01;
       for(const b of B.slice(i+1)){const need=Math.max(a.gap,b.gap),d=bodyGap(a,b,need+1);if(d===Infinity)continue;gmin=Math.min(gmin,Math.max(0,d));ok=ok&&d>=need-0.01}})}
   gr.gapMin=Number.isFinite(gmin)?Math.round(gmin*100)/100:null;gr.marMin=Number.isFinite(mmin)?Math.round(mmin*100)/100:null;gr.gapOk=ok;gr.ext=null}
 function manPush(){MAN.undo.push(JSON.stringify(packNest()));if(MAN.undo.length>50)MAN.undo.shift();MAN.redo=[]}
@@ -1029,7 +1117,7 @@ document.addEventListener('input',e=>{const t=e.target,pe=t.closest('.part'),ge=
     if(f==='pick'){p.pick=t.checked;pe.classList.toggle('pick',p.pick);updateColorButtons();return}
     if(f==='groupId') return;
     p[f]=t.tagName==='SELECT'?t.value:t.type==='checkbox'?t.checked:t.type==='number'?(+t.value||(f==='th'?1:1)):t.value;if(f==='th')p.thSrc='manual';if(f==='mat')p.matSrc='manual';S.res=null;S.snap=null;S.pdf=null}
-  if(ge&&t.dataset.g){const g=S.groups[ge.dataset.k];g[t.dataset.g]=+t.value||1;S.sheetMemory[ge.dataset.k]={w:g.w,h:g.h};S.res=null;S.snap=null;S.pdf=null}});
+  if(ge&&t.dataset.g){const g=S.groups[ge.dataset.k];if(g.shape)return;g[t.dataset.g]=+t.value||1;S.sheetMemory[ge.dataset.k]={w:g.w,h:g.h};S.res=null;S.snap=null;S.pdf=null}});
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.set){const s=S.sets.find(x=>x.id===t.dataset.set);if(!s)return;const f=t.dataset.setF;
@@ -1048,7 +1136,10 @@ document.addEventListener('change',e=>{
     const k=pr.dataset.k;S.groups[k]={w:+p.w,h:+p.h};S.sheetMemory[k]={w:+p.w,h:+p.h};presetParams(p);
     S.activePreset={id:p.id,name:p.name};S.presetId=p.id;S.res=null;S.snap=null;S.pdf=null;render();renderPresets();
     toast('Preset "'+p.name+'" aplicado: chapa '+(+p.w)+'×'+(+p.h)+' mm, espaço '+(+p.gap)+', margem '+(+p.mar)+'.','ok');return}
-  if(pr&&t.hasAttribute('data-preset')&&t.value){const[w,hh]=t.value.split('x').map(Number);Object.assign(S.groups[pr.dataset.k],{w,h:hh});S.sheetMemory[pr.dataset.k]={w,h:hh};S.res=null;S.snap=null;S.pdf=null;render();return}
+  if(pr&&t.hasAttribute('data-preset')&&t.value.startsWith('s:')){const m=sheetModels().find(x=>x.id===t.value.slice(2));if(!m)return render();
+    const k=pr.dataset.k;S.groups[k]=shapeOf(m);S.sheetMemory[k]=S.groups[k];S.res=null;S.snap=null;S.pdf=null;render();toast('Chapa desenhada "'+m.name+'" em '+k+'.','ok');return}
+  if(pr&&t.hasAttribute('data-preset')&&!t.value&&S.groups[pr.dataset.k].shape){const g=S.groups[pr.dataset.k];S.groups[pr.dataset.k]={w:g.w,h:g.h};S.sheetMemory[pr.dataset.k]=S.groups[pr.dataset.k];S.res=null;S.snap=null;S.pdf=null;render();return}
+  if(pr&&t.hasAttribute('data-preset')&&t.value){const[w,hh]=t.value.split('x').map(Number);S.groups[pr.dataset.k]={w,h:hh};S.sheetMemory[pr.dataset.k]={w,h:hh};S.res=null;S.snap=null;S.pdf=null;render();return}
   /* depois do Tab: o foco já está no próximo campo e renderCore o devolve no campo recriado */
   if(pe&&['mat','th','on','qty'].includes(t.dataset.f))setTimeout(render)});
 $('#tabs').onclick=e=>{const k=e.target.dataset.t;if(k){S.tab=k;render()}};
@@ -1077,7 +1168,7 @@ function audit(){
         shOcc+=p.it.A;placed[p.it.id]=(placed[p.it.id]||0)+1;pcs++;
       }
       occ+=shOcc;
-      if(shOcc-g.w*g.h>0.05) issues.push('Área ocupada maior que a chapa em '+k+'.');
+      if(shOcc-sheetArea(g)>0.05) issues.push('Área ocupada maior que a chapa em '+k+'.');
     }
     (gr.fail||[]).forEach(p=>{if(!p){issues.push('Falha de encaixe sem peça.');return}failed[p.id]=(failed[p.id]||0)+1});
     let req=0;
@@ -1099,12 +1190,12 @@ function reportModel(){
   const groups=[];
   let sheetN=0,sheetA=0,occA=0,reqN=0,placeN=0,failN=0;
   for(const k of Object.keys(S.res)){
-    const gr=S.res[k],g=snap.groups[k],sheetArea=g.w*g.h;
+    const gr=S.res[k],g=snap.groups[k],sheetA=sheetArea(g);
     const sheets=gr.sheets.map((sh,i)=>{
       const occ=sh.placed.reduce((s,p)=>s+p.it.A,0);
       const by={};
       for(const p of sh.placed){const id=p.it.id;if(!by[id])by[id]={id,name:p.it.name,n:0,color:partColor(p.it)};by[id].n++}
-      return {n:i+1,w:g.w,h:g.h,pcs:sh.placed.length,occ,area:sheetArea,waste:sheetArea-occ,util:sheetArea?occ/sheetArea*100:null,extent:gr.ext&&gr.ext[i]!=null?gr.ext[i]:null,counts:Object.values(by),raw:sh};
+      return {n:i+1,w:g.w,h:g.h,shape:g.shape||null,pcs:sh.placed.length,occ,area:sheetA,waste:sheetA-occ,util:sheetA?occ/sheetA*100:null,extent:gr.ext&&gr.ext[i]!=null?gr.ext[i]:null,counts:Object.values(by),raw:sh};
     });
     const occ=sheets.reduce((s,sh)=>s+sh.occ,0);
     const parts=(groupsOf()[k]||[]).map(p=>{
@@ -1134,7 +1225,7 @@ function reportModel(){
       let r=byP.get(pid);if(!r){r={id:pid,name:pn,color:partColor(q.it),pcs:0,area:0,sheets:new Set(),rank:Number.isFinite(q.it.rank)?q.it.rank:1e9,units:pid&&pl?((pl.items||[]).find(x=>x.id===pid)||{}).qty||null:null};byP.set(pid,r)}
       r.pcs++;r.area+=q.it.A;r.sheets.add(nn);names.add(pn);
       const h=here.get(pid)||here.set(pid,{name:pn,color:r.color,pcs:0,rank:r.rank}).get(pid);h.pcs++}
-    order.push({nn,key:g.key,w:sh.w,h:sh.h,area:sh.area,occ:sh.occ,waste:sh.waste,loss:sh.area?sh.waste/sh.area*100:null,products:[...names],legend:[...here.values()].sort((a,b)=>a.rank-b.rank),raw:sh.raw,mar:snap.opt.mar})}
+    order.push({nn,key:g.key,w:sh.w,h:sh.h,shape:sh.shape,area:sh.area,occ:sh.occ,waste:sh.waste,loss:sh.area?sh.waste/sh.area*100:null,products:[...names],legend:[...here.values()].sort((a,b)=>a.rank-b.rank),raw:sh.raw,mar:snap.opt.mar})}
   order.sort((a,b)=>String(a.nn).localeCompare(String(b.nn)));
   const products=[...byP.values()].sort((a,b)=>a.rank-b.rank||a.name.localeCompare(b.name,'pt-BR')).map(r=>({...r,sheets:[...r.sheets].sort()}));
   return {
@@ -1225,7 +1316,7 @@ function mountCanvases(m){
   for(const g of m.groups) for(const s of g.sheets){
     const host=document.querySelector('[data-fig="'+CSS.escape(g.key+':'+s.n)+'"]');
     if(!host) continue;
-    const c=drawSheet(s.raw,{w:s.w,h:s.h},m.opt.mar);
+    const c=drawSheet(s.raw,{w:s.w,h:s.h,shape:s.shape},m.opt.mar);
     c.className='sheetcanvas';
     host.appendChild(c);
   }
@@ -1236,8 +1327,10 @@ function drawSheet(sh,g,mar){
   const ctx=c.getContext('2d');
   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,c.width,c.height);
   const X=x=>pad+x*sc,Y=y=>pad+(g.h-y)*sc;
-  ctx.strokeStyle='#222';ctx.lineWidth=2;ctx.strokeRect(X(0),Y(g.h),g.w*sc,g.h*sc);
-  if(mar>0&&g.w>2*mar&&g.h>2*mar){ctx.save();ctx.strokeStyle='#b7b1a6';ctx.setLineDash([5,4]);ctx.lineWidth=1;ctx.strokeRect(X(mar),Y(g.h-mar),(g.w-2*mar)*sc,(g.h-2*mar)*sc);ctx.restore()}
+  ctx.strokeStyle='#222';ctx.lineWidth=2;
+  if(g.shape){ctx.beginPath();[g.shape.outline,...(g.shape.holes||[])].forEach(r=>{r.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.closePath()});ctx.stroke()}
+  else ctx.strokeRect(X(0),Y(g.h),g.w*sc,g.h*sc);
+  if(!g.shape&&mar>0&&g.w>2*mar&&g.h>2*mar){ctx.save();ctx.strokeStyle='#b7b1a6';ctx.setLineDash([5,4]);ctx.lineWidth=1;ctx.strokeRect(X(mar),Y(g.h-mar),(g.w-2*mar)*sc,(g.h-2*mar)*sc);ctx.restore()}
   for(const p of sh.placed){
     ctx.beginPath();
     p.rings.forEach(r=>{r.forEach((pt,i)=>{const x=X(p.x+pt[0]),y=Y(p.y+pt[1]);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});ctx.closePath()});
@@ -1404,7 +1497,7 @@ function modelPdf(m){
     push(tableBlocks(['Chapa','Comp.','Larg.','Peças','m² chapa','m² peças','Sobra','%','Usado'],g.sheets.map(s=>[String(s.n),mmxt(s.w),mmxt(s.h),String(s.pcs),m2txt(s.area),m2txt(s.occ),m2txt(s.waste),pctxt(s.util),s.extent==null?'—':mmxt(s.extent)+' mm']),colS));
     push(tableBlocks(['Peça','Qtd','Encaix.','Medida','m² un.','Conjunto'],g.parts.map(p=>[p.name,String(p.qty),String(p.placed),mmxt(p.w)+' × '+mmxt(p.h)+(p.holes?' · '+p.holes+' furo'+(p.holes>1?'s':''):''),m2txt(p.area),p.group]),colP));
     if(g.fail.length) push(paraBlock('Fora do encaixe: '+g.fail.map(f=>f.name+' × '+f.n+' ('+(f.why==='junto'?'não coube na mesma chapa do conjunto':'não cabe na chapa')+')').join('; ')+'.',9,'F1'));
-    const per=pdfPer(),cells=g.sheets.map(s=>{const im=canvasJpeg(drawSheet(s.raw,{w:s.w,h:s.h},m.opt.mar));im.idx=images.length;images.push(im);
+    const per=pdfPer(),cells=g.sheets.map(s=>{const im=canvasJpeg(drawSheet(s.raw,{w:s.w,h:s.h,shape:s.shape},m.opt.mar));im.idx=images.length;images.push(im);
       return{im,title:'Chapa '+s.n+' · '+g.key,caption:'Chapa '+s.n+' · '+g.key+' · '+s.counts.map(c=>c.name+' × '+c.n).join(', '),legend:s.counts.map(c=>({color:c.color,name:c.name,pcs:c.n}))}});
     if(per===1)cells.forEach(c=>push(imageBlock(c.im,c.caption)));else{push(gapBlock(10));push(sheetGrid(cells,per))}
   }
@@ -1417,7 +1510,7 @@ function modelPdf(m){
 function dl(name,data,type){const blob=data instanceof Blob?data:new Blob([data],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function dxfSheets(list){let o='0\nSECTION\n2\nENTITIES\n';
   const pl=(pts,layer)=>{o+=`0\nPOLYLINE\n8\n${layer}\n66\n1\n70\n1\n`;pts.forEach(([x,y])=>o+=`0\nVERTEX\n8\n${layer}\n10\n${x.toFixed(4)}\n20\n${y.toFixed(4)}\n`);o+='0\nSEQEND\n8\n'+layer+'\n'};
-  let oy=0;for(const{sh,g}of list){pl([[0,oy],[g.w,oy],[g.w,oy+g.h],[0,oy+g.h]],'CHAPA');
+  let oy=0;for(const{sh,g}of list){if(g.shape)[g.shape.outline,...(g.shape.holes||[])].forEach(r=>pl(r.map(([x,y])=>[x,y+oy]),'CHAPA'));else pl([[0,oy],[g.w,oy],[g.w,oy+g.h],[0,oy+g.h]],'CHAPA');
     for(const p of sh.placed)for(const r of p.rings)pl(r.map(([x,y])=>[x+p.x,y+p.y+oy]),'CORTE');oy+=g.h+200}
   return o+'0\nENDSEC\n0\nEOF\n'}
 const cur=()=>{const gr=S.res[S.tab],g=S.groups[S.tab];return gr.sheets.map(sh=>({sh,g}))};
@@ -1441,7 +1534,7 @@ function renderXSheets(){const box=$('#xSheets');if(!S.res||!S.tab||!S.res[S.tab
   const q=sheetSeq();
   box.innerHTML=xKeys().filter(k=>S.res[k]).map(k=>{const g=S.groups[k],L=S.res[k].sheets,on=xIdx(k).length;
     return `<div class="xsh-grp"><div class="xsh-hd"><b>${esc(k)}</b><span>${esc(on)} de ${esc(L.length)}</span><button type="button" data-xall="${esc(k)}">Todas</button><button type="button" data-xnone="${esc(k)}">Nenhuma</button></div>
-      <div class="xsh-list">${L.map((sh,i)=>{const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/(g.w*g.h)*100;
+      <div class="xsh-list">${L.map((sh,i)=>{const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/sheetArea(g)*100;
         return `<label class="f chk xsh"><input type="checkbox" data-xs="${esc(k+'|'+i)}" ${S.xOff.has(k+'|'+i)?'':'checked'}><span><b>${esc(q.get(k+'|'+i))}</b> · Chapa ${i+1} · ${esc(sh.placed.length)} peça(s) · ${esc(u.toFixed(1))}%</span></label>`}).join('')}</div></div>`}).join('')}
 $('#xSheets').addEventListener('change',e=>{const t=e.target.closest('[data-xs]');if(!t)return;if(t.checked)S.xOff.delete(t.dataset.xs);else S.xOff.add(t.dataset.xs);renderXSheets()});
 $('#xSheets').addEventListener('click',e=>{const a=e.target.closest('[data-xall]'),z=e.target.closest('[data-xnone]'),k=(a||z)&&(a||z).getAttribute(a?'data-xall':'data-xnone');if(!k||!S.res[k])return;
@@ -1478,7 +1571,7 @@ function epsPlan(keys,mode){
     if(mode==='one'){const{sh,g}=stacked(key,xIdx(key));items.push({key,sk,n:0,name:allName(key,keys)+'.eps',mat,th,one:true,sheet:{w:g.w,h:g.h,parts:sh.placed.map(q=>({rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),color:partColor(q.it)}))},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]});continue}
     for(const[i,sh]of S.res[key].sheets.entries()){if(S.xOff.has(key+'|'+i))continue;const n=(used[sk]??(S.seq[sk]||0))+1;used[sk]=n;
       const name=sheetFile(key,i,q)+'.eps',g=S.groups[key];
-      items.push({key,sk,n,name,mat,th,sheet:{w:g.w,h:g.h,parts:sh.placed.map(q=>({rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),color:partColor(q.it)}))},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]})}}
+      items.push({key,sk,n,name,mat,th,sheet:{w:g.w,h:g.h,...(g.shape?{outline:[g.shape.outline,...(g.shape.holes||[])]}:{}),parts:sh.placed.map(q=>({rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),color:partColor(q.it)}))},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]})}}
   return items}
 async function exportEps(keys,mode){
   const p=curProj();if(!p){toast('Selecione um projeto.','bad');return}
@@ -1901,7 +1994,7 @@ function simpleHtml(m){const t=m.totals,loss=t.sheetArea?t.waste/t.sheetArea*100
   const cols=(PER_GRID[pdfPer()]||[1])[0];h+=`<div class="sgrid" style="--c:${cols}">`;
   for(const o of m.order)h+=`<div><h2>Chapa ${esc(o.nn)} · ${esc(o.key)} · perda ${esc(pctxt(o.loss))}</h2><p class="sheet-leg">${o.legend.map(l=>`<span><i class="sw" style="background:${esc(l.color)}"></i>${esc(l.name)} · ${esc(l.pcs)} peça(s)</span>`).join('')}</p><div data-sfig="${esc(o.nn)}"></div></div>`;
   return h+'</div></div>'}
-function mountSimple(m){for(const o of m.order){const host=document.querySelector('[data-sfig="'+CSS.escape(String(o.nn))+'"]');if(!host)continue;const c=drawSheet(o.raw,{w:o.w,h:o.h},o.mar);c.className='sheetcanvas';host.appendChild(c)}}
+function mountSimple(m){for(const o of m.order){const host=document.querySelector('[data-sfig="'+CSS.escape(String(o.nn))+'"]');if(!host)continue;const c=drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar);c.className='sheetcanvas';host.appendChild(c)}}
 function simplePdf(m){const images=[],blocks=[],push=b=>{if(Array.isArray(b))blocks.push(...b);else blocks.push(b)},t=m.totals,loss=t.sheetArea?t.waste/t.sheetArea*100:null;
   push(paraBlock('Relatório de encaixe'+(m.plan?' · '+m.plan:''),14,'F2'));
   push(paraBlock('Gerado em '+m.whenLabel,9,'F1'));push(gapBlock(4));
@@ -1912,7 +2005,7 @@ function simplePdf(m){const images=[],blocks=[],push=b=>{if(Array.isArray(b))blo
   push(headBlock('Por material'));
   push(tableBlocks(['Material','Chapas','m² chapa','m² peças','Perda','Perda %'],simpleTotals(m),[150,50,80,80,80,75]));
   push(paraBlock('Perda = área da chapa menos a área líquida das peças (margem, espaçamento, furos e sobra).',8,'F1'));
-  const per=pdfPer(),cells=m.order.map(o=>{const im=canvasJpeg(drawSheet(o.raw,{w:o.w,h:o.h},o.mar));im.idx=images.length;images.push(im);
+  const per=pdfPer(),cells=m.order.map(o=>{const im=canvasJpeg(drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar));im.idx=images.length;images.push(im);
     return{o,im,title:'Chapa '+o.nn+' · '+o.key+' · perda '+pctxt(o.loss),legend:o.legend}});
   if(per===1)cells.forEach(c=>push(sheetLegend(c.o,c.im)));else{push(gapBlock(10));push(sheetGrid(cells,per))}
   return paintPages(blocks,images,m.whenLabel)}

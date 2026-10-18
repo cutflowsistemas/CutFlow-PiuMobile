@@ -292,6 +292,21 @@ class Sheet:
                         break
         return best
 
+    def block(self, m, ox, oy):
+        """Marca como ocupada uma área bloqueada da chapa (pode passar das bordas: é cortada)."""
+        full = (1 << self.W) - 1
+        for ry, runs in m.rows:
+            y = oy + ry
+            if y < 0 or y >= self.H:
+                continue
+            v = 0
+            for s, l in runs:
+                v |= ((1 << l) - 1) << s
+            v = (v << ox if ox >= 0 else v >> -ox) & full
+            self.used += bin(v).count("1")   # como o motor compilado: conta tudo o que marcou
+            self.occ[y] |= v
+            self.cov[y].clear()
+
     def put(self, m, gx, gy, big=None, d=0):
         """Ocupa a chapa com a peça. `big` é a mesma peça com folga maior (d células a
         mais de cada lado): o que passar da borda da chapa é cortado."""
@@ -397,6 +412,15 @@ def pack(order, g, opt, cache, halt=None):
     # células de cada lado e a margem real fica igual à pedida.
     pad = max((item_cells(it, opt)[0] for it in order), default=0)
     Wp, Hp = W + 2 * pad, H + 2 * pad
+    # Áreas bloqueadas (chapa desenhada: fora do contorno e recortes) em coordenadas da grade com
+    # borda: a célula 0 começa em mar - pad*cs. Engordadas pela maior margem; a compactação
+    # depois acerta a margem exata de cada peça.
+    bmar = max([_mm(it.get("mar"), opt["mar"]) for it in order] + [0.0])
+    bd = max(0, math.ceil(bmar / cs - 1e-9))
+    if g.get("block") and "__block__" not in cache:
+        o = opt["mar"] - pad * cs
+        cache["__block__"] = [Mask([[(x - o, y - o) for x, y in r] for r in rs], Wp * cs, Hp * cs, cs, bd) for rs in g["block"]]
+    blocks = cache.get("__block__") or []
     opened = {}
     # "x": menor avanço no comprimento (clássico). "box": menor retângulo ocupado,
     # que deita peças longas e finas e as empilha em vez de incliná-las.
@@ -436,7 +460,10 @@ def pack(order, g, opt, cache, halt=None):
                     why.append("junto")
                     placed = True
                     break
-                sheets.append(Sheet(Wp, Hp, pad))
+                sh = Sheet(Wp, Hp, pad)
+                for m in blocks:
+                    sh.block(m, -bd, -bd)
+                sheets.append(sh)
             sh = sheets[si]
             if gid in together and gid in opened and si != opened[gid]:
                 continue
@@ -751,17 +778,17 @@ def _sweep_pts(a, o, u, g, t):
     return t
 
 
-def _slide(bodies, i, axis):
+def _slide(bodies, i, axis, fixed=()):
     """Quanto a peça i pode deslizar para trás no eixo (0 = x, 1 = y)."""
     a = bodies[i]
     u = (-1.0, 0.0) if axis == 0 else (0.0, -1.0)
     t = a.bb[axis] - a.mar
-    for j, o in enumerate(bodies):
+    for j, o in list(enumerate(bodies)) + [(-1, f) for f in fixed]:
         if t <= 1e-6:
             return 0.0
         if j == i:
             continue
-        g = max(a.gap, o.gap)
+        g = a.mar if o.gap < 0 else max(a.gap, o.gap)   # área bloqueada: a margem da peça
         # só quem está no caminho: na faixa da peça (com a folga) e à frente dela
         if o.bb[1 - axis] - g >= a.bb[3 - axis] or o.bb[3 - axis] + g <= a.bb[1 - axis]:
             continue
@@ -791,6 +818,7 @@ def compact(res, items, opt, g):
     for it in items:
         by_id.setdefault(it["id"], (it["rings"], _mm(it.get("gap"), opt["gap"]), _mm(it.get("mar"), opt["mar"])))
     gmin, mmin, ok = math.inf, math.inf, True
+    fixed = [_Body(rs, 0.0, 0.0, -1.0, 0.0) for rs in g.get("block") or []]
     for si, sheet in enumerate(res["sheets"]):
         bodies = []
         for q in sheet:
@@ -800,7 +828,7 @@ def compact(res, items, opt, g):
             moved = 0.0
             for i in range(len(bodies)):
                 for axis in (0, 1):
-                    d = _slide(bodies, i, axis)
+                    d = _slide(bodies, i, axis, fixed)
                     if d > 1e-6:
                         bodies[i].shift(-d, 0.0) if axis == 0 else bodies[i].shift(0.0, -d)
                         moved += d
@@ -813,6 +841,12 @@ def compact(res, items, opt, g):
             m = min(a.bb[0], a.bb[1], g["w"] - a.bb[2], g["h"] - a.bb[3])
             mmin = min(mmin, m)
             ok = ok and m >= a.mar - 0.01
+            for o in fixed:
+                if o.bb[0] - a.mar - 1 > a.bb[2] or a.bb[0] - a.mar - 1 > o.bb[2] or o.bb[1] - a.mar - 1 > a.bb[3] or a.bb[1] - a.mar - 1 > o.bb[3]:
+                    continue
+                d = _body_dist(a, o)
+                mmin = min(mmin, d)
+                ok = ok and d >= a.mar - 0.01
             for o in bodies[i + 1:]:
                 gg = max(a.gap, o.gap)
                 if o.bb[0] - gg - 1 > a.bb[2] or a.bb[0] - gg - 1 > o.bb[2] or o.bb[1] - gg - 1 > a.bb[3] or a.bb[1] - gg - 1 > o.bb[3]:
@@ -905,7 +939,7 @@ def nest_all(payload, pool=None, workers=1, stop_file=None):
     halt = {"t": deadline, "stop": stop_file or None, "cut": False}
     out = {}
     for k, v in groups.items():
-        g = {"w": v["w"], "h": v["h"]}
+        g = {"w": v["w"], "h": v["h"], "block": v.get("block") or []}
         if _due(halt):
             out[k] = _none(v["items"])
             continue

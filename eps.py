@@ -63,7 +63,13 @@ def build_eps(sheet: dict, title: str = "Encaixe", use_colors: bool = False, fra
         "/m{moveto}def /l{lineto}def /h{closepath}def",
         "%s setlinewidth 1 setlinejoin 0 setlinecap" % _num(line_pt),
     ]
-    if frame:
+    if frame and sheet.get("outline"):
+        # chapa desenhada: contorno e recortes, cada um numa linha só (a releitura ignora, como a moldura)
+        out.append("0.5 setgray")
+        for ring in sheet["outline"]:
+            pts = [(_pt(float(x)), H - _pt(float(y))) for x, y in ring]
+            out.append(" ".join("%s %s %s" % (_num(x), _num(y), "m" if i == 0 else "l") for i, (x, y) in enumerate(pts)) + " h stroke")
+    elif frame:
         out += ["0.5 setgray", "0 0 m %s 0 l %s %s l 0 %s l h stroke" % (_num(W), _num(W), _num(H), _num(H))]
     for part in sheet.get("parts", []):
         r, g, b = _hex_rgb(part.get("color")) if use_colors else (0.0, 0.0, 0.0)
