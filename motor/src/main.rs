@@ -400,6 +400,8 @@ struct Sheet {
     runs: Vec<Vec<(u32, u32)>>,
     dirty: Vec<bool>,
     filled: Vec<bool>,
+    /// Tem peças fixas: não some quando fica sem peças novas.
+    pinned: bool,
     placed: Vec<Placed>,
     extent: usize,
     top: usize,
@@ -421,6 +423,7 @@ impl Sheet {
             runs: vec![Vec::new(); h],
             dirty: vec![false; h],
             filled: vec![false; h],
+            pinned: false,
             placed: Vec::new(),
             extent: 0,
             top: 0,
@@ -678,6 +681,10 @@ struct Opt<'a> {
     /// As peças ficam a pelo menos a margem delas; `bmar` é a maior margem das peças.
     block: &'a [Vec<Ring>],
     bmar: f64,
+    /// Peças fixadas à mão: (chapa, anéis em mm reais, espaço). Ocupam a chapa antes da busca.
+    pins: &'a [(usize, Vec<Ring>, f64)],
+    /// Maior espaço entre as peças do grupo (folga das fixas na grade).
+    gmax: f64,
 }
 
 #[derive(Default)]
@@ -688,6 +695,8 @@ struct Cache {
     big: Vec<Option<Mask>>,
     /// Máscaras das áreas bloqueadas nesta grade (feitas uma vez por etapa).
     block: Option<Vec<Mask>>,
+    /// Máscaras das peças fixas, com a chapa de cada uma.
+    pins: Option<Vec<(usize, Mask)>>,
 }
 
 struct SheetOut {
@@ -744,6 +753,22 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                 .collect(),
         );
     }
+    // Peças fixas: engordadas pelo maior espaço; a compactação acerta a distância exata.
+    let pd = (opt.gmax / cs - 1e-9).ceil().max(0.0) as usize;
+    if cache.pins.is_none() {
+        let o = opt.mar - pad as f64 * cs;
+        cache.pins = Some(
+            opt.pins
+                .iter()
+                .map(|(si, rs, g)| {
+                    let moved: Vec<Ring> = rs.iter().map(|r| r.iter().map(|&(x, y)| (x - o, y - o)).collect()).collect();
+                    let d = pd.max((g / cs - 1e-9).ceil().max(0.0) as usize);
+                    (*si, build_mask(&moved, wp as f64 * cs, hp as f64 * cs, cs, d))
+                })
+                .collect(),
+        );
+    }
+    let pin_d = opt.pins.iter().map(|(_, _, g)| ((g / cs - 1e-9).ceil().max(0.0) as usize).max(pd)).collect::<Vec<_>>();
     let rules = opt.rules;
     // ordem do planejamento: a busca troca peças à vontade, mas os produtos entram na sequência da lista
     let sorted: Vec<Ent>;
@@ -757,6 +782,22 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
     };
     let mut span: HashMap<usize, (usize, usize)> = HashMap::new();
     let mut sheets: Vec<Sheet> = Vec::new();
+    // chapas com peças fixas existem desde o começo (vazias de peças novas)
+    let npin = opt.pins.iter().map(|p| p.0 + 1).max().unwrap_or(0);
+    while sheets.len() < npin {
+        let k = sheets.len();
+        let mut sh = Sheet::new(wp, hp);
+        for m in cache.block.as_ref().unwrap() {
+            sh.block(m, -(bd as i64), -(bd as i64));
+        }
+        for ((si, m), d) in cache.pins.as_ref().unwrap().iter().zip(&pin_d) {
+            if *si == k {
+                sh.block(m, -(*d as i64), -(*d as i64));
+            }
+        }
+        sh.pinned = true;
+        sheets.push(sh);
+    }
     let mut opened: HashMap<usize, usize> = HashMap::new();
     let mut forb: Vec<u64> = Vec::new();
     let mut cands: Vec<Cand> = Vec::new();
@@ -805,7 +846,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                 continue;
             }
             if !allows(&sheets[si].gids, gid, rules) {
-                if si == sheets.len() - 1 && sheets[si].placed.is_empty() {
+                if si == sheets.len() - 1 && sheets[si].placed.is_empty() && !sheets[si].pinned {
                     sheets.pop();
                     fail.push(e.uid);
                     why.push("tamanho");
@@ -891,7 +932,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                 placed = true;
                 break;
             }
-            if si == sheets.len() - 1 && sheets[si].placed.is_empty() {
+            if si == sheets.len() - 1 && sheets[si].placed.is_empty() && !sheets[si].pinned {
                 sheets.pop();
                 fail.push(e.uid);
                 why.push("tamanho");
@@ -1093,6 +1134,8 @@ struct Base<'a> {
     near: bool,
     block: &'a [Vec<Ring>],
     bmar: f64,
+    pins: &'a [(usize, Vec<Ring>, f64)],
+    gmax: f64,
 }
 
 /// Etapa 1 (grossa): grade de 4 mm, muitos ângulos, acha ordem e giro.
@@ -1106,7 +1149,7 @@ fn nest_group(g: (f64, f64), items: &[Item], base: &Base, seconds: f64, seed: u6
     let cs1 = if free_any { cs.max(4.0) } else { cs };
     let none: Vec<Vec<f64>> = vec![Vec::new(); items.len()];
     let (r1, rb1) = radii(gap, cs1);
-    let o1 = Opt { cs: cs1, mar, r: r1, rb: rb1, boxed, rules: base.rules, seq: base.seq, near: base.near, block: base.block, bmar: base.bmar };
+    let o1 = Opt { cs: cs1, mar, r: r1, rb: rb1, boxed, rules: base.rules, seq: base.seq, near: base.near, block: base.block, bmar: base.bmar, pins: base.pins, gmax: base.gmax };
     let (b1, it1) = search(items, &none, g, &o1, t1, &mut rnd, None, &mut Cache::default(), shared);
     // etapa 2: refina ângulos ao redor do escolhido por peça
     let mut chosen: Vec<Option<f64>> = vec![None; items.len()];
@@ -1131,7 +1174,7 @@ fn nest_group(g: (f64, f64), items: &[Item], base: &Base, seconds: f64, seed: u6
         .collect();
     let order: Vec<Ent> = b1.order.iter().map(|e| Ent { uid: e.uid, gene: e.gene, fine: true }).collect();
     let (r2, rb2) = radii(gap, cs);
-    let o2 = Opt { cs, mar, r: r2, rb: rb2, boxed, rules: base.rules, seq: base.seq, near: base.near, block: base.block, bmar: base.bmar };
+    let o2 = Opt { cs, mar, r: r2, rb: rb2, boxed, rules: base.rules, seq: base.seq, near: base.near, block: base.block, bmar: base.bmar, pins: base.pins, gmax: base.gmax };
     let mut cache2 = Cache::default();
     let tp0 = Instant::now();
     let r1 = pack(&order, items, &fine, g, &o2, &mut cache2);
@@ -1355,10 +1398,18 @@ struct Gaps {
     ok: bool,
 }
 
-fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Ring>]) -> Gaps {
+fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Ring>], pins: &[(usize, Vec<Ring>, f64)]) -> Gaps {
     let mut out = Gaps { gap: f64::INFINITY, mar: f64::INFINITY, ok: true };
-    let fixed: Vec<Body> = block.iter().map(|rs| Body::fixed(rs)).collect();
+    let blocked: Vec<Body> = block.iter().map(|rs| Body::fixed(rs)).collect();
     for (si, sheet) in snap.sheets.iter_mut().enumerate() {
+        let mut fixed: Vec<Body> = blocked.iter().map(|b| Body { pts: b.pts.clone(), segs: b.segs.clone(), bb: b.bb, gap: b.gap, mar: b.mar, dx: 0.0, dy: 0.0 }).collect();
+        for (k, rs, g) in pins {
+            if *k == si {
+                let mut b = Body::fixed(rs);
+                b.gap = *g;
+                fixed.push(b);
+            }
+        }
         let mut b: Vec<Body> = sheet.iter().map(|p| Body::new(&items[p.uid], p)).collect();
         for _ in 0..8 {
             let mut moved = 0.0;
@@ -1384,12 +1435,17 @@ fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Rin
             out.mar = out.mar.min(m);
             out.ok &= m >= a.mar - 0.01;
             for o in &fixed {
-                if o.bb[0] - a.mar - 1.0 > a.bb[2] || a.bb[0] - a.mar - 1.0 > o.bb[2] || o.bb[1] - a.mar - 1.0 > a.bb[3] || a.bb[1] - a.mar - 1.0 > o.bb[3] {
+                let need = if o.gap < 0.0 { a.mar } else { a.gap.max(o.gap) };
+                if o.bb[0] - need - 1.0 > a.bb[2] || a.bb[0] - need - 1.0 > o.bb[2] || o.bb[1] - need - 1.0 > a.bb[3] || a.bb[1] - need - 1.0 > o.bb[3] {
                     continue;
                 }
                 let d = body_dist(a, o);
-                out.mar = out.mar.min(d);
-                out.ok &= d >= a.mar - 0.01;
+                if o.gap < 0.0 {
+                    out.mar = out.mar.min(d);
+                } else {
+                    out.gap = out.gap.min(d);
+                }
+                out.ok &= d >= need - 0.01;
             }
             for o in &b[i + 1..] {
                 let g = a.gap.max(o.gap);
@@ -1421,9 +1477,14 @@ struct Group {
     items: Vec<Item>,
     ids: Vec<String>,
     block: Vec<Vec<Ring>>,
+    pins: Vec<(usize, Vec<Ring>, f64)>,
 }
 
 impl Group {
+    fn gmax(&self) -> f64 {
+        self.items.iter().map(|i| i.gap).fold(0.0, f64::max)
+    }
+
     fn bmar(&self) -> f64 {
         self.items.iter().map(|i| i.mar).fold(0.0, f64::max)
     }
@@ -1477,8 +1538,14 @@ fn read_group(key: &str, v: &J, rot: i64, gids: &mut Names, gap: f64, mar: f64) 
         });
         ids.push(id);
     }
+    let pins = v
+        .get("fixed")
+        .map_or(&[][..], J::arr)
+        .iter()
+        .map(|f| (f.get("sheet").and_then(J::num).unwrap_or(0.0).max(0.0) as usize, f.get("rings").map_or(&[][..], J::arr).iter().map(ring_of).collect(), f.get("gap").and_then(J::num).unwrap_or(gap).max(0.0)))
+        .collect();
     let block = v.get("block").map_or(&[][..], J::arr).iter().map(|rs| rs.arr().iter().map(ring_of).collect()).collect();
-    Group { key: key.to_string(), w: v.get("w").and_then(J::num).unwrap_or(0.0), h: v.get("h").and_then(J::num).unwrap_or(0.0), items, ids, block }
+    Group { key: key.to_string(), w: v.get("w").and_then(J::num).unwrap_or(0.0), h: v.get("h").and_then(J::num).unwrap_or(0.0), items, ids, block, pins }
 }
 
 fn id_list(v: Option<&J>, gids: &mut Names) -> HashSet<usize> {
@@ -1556,7 +1623,7 @@ fn run(text: &str) -> Result<String, String> {
         let (gap, mar) = low(g);
         let ord: Vec<Ent> = order.arr().iter().map(|e| Ent { uid: e.arr()[0].num().unwrap_or(0.0) as usize, gene: e.arr()[1].num().unwrap_or(0.0) as u8, fine: false }).collect();
         let (r, rb) = radii(gap, cs);
-        let opt = Opt { cs, mar, r, rb, boxed: p.get("crit").map_or(false, |c| c.text() == "box"), rules: &rules, seq, near, block: &g.block, bmar: g.bmar() };
+        let opt = Opt { cs, mar, r, rb, boxed: p.get("crit").map_or(false, |c| c.text() == "box"), rules: &rules, seq, near, block: &g.block, bmar: g.bmar(), pins: &g.pins, gmax: g.gmax() };
         let res = pack(&ord, &g.items, &vec![Vec::new(); g.items.len()], (g.w, g.h), &opt, &mut Cache::default());
         let sheets: Vec<String> = res
             .sheets
@@ -1587,7 +1654,7 @@ fn run(text: &str) -> Result<String, String> {
         let secs = if stopped() { 0.0 } else { (total * wgt / wsum).max(1.0) };
         let dims = (g.w, g.h);
         let (gap, mar) = low(g);
-        let base = Base { gap, mar, cs, rules: &rules, seq, near, block: &g.block, bmar: g.bmar() };
+        let base = Base { gap, mar, cs, rules: &rules, seq, near, block: &g.block, bmar: g.bmar(), pins: &g.pins, gmax: g.gmax() };
         let shared = Shared::new(&g.key, &g.ids, mar, emit);
         // metade dos núcleos com cada critério de posição; fica a melhor solução de todos
         let iters: u64 = if workers < 2 {
@@ -1605,7 +1672,7 @@ fn run(text: &str) -> Result<String, String> {
         };
         let mut st = shared.state.lock().unwrap();
         let (_, b) = st.best.as_mut().ok_or("grupo sem solução")?;
-        let gaps = compact(b, &g.items, g.w, g.h, &g.block);
+        let gaps = compact(b, &g.items, g.w, g.h, &g.block, &g.pins);
         let num_or_null = |v: f64| if v.is_finite() { format!("{:.2}", v) } else { "null".to_string() };
         out.push(format!(
             "{}:{{{},\"gap_min\":{},\"mar_min\":{},\"gap_ok\":{},\"iters\":{},\"workers\":{},\"engine\":\"rust\",\"stopped\":{}}}",

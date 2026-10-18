@@ -361,7 +361,7 @@ let JOB=null;
 function decodeNest(R,byId){const out={};
   for(const k in R){
     const why=Array.isArray(R[k].fail_why)&&R[k].fail_why.length===R[k].fail.length?R[k].fail_why:R[k].fail.map(()=>'tamanho');
-    out[k]={fail:R[k].fail.map(i=>byId[i]),failWhy:why,sheets:R[k].sheets.map(sh=>({placed:sh.map(p=>{const it=byId[p.id],t=tf(it.rings,p.a,p.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:p.x,y:p.y,a:p.a,mi:p.mi,...(p.blk?{blk:p.blk}:{})}})})),ext:R[k].extent,gapMin:R[k].gap_min,marMin:R[k].mar_min,gapOk:R[k].gap_ok,workers:R[k].workers,iters:R[k].iters,engine:R[k].engine,stopped:!!R[k].stopped};
+    out[k]={fail:R[k].fail.map(i=>byId[i]),failWhy:why,sheets:R[k].sheets.map(sh=>({placed:sh.map(p=>{const it=byId[p.id],t=tf(it.rings,p.a,p.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:p.x,y:p.y,a:p.a,mi:p.mi,...(p.blk?{blk:p.blk}:{}),...(p.fix?{fix:1}:{})}})})),ext:R[k].extent,gapMin:R[k].gap_min,marMin:R[k].mar_min,gapOk:R[k].gap_ok,workers:R[k].workers,iters:R[k].iters,engine:R[k].engine,stopped:!!R[k].stopped};
   }
   return out}
 function progShow(elapsed,total,text){$('#prog').hidden=false;$('#progBar').style.width=Math.max(0,Math.min(100,total?elapsed/total*100:0))+'%';$('#progTxt').textContent=text}
@@ -373,8 +373,8 @@ const NEST={run:0,busy:false};
 function cancelNest(){if(!NEST.busy)return;NEST.run++;NEST.busy=false;
   if(JOB&&!JOB.stopping){JOB.stopping=true;sfetch('/api/nest/stop/'+JOB.id,{method:'POST',body:'{}'}).catch(()=>{})}
   JOB=null;progHide();$('#go').disabled=false;$('#nmsg').className='msg w';$('#nmsg').textContent='Encaixe interrompido: o projeto mudou.'}
-async function serverNest(o,run){
-  const G=groupsOf(),groups={},byId={},secs=+$('#secs').value,nGroups=Object.keys(G).length;
+async function serverNest(o,run,custom){
+  const G=custom?{}:groupsOf(),groups=custom?custom.groups:{},byId=custom?custom.byId:{},secs=+$('#secs').value,nGroups=custom?1:Object.keys(G).length;
   for(const k in G){const items=[];G[k].forEach(p=>{byId[p.id]=p;for(let i=0;i<p.qty;i++)items.push({id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',...(p.gap!=null?{gap:p.gap}:{}),...(p.mar!=null?{mar:p.mar}:{}),...(p.product?{prod:p.product,rank:p.rank||0}:{})})});groups[k]={w:S.groups[k].w,h:S.groups[k].h,items,...(S.groups[k].shape?{shape:{outline:S.groups[k].shape.outline,holes:S.groups[k].shape.holes||[]}}:{})}}
   const r=await sfetch('/api/nest/start',{method:'POST',body:JSON.stringify({...o,seconds:secs,groups})});
   if(!r.ok)throw Error(await r.text());
@@ -388,7 +388,7 @@ async function serverNest(o,run){
     const st=await q.json();if(run!==NEST.run)return null;
     if(st.error)throw Error(st.error);
     if(st.result)return decodeNest(st.result,byId);
-    if(st.best&&st.rev!==rev){rev=st.rev;const pv=decodeNest(st.best,byId),keys=Object.keys(pv);
+    if(st.best&&st.rev!==rev&&!custom){rev=st.rev;const pv=decodeNest(st.best,byId),keys=Object.keys(pv);
       if(keys.length){const cur=keys[keys.length-1];if(keys.length!==seen||!pv[S.tab]){seen=keys.length;S.tab=cur}
         S.res=pv;S.snap=null;renderCore();
         const ns=keys.reduce((a,k)=>a+pv[k].sheets.length,0),last=(pv[cur].ext||[]).slice(-1)[0];
@@ -416,9 +416,9 @@ function takeSnap(o,engine){
 /* ---------- encaixe salvo no projeto ---------- */
 /* Só posições são gravadas (peça, x, y, ângulo, espelho); o contorno é refeito a partir da peça ao abrir. */
 const nestSig=()=>{const G=groupsOf();return JSON.stringify([S.parts.filter(p=>p.on).map(p=>[p.id,p.qty,p.mat,p.th,p.mirror,p.rot,p.sig]),Object.keys(G).sort().map(k=>[k,(S.groups[k]||{}).w,(S.groups[k]||{}).h,JSON.stringify((S.groups[k]||{}).shape||null)])])};
-function packNest(){const o={};for(const k in S.res){const g=S.res[k];o[k]={sheets:g.sheets.map(sh=>sh.placed.map(q=>({id:q.it.id,x:q.x,y:q.y,a:q.a,mi:q.mi?1:0,...(q.blk?{blk:q.blk}:{})}))),fail:(g.fail||[]).map(p=>p.id),failWhy:g.failWhy||[],ext:g.ext||null,gapMin:g.gapMin??null,marMin:g.marMin??null,gapOk:g.gapOk??null,workers:g.workers||null,iters:g.iters||0}}return o}
+function packNest(){const o={};for(const k in S.res){const g=S.res[k];o[k]={sheets:g.sheets.map(sh=>sh.placed.map(q=>({id:q.it.id,x:q.x,y:q.y,a:q.a,mi:q.mi?1:0,...(q.blk?{blk:q.blk}:{}),...(q.fix?{fix:1}:{})}))),fail:(g.fail||[]).map(p=>p.id),failWhy:g.failWhy||[],ext:g.ext||null,gapMin:g.gapMin??null,marMin:g.marMin??null,gapOk:g.gapOk??null,workers:g.workers||null,iters:g.iters||0}}return o}
 function unpackNest(R){const byId=new Map(S.parts.map(p=>[p.id,p])),need=id=>{const it=byId.get(id);if(!it)throw Error('peça ausente');return it},o={};
-  for(const k in R){const g=R[k];o[k]={sheets:g.sheets.map(sh=>({placed:sh.map(q=>{const it=need(q.id),t=tf(it.rings,q.a,q.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:q.x,y:q.y,a:q.a,mi:q.mi,...(q.blk?{blk:q.blk}:{})}})})),fail:g.fail.map(need),failWhy:g.failWhy||[],ext:g.ext||undefined,gapMin:g.gapMin??undefined,marMin:g.marMin??undefined,gapOk:g.gapOk??undefined,workers:g.workers||undefined,iters:g.iters||0}}
+  for(const k in R){const g=R[k];o[k]={sheets:g.sheets.map(sh=>({placed:sh.map(q=>{const it=need(q.id),t=tf(it.rings,q.a,q.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:q.x,y:q.y,a:q.a,mi:q.mi,...(q.blk?{blk:q.blk}:{}),...(q.fix?{fix:1}:{})}})})),fail:g.fail.map(need),failWhy:g.failWhy||[],ext:g.ext||undefined,gapMin:g.gapMin??undefined,marMin:g.marMin??undefined,gapOk:g.gapOk??undefined,workers:g.workers||undefined,iters:g.iters||0}}
   return o}
 /* Definição de encaixe guardada com o encaixe salvo: volta para os campos de Encaixar ao abrir. */
 function applySnap(sn){if(!sn||!sn.opt)return;const o=sn.opt;
@@ -910,7 +910,7 @@ function sheetSVG(sh,g,plain,si,rem){
   const man=si!=null,sel=man&&MAN.sel&&MAN.sel.key===S.tab&&MAN.sel.si===si?MAN.sel.pi:-1;
   const body=sh.placed.map((p,pi)=>{
     const col=partColor(p.it);
-    return `<path${man?` class="pc${pi===sel?' sel':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
+    return `<path${man?` class="pc${pi===sel?' sel':''}${p.fix?' fix':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
   }).join('');
   if(g.shape){const sp=`<path d="${path([g.shape.outline,...(g.shape.holes||[])])}" fill="${plain?'#fff':'var(--sheet)'}" fill-rule="evenodd" stroke="${plain?'#000':'currentColor'}" stroke-opacity=".5" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     return `<svg${man?` data-si="${si}"`:''} viewBox="-20 ${esc(-g.h-20)} ${esc(g.w+40)} ${esc(g.h+40)}" xmlns="http://www.w3.org/2000/svg">${sp}${body}${extra||''}${remSVG(rem,plain)}</svg>`}
@@ -1100,11 +1100,29 @@ function toTray(key,si,pi){const gr=S.res[key],q=gr.sheets[si].placed.splice(pi,
 function manualBar(gr){if(!S.snap)return'';
   const tray=(gr.fail||[]).map((it,i)=>`<button type="button" class="tray-it" draggable="${S.manual?'true':'false'}" data-tray="${i}" title="${esc(it.name)}"><svg viewBox="-2 ${esc(-it.h-2)} ${esc(it.w+4)} ${esc(it.h+4)}" aria-hidden="true"><path d="${path(it.rings)}" fill="${partColor(it)}" fill-rule="evenodd"/></svg><span>${esc(it.name)}</span></button>`).join('');
   return `<div class="manbar"><label class="f chk"><input type="checkbox" id="manOn" ${S.manual?'checked':''}> Ajuste manual</label>
-    ${S.manual?`<span class="man-hint">Arraste para mover · fora da chapa vai para a bandeja · R gira · M espelha · Delete tira · Alt sem ímã</span><button type="button" id="manUndo" ${MAN.undo.length?'':'disabled'}>Desfazer</button><button type="button" id="manRedo" ${MAN.redo.length?'':'disabled'}>Refazer</button>`:''}</div>
+    ${S.manual?`<span class="man-hint">Arraste para mover · fora da chapa vai para a bandeja · R gira · M espelha · Delete tira · F fixa · Alt sem ímã</span><button type="button" id="manFix" ${MAN.sel&&MAN.sel.key===S.tab?'':'disabled'} title="Fixa a peça selecionada (tecla F): o reencaixe não mexe nela">${(()=>{const s=MAN.sel,q=s&&s.key===S.tab&&gr.sheets[s.si]&&gr.sheets[s.si].placed[s.pi];return q&&q.fix?'Soltar':'Fixar'})()}</button><button type="button" id="manRenest" ${gr.sheets.some(sh=>sh.placed.some(q=>q.fix))?'':'disabled'} title="Encaixa de novo as peças não fixadas (e as da bandeja) em volta das fixas">Reencaixar o resto</button><button type="button" id="manUndo" ${MAN.undo.length?'':'disabled'}>Desfazer</button><button type="button" id="manRedo" ${MAN.redo.length?'':'disabled'}>Refazer</button>`:''}</div>
     ${tray?`<div class="tray"><b>Bandeja</b><span>${S.manual?'arraste para uma chapa':'ligue o ajuste manual para colocar na chapa'}</span><div class="tray-list">${tray}</div></div>`:''}`}
 function svgPoint(svg,cx,cy){const m=svg.getScreenCTM();if(!m)return null;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());return[p.x,-p.y]}
 $('#stage').addEventListener('change',e=>{if(e.target.id==='manOn'){S.manual=e.target.checked;MAN.sel=null;renderCore()}});
-$('#stage').addEventListener('click',e=>{if(e.target.closest('#manUndo'))manRestore(MAN.undo,MAN.redo);else if(e.target.closest('#manRedo'))manRestore(MAN.redo,MAN.undo)});
+$('#stage').addEventListener('click',e=>{if(e.target.closest('#manUndo'))manRestore(MAN.undo,MAN.redo);else if(e.target.closest('#manRedo'))manRestore(MAN.redo,MAN.undo);
+  else if(e.target.closest('#manFix'))toggleFix();else if(e.target.closest('#manRenest'))renestRest().catch(x=>status(x.message,true))});
+function toggleFix(){const s=MAN.sel;if(!s||s.key!==S.tab)return;const q=S.res[s.key].sheets[s.si].placed[s.pi];if(!q)return;manPush();q.fix=q.fix?0:1;renderCore()}
+/* Reencaixa as peças soltas (não fixadas, e as da bandeja) em volta das fixadas, no motor do servidor. */
+async function renestRest(){const key=S.tab,gr=S.res[key],g=S.groups[key];if(!gr||!S.snap)return;
+  const pins=[],rest=[];gr.sheets.forEach((sh,si)=>sh.placed.forEach(q=>q.fix?pins.push({si,q}):rest.push(q.it)));rest.push(...(gr.fail||[]));
+  if(!pins.length)return toast('Fixe ao menos uma peça (tecla F) antes de reencaixar.','bad');
+  if(!rest.length)return toast('Todas as peças estão fixadas.','bad');
+  if(!await ask('Encaixar de novo '+rest.length+' peça(s) em volta das '+pins.length+' fixada(s)? As fixadas não saem do lugar.','Reencaixar',false))return;
+  const o={...S.snap.opt,rules:currentRules()},byId={},items=rest.map(p=>{byId[p.id]=p;return{id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',...(p.gap!=null?{gap:p.gap}:{}),...(p.mar!=null?{mar:p.mar}:{}),...(p.product?{prod:p.product,rank:p.rank||0}:{})}});
+  for(const{q}of pins)byId[q.it.id]=q.it;
+  const fixed=pins.map(({si,q})=>({sheet:si,gap:ownMm(q.it.gap,o.gap),rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),place:{id:q.it.id,a:q.a,mi:q.mi?1:0,x:q.x,y:q.y,fix:1,...(q.blk?{blk:q.blk}:{})}}));
+  const groups={[key]:{w:g.w,h:g.h,items,fixed,...(g.shape?{shape:{outline:g.shape.outline,holes:g.shape.holes||[]}}:{})}};
+  const run=++NEST.run;NEST.busy=true;$('#go').disabled=true;
+  try{$('#nmsg').className='msg';$('#nmsg').textContent='Reencaixando em volta das peças fixadas…';
+    const R=await serverNest(o,run,{groups,byId});if(run!==NEST.run||!R||!R[key])return;
+    manPush();S.res[key]=R[key];MAN.sel=null;S.pdf=null;$('#nmsg').className='msg ok';$('#nmsg').textContent='Reencaixe pronto: as peças fixadas ficaram no lugar.';render();toast('Reencaixe pronto.','ok')}
+  catch(e){if(run===NEST.run)status(e.message===OFF?'O reencaixe precisa do motor do servidor.':e.message,true)}
+  finally{if(run===NEST.run){NEST.busy=false;$('#go').disabled=!S.parts.some(p=>p.on)}}}
 $('#stage').addEventListener('pointerdown',e=>{if(!S.manual||!S.res||e.button!==0)return;const el=e.target.closest('path.pc'),svg=e.target.closest('svg[data-si]');
   if(!el||!svg){if(MAN.sel&&svg){MAN.sel=null;renderCore()}return}
   const si=+svg.dataset.si,pi=+el.dataset.pi,q=S.res[S.tab].sheets[si].placed[pi],p0=svgPoint(svg,e.clientX,e.clientY);if(!q||!p0)return;
@@ -1142,6 +1160,7 @@ document.addEventListener('keydown',e=>{if(!S.manual||!S.res||mainEl.dataset.vie
   const k=e.key.toLowerCase();
   if(k==='escape'){MAN.sel=null;renderCore();return}
   if(k==='delete'||k==='backspace'){e.preventDefault();manPush();toTray(key,s.si,s.pi);manDone(key,'Peça na bandeja.');return}
+  if(k==='f'){e.preventDefault();toggleFix();return}
   if(k!=='r'&&k!=='m')return;e.preventDefault();
   const mode=q.it.rot==='auto'?String(S.snap.opt.rot):q.it.rot;
   if(k==='r'&&(mode==='0'))return toast('Giro travado nesta peça (veio).','bad');

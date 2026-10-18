@@ -74,6 +74,8 @@ A opção "Corte comum" em Encaixar tem dois modos: laser ou faca, com distânci
 
 ## Fase 5 — Encaixe manual — FEITA em 18/10, menos "fixar e reencaixar"
 
+**Atualização 18/10: fixar e reencaixar também feito.** A tecla F ou o botão "Fixar" marcam a peça (contorno tracejado). "Reencaixar o resto" manda as peças não fixadas, mais as da bandeja, para o motor do servidor, com as fixas no grupo (`fixed`: chapa, contorno e espaço). As chapas com fixas existem desde o começo e não somem; tanto o Rust quanto o `nest.py` ocupam a grade com as fixas e respeitam a distância delas na compactação. O `engine.py` leva as fixas aos cantos e sentidos e as devolve às chapas delas no resultado. Teste: `tests/test_pins.py`.
+
 Feito, com a caixa "Ajuste manual" na área das chapas: selecionar, arrastar (vermelho quando invade), ímã de 12 mm (Alt desliga), bandeja, R, M, Delete, desfazer e refazer. O encaixe salvo, a exportação e o relatório usam as posições manuais. Falta "fixar e reencaixar o resto", que precisa de peças fixas no motor (Rust, `nest.py` e `engine.orient`). Mover entre chapas passa pela bandeja.
 
 - Na chapa encaixada: clicar seleciona a peça; arrastar move; `R` gira (passo da rotação escolhida), `M` espelha (se permitido), `Delete` tira a peça.

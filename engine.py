@@ -150,7 +150,8 @@ def orient(payload: dict):
         else:
             at = lambda u, v, w=w, h=h: [w - u if sx else u, h - v if sy else v]
         block = [[[at(float(p[0]), float(p[1])) for p in r] for r in rs] for rs in g.get("block") or []]
-        groups[key] = dict(g, items=items, w=h if rows else w, h=w if rows else h, block=block)
+        fixed = [dict(f, rings=[[at(float(p[0]), float(p[1])) for p in r] for r in f.get("rings") or []]) for f in g.get("fixed") or []]
+        groups[key] = dict(g, items=items, w=h if rows else w, h=w if rows else h, block=block, fixed=fixed)
     k = sx + sy + rows
     real = {key: (float(g.get("w", 0)), float(g.get("h", 0))) for key, g in payload.get("groups", {}).items()}
     eng_rings = {key: {it["id"]: it["rings"] for it in g["items"]} for key, g in groups.items()}
@@ -333,12 +334,36 @@ def blocks(payload: dict):
     return dict(payload, groups=groups), explode
 
 
+def _pin_back(payload: dict):
+    """Peças fixadas à mão (fixed: {sheet, rings em mm da chapa, gap, place}) voltam para as chapas delas."""
+    pins = {k: g.get("fixed") or [] for k, g in payload.get("groups", {}).items() if isinstance(g, dict) and g.get("fixed")}
+
+    def group(key, res):
+        if key not in pins or not isinstance(res, dict):
+            return res
+        sheets = [list(s) for s in res.get("sheets") or []]
+        for f in pins[key]:
+            k = int(f.get("sheet", 0))
+            while len(sheets) <= k:
+                sheets.append([])
+            sheets[k].append(dict(f["place"]))
+        return dict(res, sheets=sheets)
+
+    def back(result):
+        return {k: group(k, r) for k, r in result.items()} if isinstance(result, dict) else result
+
+    back.group = group
+    return back
+
+
 def prepare(payload: dict):
-    """Blocos de corte comum e depois canto/sentido/paralelas; a volta desfaz na ordem inversa."""
+    """Blocos de corte comum e depois canto/sentido/paralelas; a volta desfaz na ordem inversa e
+    devolve as peças fixadas à mão às chapas delas."""
+    unpin = _pin_back(payload)
     payload, unblock = blocks(payload)
     payload, unorient = orient(payload)
-    back = lambda res: unblock(unorient(res))
-    back.group = lambda key, res: unblock.group(key, unorient.group(key, res))
+    back = lambda res: unpin(unblock(unorient(res)))
+    back.group = lambda key, res: unpin.group(key, unblock.group(key, unorient.group(key, res)))
     return payload, back
 
 

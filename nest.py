@@ -216,11 +216,12 @@ def _or(seq):
 
 
 class Sheet:
-    __slots__ = ("W", "H", "occ", "cov", "placed", "extent", "gids", "used", "memo", "top", "pad")
+    __slots__ = ("W", "H", "occ", "cov", "placed", "extent", "gids", "used", "memo", "top", "pad", "pinned")
 
     def __init__(self, W, H, pad=0):
         self.W, self.H = W, H
         self.pad = pad
+        self.pinned = False   # tem peças fixas: não some quando fica sem peças novas
         self.occ = [0] * H
         self.cov = [dict() for _ in range(H)]
         self.placed = []
@@ -421,6 +422,27 @@ def pack(order, g, opt, cache, halt=None):
         o = opt["mar"] - pad * cs
         cache["__block__"] = [Mask([[(x - o, y - o) for x, y in r] for r in rs], Wp * cs, Hp * cs, cs, bd) for rs in g["block"]]
     blocks = cache.get("__block__") or []
+    # Peças fixadas à mão (fixar e reencaixar o resto): engordadas pelo maior espaço do grupo;
+    # a compactação acerta a distância exata. As chapas delas existem desde o começo.
+    pins = g.get("fixed") or []
+    gmax = max([_mm(it.get("gap"), opt.get("gap", 0)) for it in order] + [0.0])
+    if pins and "__pins__" not in cache:
+        o = opt["mar"] - pad * cs
+        cache["__pins__"] = []
+        for f in pins:
+            d = max(math.ceil(gmax / cs - 1e-9), math.ceil(_mm(f.get("gap"), opt.get("gap", 0)) / cs - 1e-9), 0)
+            m = Mask([[(x - o, y - o) for x, y in r] for r in f["rings"]], Wp * cs, Hp * cs, cs, d)
+            cache["__pins__"].append((int(f.get("sheet", 0)), m, d))
+    pinm = cache.get("__pins__") or []
+    for k in range(max([si + 1 for si, _, _ in pinm] + [0])):
+        sh = Sheet(Wp, Hp, pad)
+        for m in blocks:
+            sh.block(m, -bd, -bd)
+        for si, m, d in pinm:
+            if si == k:
+                sh.block(m, -d, -d)
+        sh.pinned = True
+        sheets.append(sh)
     opened = {}
     # "x": menor avanço no comprimento (clássico). "box": menor retângulo ocupado,
     # que deita peças longas e finas e as empilha em vez de incliná-las.
@@ -468,7 +490,7 @@ def pack(order, g, opt, cache, halt=None):
             if gid in together and gid in opened and si != opened[gid]:
                 continue
             if not _allows(sh.gids, gid, rules):
-                if si == len(sheets) - 1 and not sh.placed:
+                if si == len(sheets) - 1 and not sh.placed and not sh.pinned:
                     sheets.pop()
                     fail.append(it["uid"])
                     why.append("tamanho")
@@ -520,7 +542,7 @@ def pack(order, g, opt, cache, halt=None):
                 )
                 placed = True
                 break
-            if si == len(sheets) - 1 and not sh.placed:
+            if si == len(sheets) - 1 and not sh.placed and not sh.pinned:
                 sheets.pop()
                 fail.append(it["uid"])
                 why.append("tamanho")
@@ -818,8 +840,9 @@ def compact(res, items, opt, g):
     for it in items:
         by_id.setdefault(it["id"], (it["rings"], _mm(it.get("gap"), opt["gap"]), _mm(it.get("mar"), opt["mar"])))
     gmin, mmin, ok = math.inf, math.inf, True
-    fixed = [_Body(rs, 0.0, 0.0, -1.0, 0.0) for rs in g.get("block") or []]
+    blocked = [_Body(rs, 0.0, 0.0, -1.0, 0.0) for rs in g.get("block") or []]
     for si, sheet in enumerate(res["sheets"]):
+        fixed = blocked + [_Body(f["rings"], 0.0, 0.0, _mm(f.get("gap"), opt["gap"]), 0.0) for f in g.get("fixed") or [] if int(f.get("sheet", 0)) == si]
         bodies = []
         for q in sheet:
             rings, gap, mar = by_id[q["id"]]
@@ -842,11 +865,15 @@ def compact(res, items, opt, g):
             mmin = min(mmin, m)
             ok = ok and m >= a.mar - 0.01
             for o in fixed:
-                if o.bb[0] - a.mar - 1 > a.bb[2] or a.bb[0] - a.mar - 1 > o.bb[2] or o.bb[1] - a.mar - 1 > a.bb[3] or a.bb[1] - a.mar - 1 > o.bb[3]:
+                need = a.mar if o.gap < 0 else max(a.gap, o.gap)
+                if o.bb[0] - need - 1 > a.bb[2] or a.bb[0] - need - 1 > o.bb[2] or o.bb[1] - need - 1 > a.bb[3] or a.bb[1] - need - 1 > o.bb[3]:
                     continue
                 d = _body_dist(a, o)
-                mmin = min(mmin, d)
-                ok = ok and d >= a.mar - 0.01
+                if o.gap < 0:
+                    mmin = min(mmin, d)
+                else:
+                    gmin = min(gmin, d)
+                ok = ok and d >= need - 0.01
             for o in bodies[i + 1:]:
                 gg = max(a.gap, o.gap)
                 if o.bb[0] - gg - 1 > a.bb[2] or a.bb[0] - gg - 1 > o.bb[2] or o.bb[1] - gg - 1 > a.bb[3] or a.bb[1] - gg - 1 > o.bb[3]:
@@ -939,7 +966,7 @@ def nest_all(payload, pool=None, workers=1, stop_file=None):
     halt = {"t": deadline, "stop": stop_file or None, "cut": False}
     out = {}
     for k, v in groups.items():
-        g = {"w": v["w"], "h": v["h"], "block": v.get("block") or []}
+        g = {"w": v["w"], "h": v["h"], "block": v.get("block") or [], "fixed": v.get("fixed") or []}
         if _due(halt):
             out[k] = _none(v["items"])
             continue
