@@ -84,6 +84,10 @@ def build_eps(sheet: dict, title: str = "Encaixe", use_colors: bool = False, fra
                 out.append("%s %s l" % (_num(x), _num(y)))
             out.append("h")
         out.append("stroke")
+    for line in sheet.get("cut") or []:
+        # corte da sobra: linha aberta numa linha só (a releitura dos contornos ignora)
+        pts = [(_pt(float(x)), H - _pt(float(y))) for x, y in line]
+        out.append("1 0 0 setrgbcolor " + " ".join("%s %s %s" % (_num(x), _num(y), "m" if i == 0 else "l") for i, (x, y) in enumerate(pts)) + " stroke")
     out += ["showpage", "%%Trailer", "%%EOF", ""]
     return "\n".join(out)
 

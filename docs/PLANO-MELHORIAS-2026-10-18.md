@@ -93,7 +93,9 @@ O editor tem retângulo, lado por medida e ângulo, cotas editáveis, tabela de 
 - Motor: a chapa deixa de ser só `w × h` e passa a ter contorno e furos opcionais; as células fora do contorno e dentro dos recortes começam ocupadas (a mesma máscara das peças). A compactação e o encaixe manual testam o contorno exato. Chapa retangular continua igual (sem custo extra).
 - Exportação e relatório desenham o contorno real da chapa.
 
-## Fase 7 — Seccionar a sobra (como no Alphacam)
+## Fase 7 — Seccionar a sobra (como no Alphacam) — FEITA em 18/10, cortes retos
+
+Em Exportar há a opção "Seccionar a sobra": não seccionar, corte reto ou corte em L (degrau), com a sobra mínima. A linha é calculada a `espaço` mm da peça mais avançada, no sentido e a partir do canto do encaixe, e vale também depois do ajuste manual. Ela aparece na chapa e no relatório, e sai na camada `CORTE_SOBRA` do DXF/DWG, no SVG e no EPS chapa por chapa; a conferência do EPS ignora essa linha. Fora: G-code (o módulo CNC não vai no instalador), "todas em um arquivo" no SVG e no EPS, e o corte parando no contorno da chapa desenhada.
 
 - Depois do encaixe, botão **"Seccionar sobra"** por chapa (ou em todas): calcula a área livre depois da última peça no sentido do encaixe e propõe a linha de corte a `espaço` mm da peça mais avançada; opção de corte em "L" (dois cortes) quando sobra também uma faixa lateral.
 - Mostra a sobra na chapa com a medida; tamanho mínimo para guardar (ex.: 300 × 300 mm), abaixo disso vira descarte.

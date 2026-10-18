@@ -521,6 +521,9 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
         <b>SVG</b><button type="button" data-x="svg" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="svg" data-xm="one" disabled>Todas em um arquivo</button>
       </div>
       <div class="msg">Em "todas em um arquivo" as chapas ficam uma acima da outra, com 200 mm entre elas.</div>
+      <div class="row"><label class="f">Seccionar a sobra<select id="remMode"><option value="">Não seccionar</option><option value="reto">Corte reto</option><option value="L">Corte em L (degrau)</option></select></label>
+        <label class="f">Sobra mínima (mm)<input id="remMin" type="number" min="1" step="10" value="300"></label></div>
+      <div class="msg">A linha de corte da sobra aparece nas chapas e no relatório e sai na camada CORTE_SOBRA do DXF/DWG, no SVG e no EPS. Sobra com um lado menor que a mínima não é cortada.</div>
     </div>
     <div class="xcard" id="lblCard" hidden>
       <div class="xcard-hd"><b>Etiquetas</b><span>uma por peça, com QR code</span></div>

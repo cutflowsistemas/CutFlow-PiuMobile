@@ -64,6 +64,16 @@ class EpsTests(unittest.TestCase):
         t = eps.build_eps(sheet(), title="x\n%%EOF\nshowpage")
         self.assertEqual(t.count("%%EOF"), 1)
 
+    def test_drawn_outline_and_remnant_cut_do_not_count_as_parts(self):
+        """Contorno da chapa desenhada (com a moldura) e corte da sobra saem no EPS, mas a
+        conferência compara só os contornos das peças."""
+        s = dict(sheet(), outline=[[[0, 0], [3000, 0], [3000, 600], [1500, 1250], [0, 1250]], [[10, 10], [60, 10], [60, 60]]],
+                 cut=[[[2000, 0], [2000, 1250]], [[800, 1250], [800, 700], [2000, 700], [2000, 0]]])
+        t = eps.build_eps(s, frame=True)
+        self.assertEqual(len([l for l in t.splitlines() if l.endswith(" h stroke")]), 2)   # contorno e recorte da chapa
+        self.assertEqual(len([l for l in t.splitlines() if l.startswith("1 0 0 setrgbcolor") and l.endswith(" stroke")]), 2)
+        self.assertTrue(eps.validate(t, s)["ok"])
+
     def test_empty_sheet_is_valid_eps(self):
         s = sheet([])
         self.assertTrue(eps.validate(eps.build_eps(s), s)["ok"])
