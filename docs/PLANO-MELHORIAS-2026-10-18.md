@@ -65,7 +65,9 @@ Dois liga/desliga separados:
 ### 4.1 Peças paralelas (alinhadas)
 - O giro de cada peça fica limitado aos ângulos em que o lado mais longo do contorno fica paralelo a uma borda da chapa (0/90/180/270 a partir desse lado; `hull_angles` já calcula). Todas as cópias da mesma peça saem com os lados paralelos entre si. Resolve o caso da imagem (trapézios em ângulos soltos).
 
-### 4.2 Corte comum (coincidente)
+### 4.2 Corte comum (coincidente) — FEITA em 18/10, menos G-code
+
+A opção "Corte comum" em Encaixar tem dois modos: laser ou faca, com distância 0, e fresa, com distância igual ao diâmetro. Os blocos são montados no `engine.py` (`blocks`/`prepare`), valem para os dois motores e são desmontados com a marca `blk`. No ajuste manual, peças do mesmo bloco usam a distância do corte comum. Na exportação, no laser a divisa sai uma vez como linha; na fresa sai a linha de centro, na camada `CORTE_COMUM`, sem compensação. O resto dos lados sai como linhas soltas no DXF/DWG, no SVG e no EPS, e o EPS confere essas linhas. Medido: 24 trapézios no laser foram de 6876 para 4366 mm de corte. Fora: o G-code do `cam.py`, que ainda corta cada peça inteira. Testes: `tests/test_common.py` e `tests/test_eps.py`.
 - Peças iguais são agrupadas antes do encaixe em **blocos**: a peça e a cópia girada 180° quando as duas fecham uma forma reta (trapézio + trapézio invertido = paralelogramo/retângulo), repetidas em linhas e colunas encostadas. O bloco entra no motor como uma peça só; no fim é desmontado de volta em peças.
 - Na exportação (DXF, DWG, EPS, SVG e G-code), lados coincidentes viram uma linha só: os segmentos sobrepostos e colineares são unidos e cortados uma vez.
 - **Depende da máquina (decisão pendente, abaixo):** com laser/faca a distância entre peças do bloco é 0; com fresa, é o diâmetro da fresa e o caminho passa no meio, sem compensação de raio, no `cam.py`.

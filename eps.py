@@ -84,6 +84,15 @@ def build_eps(sheet: dict, title: str = "Encaixe", use_colors: bool = False, fra
                 out.append("%s %s l" % (_num(x), _num(y)))
             out.append("h")
         out.append("stroke")
+    for line in sheet.get("lines") or []:
+        # corte comum: lados soltos e linhas de centro, abertos (conferidos à parte dos contornos)
+        out.append("0 0 0 setrgbcolor")
+        out.append("newpath")
+        pts = [(_pt(float(x)), H - _pt(float(y))) for x, y in line]
+        out.append("%s %s m" % (_num(pts[0][0]), _num(pts[0][1])))
+        for x, y in pts[1:]:
+            out.append("%s %s l" % (_num(x), _num(y)))
+        out.append("stroke")
     for line in sheet.get("cut") or []:
         # corte da sobra: linha aberta numa linha só (a releitura dos contornos ignora)
         pts = [(_pt(float(x)), H - _pt(float(y))) for x, y in line]
@@ -96,7 +105,7 @@ def parse_eps(text: str) -> dict:
     """Releitura independente: cabeçalho, BoundingBox, contornos (em mm, Y para baixo)."""
     lines = text.splitlines()
     info = {"header": bool(lines) and lines[0].startswith("%!PS-Adobe-3.0 EPSF-3.0"), "eof": "%%EOF" in text,
-            "bbox": None, "hires": None, "rings": []}
+            "bbox": None, "hires": None, "rings": [], "lines": []}
     for ln in lines:
         if ln.startswith("%%BoundingBox:"):
             info["bbox"] = [int(v) for v in ln.split(":", 1)[1].split()]
@@ -112,6 +121,9 @@ def parse_eps(text: str) -> dict:
             cur.append((float(t[0]), float(t[1])))
         elif t == ["h"] and cur is not None:
             info["rings"].append([(x / PT_PER_MM, (H - y) / PT_PER_MM) for x, y in cur])
+            cur = None
+        elif t == ["stroke"] and cur is not None:   # linha aberta (corte comum)
+            info["lines"].append([(x / PT_PER_MM, (H - y) / PT_PER_MM) for x, y in cur])
             cur = None
         elif len(t) > 3 and t[-1] == "stroke" and t[-2] == "h" and len(t) == 12:
             pass  # moldura: ignorada na releitura dos cortes
@@ -147,6 +159,13 @@ def validate(text: str, sheet: dict, tol_mm: float = TOL_MM) -> dict:
         if worst > tol_mm:
             issues.append("Desvio máximo de %.4f mm acima da tolerância." % worst)
         info["max_dev_mm"] = worst
+    want_lines = sheet.get("lines") or []
+    if len(info["lines"]) != len(want_lines):
+        issues.append("Linhas de corte comum: esperadas %d, lidas %d." % (len(want_lines), len(info["lines"])))
+    else:
+        dev = max([abs(g - w) for got, want in zip(info["lines"], want_lines) for gp, wp in zip(got, want) for g, w in zip(gp, wp)] or [0.0])
+        if dev > tol_mm:
+            issues.append("Linha de corte comum com desvio de %.4f mm." % dev)
     return {"ok": not issues, "issues": issues, "rings": len(info["rings"]), "bbox_mm":
             [round(info["hires"][2] / PT_PER_MM, 3), round(info["hires"][3] / PT_PER_MM, 3)] if info["hires"] else None,
             "max_dev_mm": info.get("max_dev_mm", 0.0)}
