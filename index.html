@@ -131,8 +131,8 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .cv{overflow:auto;background:var(--bg);padding:var(--s3)}.zoomed .cv{max-height:calc(100vh - 190px)}
 .cv svg{display:block;width:calc(100% * var(--z,1));height:auto;max-height:calc(100vh - 230px);min-height:160px}.zoomed .cv svg{max-height:none}
 .cv svg>rect{fill:var(--sheet);stroke:var(--ln2);stroke-opacity:1;stroke-width:1.5;vector-effect:non-scaling-stroke}
-.manbar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-bottom:10px}.manbar .chk{margin:0}.man-hint{color:var(--mu);font-size:12px;margin-right:auto}.manbar button{padding:4px 10px}
-.tray{border:1px dashed var(--ln2);border-radius:var(--r);padding:8px 10px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.tray>span{color:var(--mu);font-size:12px}
+.manbar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-bottom:10px}.manbar .chk{margin:0}.manbar .man-step{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}.manbar .man-step input{width:70px;padding:3px 6px}.man-hint{color:var(--mu);font-size:12px;margin-right:auto}.manbar button{padding:4px 10px}
+.tray{position:sticky;top:56px;z-index:3;/* abaixo da barra de abas e zoom, que também fica presa */background:var(--bg);border:1px dashed var(--ln2);border-radius:var(--r);padding:8px 10px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.tray>span{color:var(--mu);font-size:12px}
 .tray-list{display:flex;flex-wrap:wrap;gap:6px;width:100%}.tray-it{display:flex;align-items:center;gap:6px;padding:4px 8px;max-width:200px}.tray-it svg{width:34px;height:24px;flex:none}.tray-it span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.manual .tray-it{cursor:grab}
 .manual .cv svg{touch-action:none}.manual .cv svg path.pc{cursor:grab}.manual .cv svg path.pc:active{cursor:grabbing}
 .cv svg path.pc.fix{stroke:#ffd166;stroke-width:2.5;stroke-dasharray:6 4}.cv svg path.pc.sel{stroke:#fff;stroke-width:2.5;fill-opacity:1}.cv svg path.pc.bad{fill:#e5484d;fill-opacity:.9}
