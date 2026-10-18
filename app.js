@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s);
 const PALETTE=['#ff6a1a','#4cc9f0','#7dce4a','#f7d154','#c792ea','#ff5d8f','#2dd4bf','#60a5fa','#fb923c','#f472b6','#a3e635','#e879f9'];
 const STORE='nest-presets-v1';
-const S={parts:[],groups:{},res:null,tab:null,file:'peças',uid:0,sets:[],forbid:[],presetId:null,activePreset:null,snap:null,pdf:null,sheetMemory:{}};
+const S={xOff:new Set(),parts:[],groups:{},res:null,tab:null,file:'peças',uid:0,sets:[],forbid:[],presetId:null,activePreset:null,snap:null,pdf:null,sheetMemory:{}};
 
 /* ---------- geometria ---------- */
 const area=p=>{let a=0;for(let i=0,n=p.length;i<n;i++){const q=p[(i+1)%n];a+=p[i][0]*q[1]-q[0]*p[i][1]}return a/2};
@@ -397,9 +397,10 @@ async function serverNest(o,run){
   }}finally{if(JOB===job){JOB=null;progHide()}}
 }
 function takeSnap(o,engine){
+  S.xOff=new Set();   // encaixe novo: todas as chapas marcadas para exportar
   const vals=S.res?Object.values(S.res):[];
   S.snap={
-    opt:{gap:o.gap,mar:o.mar,rot:o.rot,cs:o.cs,secs:+$('#secs').value,fill:o.fill!==false,seq:!!o.seq,near:!!o.near,srv:$('#srv').checked},
+    opt:{gap:o.gap,mar:o.mar,rot:o.rot,cs:o.cs,secs:+$('#secs').value,fill:o.fill!==false,seq:!!o.seq,near:!!o.near,srv:$('#srv').checked,...gapOverride()},
     askedCs:+$('#res').value,
     rotLabel:$('#rot').selectedOptions[0]?$('#rot').selectedOptions[0].textContent:'',
     rules:currentRules(),
@@ -422,17 +423,18 @@ function unpackNest(R){const byId=new Map(S.parts.map(p=>[p.id,p])),need=id=>{co
 function applySnap(sn){if(!sn||!sn.opt)return;const o=sn.opt;
   presetParams({rot:o.rot,res:sn.askedCs||o.cs,secs:o.secs,gap:o.gap,mar:o.mar,fill:o.fill});
   if(sn.rules)$('#mix').checked=sn.rules.mix!==false;if(o.srv!=null)$('#srv').checked=!!o.srv;
+  if(sn.preset&&loadPresets().some(p=>p.id===sn.preset.id))S.activePreset={id:sn.preset.id,name:sn.preset.name};$('#gmOver').checked=!!o.override;gapLock();
   const m=curProj();if(m&&o.seq!=null){m.seq=!!o.seq;m.near=!!o.near}
   for(const k in sn.groups||{}){const g=sn.groups[k];if(g&&+g.w>0&&+g.h>0){S.groups[k]={w:+g.w,h:+g.h};S.sheetMemory&&(S.sheetMemory[k]={w:+g.w,h:+g.h})}}}
 function snapText(sn){if(!sn||!sn.opt)return'';const o=sn.opt,t=v=>v>=60?(v/60)+' min':v+' s';
-  return['Espaço '+o.gap+' mm','margem '+o.mar+' mm',sn.rotLabel||('giro '+o.rot),'resolução '+(sn.askedCs||o.cs)+' mm','tempo '+t(o.secs),o.fill===false?'sem encaixe nos furos':'encaixe nos furos',
+  return['Espaço '+o.gap+' mm','margem '+o.mar+' mm'+(o.override?' (alterados; preset '+o.presetGap+' / '+o.presetMar+' mm)':''),sn.rotLabel||('giro '+o.rot),'resolução '+(sn.askedCs||o.cs)+' mm','tempo '+t(o.secs),o.fill===false?'sem encaixe nos furos':'encaixe nos furos',
     o.seq?'ordem da lista':'',o.near?'produtos juntos':'',...Object.entries(sn.groups||{}).map(([k,g])=>k+' '+g.w+'×'+g.h)].filter(Boolean).join(' · ')}
 const savedNestStale=()=>!!S.savedNest&&S.savedNest.sig!==nestSig();
 function openSavedNest(quiet){
   const n=S.savedNest;if(!n)return false;
   if(savedNestStale()){if(!quiet)status('As peças ou as chapas mudaram depois que este encaixe foi salvo. Encaixe de novo e salve.',true);return false}
   try{S.res=unpackNest(n.res)}catch(e){S.res=null;if(!quiet)status('Não foi possível abrir o encaixe salvo.',true);return false}
-  S.snap=JSON.parse(JSON.stringify(n.snap));S.tab=S.res[n.tab]?n.tab:Object.keys(S.res)[0];S.pdf=null;applySnap(S.snap);
+  S.xOff=new Set();S.snap=JSON.parse(JSON.stringify(n.snap));S.tab=S.res[n.tab]?n.tab:Object.keys(S.res)[0];S.pdf=null;applySnap(S.snap);
   $('#nmsg').className='msg ok';$('#nmsg').textContent='Encaixe salvo em '+whenLabel(n.savedAt)+' aberto.';
   return true}
 $('#nestOpen').onclick=()=>{if(openSavedNest(false)){render();showResult()}};
@@ -516,15 +518,19 @@ function ask(text,yesLabel,danger){
 function capturePreset(name,id){
   return {id:id||nid('p'),name,savedAt:new Date().toISOString(),
     mat:$('#presetMat').value.trim(),th:+$('#presetTh').value,w:+$('#presetW').value,h:+$('#presetH').value,
-    gap:+$('#gap').value,mar:+$('#mar').value,rot:$('#rot').value,res:$('#res').value,secs:$('#secs').value,fill:$('#fill').checked};
+    gap:presetNum('presetGap','gap'),mar:presetNum('presetMar','mar'),rot:$('#rot').value,res:$('#res').value,secs:$('#secs').value,fill:$('#fill').checked};
 }
 function presetFieldsBad(){
   if(!$('#presetMat').value.trim())return 'Informe o material do preset.';
   for(const[id,what]of[['presetTh','a espessura'],['presetW','o comprimento da chapa'],['presetH','a largura da chapa']])if(!(+$('#'+id).value>0))return 'Informe '+what+' (maior que zero).';
+  for(const[id,what]of[['presetGap','O espaço entre peças'],['presetMar','A margem']]){const v=$('#'+id).value;if(v!==''&&!(+v>=0))return what+' não pode ser negativo.'}
   return ''}
 const presetKey=p=>p.mat+' · '+(+p.th)+' mm';
 const presetLine=p=>(p.mat?presetKey(p)+' · chapa '+(+p.w)+'×'+(+p.h)+' mm · espaço '+(+p.gap)+' · margem '+(+p.mar)+' · ':'')+whenLabel(p.savedAt);
-function fillPresetFields(p){$('#presetName').value=p.name;$('#presetMat').value=p.mat||'';$('#presetTh').value=p.th||'';$('#presetW').value=p.w||'';$('#presetH').value=p.h||''}
+function fillPresetFields(p){$('#presetName').value=p.name;$('#presetMat').value=p.mat||'';$('#presetTh').value=p.th||'';$('#presetW').value=p.w||'';$('#presetH').value=p.h||'';
+  $('#presetGap').value=Number.isFinite(+p.gap)?+p.gap:'';$('#presetMar').value=Number.isFinite(+p.mar)?+p.mar:''}
+/* espaço e margem do formulário do preset; vazio = os de Encaixar */
+const presetNum=(id,fb)=>{const v=$('#'+id).value;return Math.max(0,v===''||!Number.isFinite(+v)?+$('#'+fb).value||0:+v)};
 /* Campos vazios começam com a chapa da aba aberta, para salvar o que está na tela. */
 /* Acesso pela rede: só o computador principal vê o PIN (o servidor recusa /api/rede vindo de fora). */
 function renderNet(n){
@@ -535,6 +541,7 @@ async function loadNet(){try{const n=await api('/api/rede');S.net=n;renderNet(n)
 $('#netOn').onchange=async e=>{try{const n=await api('/api/rede',{on:e.target.checked});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad');loadNet()}};
 $('#netPin').onclick=async()=>{if(!await ask('Gerar um PIN novo? Os aparelhos que já entraram vão precisar do PIN novo.','Gerar PIN'))return;try{const n=await api('/api/rede',{newpin:true});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad')}};
 function prefillPreset(){
+  if($('#presetGap').value==='')$('#presetGap').value=$('#gap').value;if($('#presetMar').value==='')$('#presetMar').value=$('#mar').value;
   if(['presetMat','presetTh','presetW','presetH'].some(id=>$('#'+id).value))return;
   const k=S.tab&&S.groups[S.tab]?S.tab:Object.keys(S.groups)[0];if(!k)return;
   const[mat,th]=k.split(' · '),g=S.groups[k];
@@ -568,13 +575,27 @@ function renderPresets(){
   const list=loadPresets();
   $('#presetList').innerHTML=list.map(p=>`<button type="button" class="preset-item ${p.id===S.presetId?'on':''}" data-pid="${esc(p.id)}"><b>${esc(p.name)}</b><span>${esc(presetLine(p))}</span></button>`).join('')||'<div class="msg">Nenhum preset salvo.</div>';
   const on=!!selectedPreset();
-  ['presetApply','presetUpdate','presetDup','presetDel'].forEach(id=>$('#'+id).disabled=!on);
+  ['presetApply','presetUpdate','presetDup','presetDel'].forEach(id=>$('#'+id).disabled=!on);gapLock();
 }
 function presetParams(preset){
   setSel('rot',preset.rot);setSel('res',preset.res);setSecs(preset.secs,true);
   if(Number.isFinite(+preset.gap)) $('#gap').value=+preset.gap;
   if(Number.isFinite(+preset.mar)) $('#mar').value=+preset.mar;
-  /* o motor do servidor (Rust) é sempre a primeira opção: preset não o desliga */$('#fill').checked=preset.fill!==false}
+  /* o motor do servidor (Rust) é sempre a primeira opção: preset não o desliga */$('#fill').checked=preset.fill!==false;
+  $('#gmOver').checked=false}
+/* Preset salvo vira o ativo: Encaixar mantém os valores na tela e marca "Alterar" se forem outros. */
+const keepGapIfDiffers=p=>{$('#gmOver').checked=+$('#gap').value!==+p.gap||+$('#mar').value!==+p.mar};
+/* Espaço e margem vêm do preset aplicado e ficam travados; a caixa "Alterar" libera para este encaixe. */
+const activePresetObj=()=>S.activePreset?loadPresets().find(p=>p.id===S.activePreset.id)||null:null;
+const presetHasGap=p=>!!p&&p.gap!==''&&p.mar!==''&&p.gap!=null&&p.mar!=null&&Number.isFinite(+p.gap)&&Number.isFinite(+p.mar);
+function gapLock(){const p=activePresetObj(),has=presetHasGap(p),lock=has&&!$('#gmOver').checked;
+  $('#gmOverBox').hidden=!has;$('#gmHint').hidden=!has;
+  ['gap','mar'].forEach(id=>{const el=$('#'+id);el.readOnly=lock;el.title=lock?'Valor do preset. Marque "Alterar espaço e margem" para mudar.':''});
+  $('#gmHint').textContent=!has?'':lock?'Do preset "'+p.name+'": espaço '+(+p.gap)+' mm, margem '+(+p.mar)+' mm.':'Valores só deste encaixe. Desmarque para voltar ao preset ('+(+p.gap)+' / '+(+p.mar)+' mm).'}
+function gapOverride(){const p=activePresetObj();return presetHasGap(p)&&$('#gmOver').checked?{override:true,presetGap:+p.gap,presetMar:+p.mar}:{}}
+$('#gmOver').addEventListener('change',()=>{const p=activePresetObj();
+  if(!$('#gmOver').checked&&presetHasGap(p)){$('#gap').value=+p.gap;$('#mar').value=+p.mar;$('#gap').dispatchEvent(new Event('change'))}
+  gapLock();if($('#gmOver').checked)$('#gap').focus()});
 function applyPreset(preset){
   presetParams(preset);
   // presets antigos guardavam várias chapas por chave; os novos, a do seu material e espessura
@@ -606,7 +627,7 @@ $('#presetSave').onclick=async()=>{
   if(!savePresets(next)){presetMsg('Não foi possível gravar o preset neste navegador.',true);return}
   S.presetId=item.id;S.activePreset={id:item.id,name:item.name};
   if(S.snap&&S.res)S.snap.preset={id:item.id,name:item.name};
-  renderPresets();presetMsg('Preset "'+name+'" salvo.',false);
+  keepGapIfDiffers(item);renderPresets();presetMsg('Preset "'+name+'" salvo.',false);
 };
 $('#presetApply').onclick=async()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset.',true);return}
@@ -625,7 +646,7 @@ $('#presetUpdate').onclick=async()=>{
   if(!savePresets(list.map(x=>x.id===p.id?item:x))){presetMsg('Não foi possível gravar o preset neste navegador.',true);return}
   S.activePreset={id:item.id,name:item.name};
   if(S.snap&&S.res)S.snap.preset={id:item.id,name:item.name};
-  renderPresets();presetMsg('Preset "'+name+'" atualizado.',false);
+  keepGapIfDiffers(item);renderPresets();presetMsg('Preset "'+name+'" atualizado.',false);
 };
 $('#presetDup').onclick=()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset para duplicar.',true);return}
@@ -848,7 +869,7 @@ function renderCore(){
   renderLegend();updateColorButtons();
   const R=S.res,tabs=R?Object.keys(R):[];if(R&&!R[S.tab])S.tab=tabs[0];
   $('#tabs').innerHTML=tabs.map(k=>`<button type="button" class="tab ${k===S.tab?'on':''}" data-t="${esc(k)}">${esc(k)}</button>`).join('');
-  const ready=!!(R&&S.snap);$('#xLock').hidden=ready;patPreview();
+  const ready=!!(R&&S.snap);$('#xLock').hidden=ready;patPreview();renderXSheets();
   ['pdfPrev','pdfGo','lblGo'].forEach(id=>{const el=$('#'+id);if(el)el.disabled=!ready});document.querySelectorAll('[data-x]').forEach(b=>{b.disabled=!ready});
   $('#pdfDl').disabled=!S.pdf;$('#modalDl').disabled=!S.pdf;
   const sv=S.savedNest,old=savedNestStale();$('#nestSave').disabled=!ready;$('#nestOpen').disabled=!sv||old;
@@ -1044,8 +1065,8 @@ function modelHtml(m){
     ['Área líquida das peças',m2txt(t.occ)],
     ['Sobra',m2txt(t.waste)],
     ['Aproveitamento',pctxt(t.util)],
-    ['Espaço entre peças',mmxt(m.opt.gap)+' mm'],
-    ['Margem da chapa',mmxt(m.opt.mar)+' mm'],
+    ['Espaço entre peças',mmxt(m.opt.gap)+' mm'+(m.opt.override?' (preset: '+mmxt(m.opt.presetGap)+' mm)':'')],
+    ['Margem da chapa',mmxt(m.opt.mar)+' mm'+(m.opt.override?' (preset: '+mmxt(m.opt.presetMar)+' mm)':'')],
     ['Rotação',m.rotLabel],
     ['Resolução usada',mmxt(m.opt.cs)+' mm'+(m.engine==='navegador'&&m.askedCs<3?' (pedido '+mmxt(m.askedCs)+' mm; o motor do navegador usa no mínimo 3 mm)':'')],
     ['Limite de otimização',m.opt.secs+' s']
@@ -1242,7 +1263,7 @@ function modelPdf(m){
     ['Núcleos',m.workers?String(m.workers):'—'],['Iterações',m.iters?String(m.iters):'—'],
     ['Chapas',String(t.sheets)],['Pedidas',String(t.requested)],['Encaixadas',String(t.placed)],['De fora',String(t.failed)],
     ['Área chapas',m2txt(t.sheetArea)],['Área peças',m2txt(t.occ)],['Sobra',m2txt(t.waste)],['Aproveitamento',pctxt(t.util)],
-    ['Espaço',mmxt(m.opt.gap)+' mm'],['Margem',mmxt(m.opt.mar)+' mm'],['Resolução',mmxt(m.opt.cs)+' mm'],['Limite',m.opt.secs+' s']
+    ['Espaço',mmxt(m.opt.gap)+' mm'+(m.opt.override?' (preset '+mmxt(m.opt.presetGap)+')':'')],['Margem',mmxt(m.opt.mar)+' mm'+(m.opt.override?' (preset '+mmxt(m.opt.presetMar)+')':'')],['Resolução',mmxt(m.opt.cs)+' mm'],['Limite',m.opt.secs+' s']
   ];
   push(tableBlocks(['Item','Valor'],meta,[180,335]));
   push(paraBlock('Rotação: '+m.rotLabel,9,'F1'));
@@ -1288,18 +1309,31 @@ const nm=()=>safeName((($('#job').value||S.file)||'pecas')+'_'+S.tab);
 /* Exportação igual em todos os formatos: chapa por chapa ou todas em um arquivo (chapas empilhadas, 200 mm entre elas),
    na aba aberta ou em todas as espessuras. */
 const xKeys=()=>$('#xScope').checked?Object.keys(S.res||{}):[S.tab];
+/* Chapas marcadas para exportar (S.xOff guarda as desmarcadas). O nome mantém o NN da ordem de corte. */
+const xIdx=key=>S.res[key].sheets.map((_,i)=>i).filter(i=>!S.xOff.has(key+'|'+i));
+function renderXSheets(){const box=$('#xSheets');if(!S.res||!S.tab||!S.res[S.tab]){box.innerHTML='';return}
+  const q=sheetSeq();
+  box.innerHTML=xKeys().filter(k=>S.res[k]).map(k=>{const g=S.groups[k],L=S.res[k].sheets,on=xIdx(k).length;
+    return `<div class="xsh-grp"><div class="xsh-hd"><b>${esc(k)}</b><span>${esc(on)} de ${esc(L.length)}</span><button type="button" data-xall="${esc(k)}">Todas</button><button type="button" data-xnone="${esc(k)}">Nenhuma</button></div>
+      <div class="xsh-list">${L.map((sh,i)=>{const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/(g.w*g.h)*100;
+        return `<label class="f chk xsh"><input type="checkbox" data-xs="${esc(k+'|'+i)}" ${S.xOff.has(k+'|'+i)?'':'checked'}><span><b>${esc(q.get(k+'|'+i))}</b> · Chapa ${i+1} · ${esc(sh.placed.length)} peça(s) · ${esc(u.toFixed(1))}%</span></label>`}).join('')}</div></div>`}).join('')}
+$('#xSheets').addEventListener('change',e=>{const t=e.target.closest('[data-xs]');if(!t)return;if(t.checked)S.xOff.delete(t.dataset.xs);else S.xOff.add(t.dataset.xs);renderXSheets()});
+$('#xSheets').addEventListener('click',e=>{const a=e.target.closest('[data-xall]'),z=e.target.closest('[data-xnone]'),k=(a||z)&&(a||z).getAttribute(a?'data-xall':'data-xnone');if(!k||!S.res[k])return;
+  S.res[k].sheets.forEach((_,i)=>{if(a)S.xOff.delete(k+'|'+i);else S.xOff.add(k+'|'+i)});renderXSheets()});
+$('#xScope').addEventListener('change',renderXSheets);
 function allName(key,keys){const[mat,thTxt]=key.split(' · '),th=String(thTxt||'').replace(/\s*mm$/,''),dup=keys.filter(k=>String(k.split(' · ')[1])===String(thTxt)).length>1;
   return safeName('TODAS-'+th+'MM-'+planLabel()+(dup?'-'+plain(mat):''))}
-function stacked(key){const g=S.groups[key],L=S.res[key].sheets;let oy=0;const placed=[];
+function stacked(key,idx){const g=S.groups[key],L=(idx||S.res[key].sheets.map((_,i)=>i)).map(i=>S.res[key].sheets[i]);let oy=0;const placed=[];
   L.forEach((sh,i)=>{for(const q of sh.placed)placed.push({...q,y:q.y+oy});oy+=g.h+(i<L.length-1?200:0)});
   return{sh:{placed},g:{w:g.w,h:oy}}}
 const svgOf=(sh,g)=>sheetSVG(sh,g,true).replace('<svg ',`<svg width="${g.w}mm" height="${g.h}mm" `);
 async function exportAs(fmt,mode){if(!S.res||!S.tab){toast('Encaixe antes de exportar.','bad');return}
-  const keys=xKeys(),q=sheetSeq();let n=0;
+  const keys=xKeys().filter(k=>S.res[k]&&xIdx(k).length),q=sheetSeq();let n=0;
+  if(!keys.length){toast('Marque ao menos uma chapa para exportar.','bad');return}
   if(fmt==='eps')return exportEps(keys,mode);
   status('Gerando '+fmt.toUpperCase()+'…',false);
-  try{for(const key of keys){const g=S.groups[key],L=S.res[key].sheets.map(sh=>({sh,g}));
-      const files=mode==='one'?[{name:allName(key,keys),list:L,one:stacked(key)}]:L.map((c,i)=>({name:sheetFile(key,i,q),list:[c],one:c}));
+  try{for(const key of keys){const g=S.groups[key],idx=xIdx(key),L=idx.map(i=>({sh:S.res[key].sheets[i],g}));
+      const files=mode==='one'?[{name:allName(key,keys),list:L,one:stacked(key,idx)}]:L.map((c,n)=>({name:sheetFile(key,idx[n],q),list:[c],one:c}));
       for(const f of files){
         if(fmt==='dxf')dl(f.name+'.dxf',dxfSheets(f.list),'text/plain');
         else if(fmt==='svg')dl(f.name+'.svg',svgOf(f.one.sh,f.one.g),'image/svg+xml');
@@ -1315,8 +1349,8 @@ function nameFrom(pat,ctx){return safeName(plain(pat.replace(/\{(\w+)\}/g,(_,k)=
 function epsPlan(keys,mode){
   const q=sheetSeq(),items=[],used={};
   for(const key of keys){const[mat,thTxt]=key.split(' · '),th=thTxt.replace(' mm',''),sk=[S.projectId,mat,th].join('|');
-    if(mode==='one'){const{sh,g}=stacked(key);items.push({key,sk,n:0,name:allName(key,keys)+'.eps',mat,th,one:true,sheet:{w:g.w,h:g.h,parts:sh.placed.map(q=>({rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),color:partColor(q.it)}))},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]});continue}
-    for(const[i,sh]of S.res[key].sheets.entries()){const n=(used[sk]??(S.seq[sk]||0))+1;used[sk]=n;
+    if(mode==='one'){const{sh,g}=stacked(key,xIdx(key));items.push({key,sk,n:0,name:allName(key,keys)+'.eps',mat,th,one:true,sheet:{w:g.w,h:g.h,parts:sh.placed.map(q=>({rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),color:partColor(q.it)}))},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]});continue}
+    for(const[i,sh]of S.res[key].sheets.entries()){if(S.xOff.has(key+'|'+i))continue;const n=(used[sk]??(S.seq[sk]||0))+1;used[sk]=n;
       const name=sheetFile(key,i,q)+'.eps',g=S.groups[key];
       items.push({key,sk,n,name,mat,th,sheet:{w:g.w,h:g.h,parts:sh.placed.map(q=>({rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),color:partColor(q.it)}))},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]})}}
   return items}
@@ -1390,11 +1424,16 @@ $('#go').addEventListener('click',()=>{if(['pecas','produtos','planejamento'].in
 $('#panelToggle').onclick=()=>showView(mainEl.dataset.view,true);
 $('#railToggle').onclick=()=>{const wide=$('.rail').offsetWidth>100;appEl.classList.toggle('rail-min',wide);appEl.classList.toggle('rail-max',!wide);
   $('#railToggle').querySelector('span').textContent=wide?'Expandir menu':'Recolher menu'};
-const ZOOMS=[1,1.5,2,3,4,6];let zi=0;
-function setZoom(i){zi=Math.max(0,Math.min(ZOOMS.length-1,i));const z=ZOOMS[zi],st=$('#stage');st.style.setProperty('--z',z);st.classList.toggle('zoomed',zi>0);
-  $('#zVal').textContent=zi?Math.round(z*100)+'%':'Ajustado';$('#zOut').disabled=$('#zFit').disabled=!zi;$('#zIn').disabled=zi===ZOOMS.length-1}
-$('#zIn').onclick=()=>setZoom(zi+1);$('#zOut').onclick=()=>setZoom(zi-1);$('#zFit').onclick=()=>setZoom(0);
-setZoom(0);
+const ZOOMS=[1,1.5,2,3,4,6,8];let zf=1;
+function setZoom(z){zf=Math.max(1,Math.min(ZOOMS[ZOOMS.length-1],z));const st=$('#stage');st.style.setProperty('--z',zf);st.classList.toggle('zoomed',zf>1);
+  $('#zVal').textContent=zf>1?Math.round(zf*100)+'%':'Ajustado';$('#zOut').disabled=$('#zFit').disabled=zf<=1;$('#zIn').disabled=zf>=ZOOMS[ZOOMS.length-1]}
+$('#zIn').onclick=()=>setZoom(ZOOMS.find(z=>z>zf+1e-6)||zf);$('#zOut').onclick=()=>setZoom([...ZOOMS].reverse().find(z=>z<zf-1e-6)||1);$('#zFit').onclick=()=>setZoom(1);
+/* Ctrl + roda sobre uma chapa: zoom centrado no cursor. A roda sozinha continua rolando a lista. */
+$('#stage').addEventListener('wheel',e=>{if(!e.ctrlKey)return;const cv=e.target.closest('.cv');if(!cv)return;e.preventDefault();
+  const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,fx=(cv.scrollLeft+mx)/cv.scrollWidth,fy=(cv.scrollTop+my)/cv.scrollHeight;
+  setZoom(zf*Math.pow(1.0015,-e.deltaY));
+  cv.scrollLeft=fx*cv.scrollWidth-mx;cv.scrollTop=fy*cv.scrollHeight-my},{passive:false});
+setZoom(1);
 
 /* ---------- Usinagem CNC (no estilo Aspire/Alphacam: ferramentas, estratégia e pós-processador) ---------- */
 const CAM_POST={name:'NCStudio (mm)',ext:'nc',header:'G90 G17 G21 G40 G49 G80\nG0 Z{SAFEZ}',toolchange:'T{T} M06\nS{RPM} M03',spindle:'S{RPM} M03',footer:'G0 Z{SAFEZ}\nM05\nG0 X{HOMEX} Y{HOMEY}\nM30',comments:false};
@@ -1490,7 +1529,8 @@ $('#cPrev').addEventListener('click',e=>{const b=e.target.closest('[data-goto]')
    gravados em data/product_<id>.json. O índice (nome, contagens) vai no store.json. */
 const MESA='mesa';   // área de encaixe interna, até a tela de pedido/OP existir
 let IMP_TARGET='project';
-const PR={id:null,doc:null,rev:0,sent:'',t:null,mat:''};
+/* edit: trava contra clique acidental (só na tela); ao abrir um produto começa desligada */
+const PR={id:null,doc:null,rev:0,sent:'',t:null,mat:'',edit:false};
 const PROD_ROT=[['auto','Giro padrão'],['free','Giro livre 360°'],['90','Giro 90°'],['180','Giro 180° (veio)'],['0','Fixo (veio)']];
 const prodIdx=()=>S.store.products||(S.store.products=[]);
 const matKey=p=>(String(p.mat||'').trim()||'Sem material')+' · '+p.th+' mm';
@@ -1508,7 +1548,7 @@ addEventListener('pagehide',()=>{if(!PR.id)return;const body=JSON.stringify(prod
 async function openProduct(id){await prodFlush();
   if(!id){PR.id=null;PR.doc=null;renderProducts();return}
   const d=await api('/api/product/'+id);
-  PR.id=id;PR.mat='';PR.rev=Number.isInteger(d.rev)?d.rev:0;
+  PR.id=id;PR.mat='';PR.edit=false;PR.rev=Number.isInteger(d.rev)?d.rev:0;
   PR.doc={name:String(d.name||(prodIdx().find(x=>x.id===id)||{}).name||'Produto'),uid:Math.max(0,num(d.uid,0)),files:Array.isArray(d.files)?d.files:[],createdAt:d.createdAt||'',
     parts:(Array.isArray(d.parts)?d.parts:[]).map(p=>({...normPart(p),mirror:!!p.mirror,rot:PROD_ROT.some(r=>r[0]===p.rot)?p.rot:'auto',gap:p.gap==null?null:Math.max(0,num(p.gap,0)),mar:p.mar==null?null:Math.max(0,num(p.mar,0))}))};
   PR.sent=JSON.stringify(prodPayload());renderProducts()}
@@ -1526,8 +1566,9 @@ function renderProducts(){const home=!PR.id;$('#prodHome').hidden=!home;$('#prod
     $('#oldList').innerHTML=old.map(p=>`<div class="plan-item"><span class="pcard-mark" aria-hidden="true">${esc(initials(p.code))}</span><span><b>${esc(p.code)} · ${esc(p.product)}</b><small>${p.createdAt?'Criado em '+esc(dt(p.createdAt)):''}</small></span><button type="button" data-old="${esc(p.id)}">Importar como produto</button></div>`).join('');
     $('#prodSide').innerHTML=`<div class="msg">${L.length?'Abra um produto para ver e editar as peças.':'Crie um produto para começar a base.'}</div>`;return}
   renderProduct()}
-function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0);
+function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),ro=PR.edit?'':' disabled';
   if(document.activeElement!==$('#prodName'))$('#prodName').value=d.name;
+  $('#prodEdit').checked=PR.edit;$('#prodName').readOnly=!PR.edit;$('#prodImport').disabled=!PR.edit;$('#prodDetail').classList.toggle('locked',!PR.edit);
   $('#prodInfo').textContent=P.length+' peça(s) · '+un+' unidade(s)';
   // visualização por material: filtro no topo e um bloco por material · espessura (os dados não mudam)
   const groups=new Map();for(const p of P){const k=matKey(p);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
@@ -1535,22 +1576,22 @@ function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0);
   $('#prodMats').innerHTML=groups.size>1?`<button type="button" class="mat-chip" data-mat="" aria-pressed="${!PR.mat}">Todos <small>${esc(P.length)}</small></button>`+[...groups].map(([k,L])=>`<button type="button" class="mat-chip" data-mat="${esc(k)}" aria-pressed="${PR.mat===k}"><span class="mat-dot" style="--mc:${matColor(L[0])}"></span>${esc(k)} <small>${esc(L.length)}</small></button>`).join(''):'';
   const card=(p,k)=>`<article class="ppart" data-pp="${esc(p.id)}" style="--i:${k};--mc:${matColor(p)}">
       <div class="ppart-art"><svg viewBox="-2 ${esc(-p.h-2)} ${esc(p.w+4)} ${esc(p.h+4)}" aria-hidden="true"><path d="${path(p.rings)}" fill="${matColor(p)}" fill-opacity=".85" fill-rule="evenodd"/>${(p.pk||[]).map(k2=>`<path d="${path([k2.r])}" fill="var(--ok)" fill-opacity=".7"/>`).join('')}</svg></div>
-      <input class="ppart-name" data-pf="name" value="${esc(p.name)}" maxlength="120" aria-label="Nome da peça">
+      <input class="ppart-name" data-pf="name" value="${esc(p.name)}" maxlength="120" aria-label="Nome da peça"${ro}>
       <span class="ppart-meta">${esc(Math.round(p.w))} × ${esc(Math.round(p.h))} mm · ${esc(p.mat)} ${esc(p.th)} mm${p.holes?' · '+esc(p.holes)+' furo(s)':''}${(p.pk||[]).length?' · '+esc(p.pk.length)+' rebaixo(s)':''}</span>
-      <div class="ppart-ctl"><label class="f">Quantidade<input type="number" min="1" step="1" data-pf="qty" value="${esc(p.qty)}"></label>
-        <label class="f">Giro<select data-pf="rot">${PROD_ROT.map(([v,t])=>`<option value="${v}" ${p.rot===v?'selected':''}>${t}</option>`).join('')}</select></label>
-        <label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-pf="gap" value="${p.gap==null?'':esc(p.gap)}" placeholder="global" title="Espaço entre esta peça e as vizinhas. Vazio = o do encaixe."></label>
-        <label class="f">Margem da chapa (mm)<input type="number" min="0" step="0.5" data-pf="mar" value="${p.mar==null?'':esc(p.mar)}" placeholder="global" title="Distância mínima desta peça até a borda da chapa. Vazio = a do encaixe."></label></div>
-      <div class="ppart-foot"><label class="f chk" title="Permite que o encaixe use a peça espelhada"><input type="checkbox" data-pf="mirror" ${p.mirror?'checked':''}> Espelhar</label>
-        <button type="button" class="icon pcard-del" data-pdel aria-label="Excluir peça ${esc(p.name)}" title="Excluir peça"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`;
+      <div class="ppart-ctl"><label class="f">Quantidade<input type="number" min="1" step="1" data-pf="qty" value="${esc(p.qty)}"${ro}></label>
+        <label class="f">Giro<select data-pf="rot"${ro}>${PROD_ROT.map(([v,t])=>`<option value="${v}" ${p.rot===v?'selected':''}>${t}</option>`).join('')}</select></label>
+        <label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-pf="gap" value="${p.gap==null?'':esc(p.gap)}"${ro} placeholder="global" title="Espaço entre esta peça e as vizinhas. Vazio = o do encaixe."></label>
+        <label class="f">Margem da chapa (mm)<input type="number" min="0" step="0.5" data-pf="mar" value="${p.mar==null?'':esc(p.mar)}"${ro} placeholder="global" title="Distância mínima desta peça até a borda da chapa. Vazio = a do encaixe."></label></div>
+      <div class="ppart-foot"><label class="f chk" title="Permite que o encaixe use a peça espelhada"><input type="checkbox" data-pf="mirror" ${p.mirror?'checked':''}${ro}> Espelhar</label>
+        <button type="button" class="icon pcard-del" data-pdel${ro} aria-label="Excluir peça ${esc(p.name)}" title="Excluir peça"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`;
   $('#prodParts').innerHTML=[...groups].filter(([k])=>!PR.mat||PR.mat===k).map(([k,L])=>`<section class="pgroup"><header class="pgroup-hd"><span class="mat-dot" style="--mc:${matColor(L[0])}"></span><b>${esc(k)}</b><span>${esc(L.length)} peça(s) · ${esc(L.reduce((a,p)=>a+p.qty,0))} unidade(s)</span></header><div class="ptiles">${L.map(card).join('')}</div></section>`).join('')
-    ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import>Importar peças</button></div>';
+    ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import${ro}>Importar peças</button></div>';
   const mats=[...new Set(P.map(p=>p.mat+' · '+p.th+' mm'))];
   $('#prodSide').innerHTML=`<div class="psum"><div class="psum-hd"><span class="pcard-mark" aria-hidden="true">${esc(initials(d.name))}</span><div><b>${esc(d.name)}</b><span>${esc(d.files.length)} arquivo(s) importado(s)</span></div></div>
     <dl class="psum-dl"><div><dt>Peças</dt><dd>${esc(P.length)}</dd></div><div><dt>Unidades</dt><dd>${esc(un)}</dd></div></dl>
     ${mats.length?`<div class="psum-links"><b>Materiais</b>${mats.map(m=>`<span class="tag inf">${esc(m)}</span>`).join('')}</div>`:''}
     <button type="button" data-prod-dup>Duplicar produto</button>
-    <button type="button" class="psum-del" data-del-prod="${esc(PR.id)}"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir produto</button></div>`}
+    <button type="button" class="psum-del" data-del-prod="${esc(PR.id)}"${ro}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir produto</button></div>`}
 function prodCommit(use,partial){const d=PR.doc,done=[];
   for(const r of use){const fid=nid('f'),stem=r.name.replace(/\.\w+$/,''),before=d.parts.length,mat=r.mat.trim(),th=r.th;
     for(const p of r.parts){const sig=[Math.round(p.A/4),Math.round(Math.max(p.w,p.h)),Math.round(Math.min(p.w,p.h)),p.holes].join('|');
@@ -1562,7 +1603,7 @@ function prodCommit(use,partial){const d=PR.doc,done=[];
   if(!done.length){toast('Nada importado.','bad');return}
   hist('product.import',{id:PR.id,name:d.name,files:done,unread:partial.map(r=>({name:r.name,entities:r.geo}))});
   renderProduct();prodChanged();toast(done.reduce((a,x)=>a+x.parts,0)+' peça(s) importada(s) para '+d.name+'.','ok')}
-async function startProdImport(files){files=[...files];if(!files.length||!PR.id)return;
+async function startProdImport(files){files=[...files];if(!files.length||!PR.id||!PR.edit)return;
   IMP_TARGET='product';const rows=[];for(const f of files)rows.push(await analyze(f));
   const seen=new Map();rows.forEach(r=>{if(r.hash&&seen.has(r.hash)&&!r.dup){r.dup=seen.get(r.hash)+' (neste lote)';r.include=false}else if(r.hash)seen.set(r.hash,r.name)});
   reviewImport(rows)}
@@ -1571,7 +1612,7 @@ async function newProduct(){await prodFlush();
   const id=nid('pr'),now=new Date().toISOString();
   try{await api('/api/product/'+id,{name,uid:0,files:[],parts:[],createdAt:now})}catch(e){toast(e.message,'bad');return}
   prodIdx().push({id,name,parts:0,units:0,createdAt:now});autosave();hist('product.create',{id,name});
-  await openProduct(id);const el=$('#prodName');el.focus();el.select()}
+  await openProduct(id);PR.edit=true;renderProduct();const el=$('#prodName');el.focus();el.select()}
 async function deleteProduct(id){const p=prodIdx().find(x=>x.id===id);if(!p)return;
   if(!await ask('Excluir o produto "'+p.name+'" ('+(p.parts||0)+' peça(s))?\n\nEle sai da base. O arquivo fica guardado na pasta data/ marcado como excluído e pode ser recuperado depois.','Excluir produto',true))return;
   if(PR.id===id){clearTimeout(PR.t);PR.id=null;PR.doc=null}
@@ -1580,18 +1621,19 @@ async function deleteProduct(id){const p=prodIdx().find(x=>x.id===id);if(!p)retu
 $('#prodNew').onclick=()=>newProduct().catch(e=>toast(e.message,'bad'));
 $('#prodFilter').addEventListener('input',renderProducts);
 $('#prodBack').onclick=()=>openProduct(null).catch(e=>toast(e.message,'bad'));
-$('#prodImport').onclick=()=>$('#prodFile').click();
+$('#prodImport').onclick=()=>{if(PR.edit)$('#prodFile').click()};
+$('#prodEdit').onchange=e=>{PR.edit=e.target.checked;renderProduct()};
 $('#prodFile').onchange=e=>{const fl=[...e.target.files];e.target.value='';startProdImport(fl).catch(x=>toast(x.message,'bad'))};
-$('#prodName').addEventListener('input',e=>{if(!PR.doc)return;PR.doc.name=e.target.value.slice(0,120);prodChanged();$('#prodSide b').textContent=PR.doc.name});
+$('#prodName').addEventListener('input',e=>{if(!PR.doc||!PR.edit)return;PR.doc.name=e.target.value.slice(0,120);prodChanged();$('#prodSide b').textContent=PR.doc.name});
 $('#prodName').addEventListener('change',e=>{if(PR.doc&&!PR.doc.name.trim()){PR.doc.name='Produto sem nome';e.target.value=PR.doc.name;prodChanged()}});
 $('#prodboard').addEventListener('click',e=>{
   const o=e.target.closest('[data-prod]');if(o){openProduct(o.dataset.prod).catch(x=>toast(x.message,'bad'));return}
   if(e.target.closest('[data-new-prod]')){newProduct();return}
-  if(e.target.closest('[data-prod-import]')){$('#prodFile').click();return}
+  if(e.target.closest('[data-prod-import]')){if(PR.edit)$('#prodFile').click();return}
   const mc=e.target.closest('[data-mat]');if(mc){PR.mat=mc.dataset.mat;renderProduct();return}
-  const del=e.target.closest('[data-pdel]');if(del&&PR.doc){const id=+del.closest('[data-pp]').dataset.pp,p=PR.doc.parts.find(x=>x.id===id);if(!p)return;
+  const del=e.target.closest('[data-pdel]');if(del&&PR.doc&&PR.edit){const id=+del.closest('[data-pp]').dataset.pp,p=PR.doc.parts.find(x=>x.id===id);if(!p)return;
     ask('Excluir a peça "'+p.name+'" deste produto?','Excluir',true).then(ok=>{if(!ok)return;PR.doc.parts=PR.doc.parts.filter(x=>x!==p);renderProduct();prodChanged()})}});
-$('#prodParts').addEventListener('change',e=>{const el=e.target.closest('[data-pf]');if(!el||!PR.doc)return;const p=PR.doc.parts.find(x=>x.id===+el.closest('[data-pp]').dataset.pp);if(!p)return;
+$('#prodParts').addEventListener('change',e=>{const el=e.target.closest('[data-pf]');if(!el||!PR.doc||!PR.edit)return;const p=PR.doc.parts.find(x=>x.id===+el.closest('[data-pp]').dataset.pp);if(!p)return;
   const f=el.dataset.pf;if(f==='qty')p.qty=Math.max(1,Math.round(+el.value||1));else if(f==='mirror')p.mirror=el.checked;else if(f==='rot')p.rot=el.value;else if(f==='name')p.name=el.value.trim().slice(0,120)||p.name;
   else if(f==='gap'||f==='mar')p[f]=el.value.trim()===''?null:Math.max(0,Math.min(500,+el.value||0));   // vazio = valor global do encaixe
   renderProduct();prodChanged()});

@@ -31,7 +31,9 @@ Itens 1 a 6 feitos no Rust e no `nest.py`. O motor do navegador recebeu só os i
 5. **Conferência na saída:** o motor mede a menor folga real entre peças e até a borda e devolve no resultado; a tela mostra "folga mínima medida: 2,00 mm". Se ficar abaixo do pedido (erro), o encaixe é recusado com aviso, como o EPS já faz.
 6. Testes: `test_part_gap.py` passa a exigir folga real **igual** à pedida (± 0,05 mm) para 0, 0,5, 2 e 4 mm, com peça reta, girada 37° e com furo; margem idem. Paridade Rust × Python na ordem fixa continua igual (a compactação roda depois).
 
-## Fase 2 — Ajustes rápidos de tela
+## Fase 2 — Ajustes rápidos de tela — FEITA em 18/10
+
+Os itens 2.1 a 2.4 foram feitos e conferidos no navegador. O mover com o botão do meio (2.4) ficou de fora: a chapa ampliada rola pelas barras.
 
 ### 2.1 Espaço e margem no preset, com trava no encaixe
 - Hoje o preset já grava `gap` e `mar`, mas eles saem dos campos de Encaixar, invisíveis no formulário do preset. Passam a ser campos do próprio formulário (Presets).

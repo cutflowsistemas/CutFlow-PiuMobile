@@ -220,7 +220,10 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 /* ---------- produtos ---------- */
 #prodHome,#prodDetail{display:flex;flex-direction:column;gap:var(--s4)}#prodHome[hidden],#prodDetail[hidden]{display:none}
 .prod-title{align-items:center}.prod-title #prodBack{background:transparent;border-color:transparent;color:var(--mu);padding:6px 8px;gap:4px;margin:0}.prod-title #prodBack .ic{transform:rotate(180deg)}
-.prod-title #prodImport{margin-left:auto}
+#gap:read-only,#mar:read-only{opacity:.6;cursor:not-allowed}
+.xsheets{display:flex;flex-direction:column;gap:8px}.xsh-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.xsh-hd span{color:var(--mu);margin-right:auto}.xsh-hd button{padding:4px 10px}
+.xsh-list{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto}.xsh{margin:0}
+.prod-title #prodEditBox{margin:0 0 0 auto;align-self:center}.prod-name:read-only:hover{border-color:transparent;background:transparent}
 .prod-name{flex:1 1 320px;min-width:min(100%,260px);max-width:560px;font-size:22px;font-weight:650;background:transparent;border-color:transparent;padding:4px 8px}.prod-name:hover,.prod-name:focus{border-color:var(--ln2);background:var(--fld)}
 .pgroups{display:flex;flex-direction:column;gap:var(--s5)}
 .pgroup{display:flex;flex-direction:column;gap:var(--s3)}
@@ -468,6 +471,8 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
       <label class="f">Espaço entre peças (mm)<input id="gap" type="number" value="4" step="0.5" min="0"></label>
       <label class="f">Margem da chapa (mm)<input id="mar" type="number" value="5" step="1" min="0"></label>
     </div>
+    <label class="f chk" id="gmOverBox" hidden><input type="checkbox" id="gmOver"> Alterar espaço e margem neste encaixe</label>
+    <div class="msg" id="gmHint" hidden></div>
     <label class="f">Rotação<select id="rot"><option value="-1" selected>Livre 360° (máx. aproveitamento)</option><option value="90">0 / 90 / 180 / 270</option><option value="180">0 / 180</option><option value="30">Passo de 30°</option><option value="15">Passo de 15°</option><option value="0">Sem girar</option></select></label>
     <label class="f">Tempo de otimização<select id="secsPick"><option value="10">10 s</option><option value="30" selected>30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1200">20 min</option><option value="1800">30 min</option><option value="">Outro…</option></select><input type="hidden" id="secs" value="30"></label>
     <label class="f" id="secsBox" hidden>Tempo em minutos<input id="secsMin" type="number" min="0.1" max="120" step="0.5" value="45"></label>
@@ -493,6 +498,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
     <div class="xcard">
       <div class="xcard-hd"><b>Arquivos de corte</b><span>EPS conferido contra o desenho</span></div>
       <label class="f chk"><input type="checkbox" id="xScope"> Todas as espessuras (todas as abas do encaixe)</label>
+      <div class="xsheets" id="xSheets" aria-label="Chapas a exportar"></div>
       <div class="row"><label class="f chk"><input type="checkbox" id="epsColors"> EPS com cores</label><label class="f chk"><input type="checkbox" id="epsFrame"> EPS com contorno da chapa</label></div>
       <div class="xfmt">
         <b>EPS</b><button type="button" class="pri" data-x="eps" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="eps" data-xm="one" disabled>Todas em um arquivo</button>
@@ -574,6 +580,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
     <label class="f">Nome do preset<input id="presetName" autocomplete="off" maxlength="80" placeholder="Ex.: MDF 15 mm"></label>
     <div class="row"><label class="f">Material<input id="presetMat" list="mats" autocomplete="off" maxlength="60" placeholder="Ex.: MDF"></label><label class="f">Espessura (mm)<input id="presetTh" type="number" step="0.1" min="0.1"></label></div>
     <div class="row"><label class="f">Comprimento da chapa (mm)<input id="presetW" type="number" step="1" min="1"></label><label class="f">Largura da chapa (mm)<input id="presetH" type="number" step="1" min="1"></label></div>
+    <div class="row"><label class="f">Espaço entre peças (mm)<input id="presetGap" type="number" step="0.5" min="0"></label><label class="f">Margem da chapa (mm)<input id="presetMar" type="number" step="1" min="0"></label></div>
     <div class="msg">O preset guarda a chapa deste material e espessura e os parâmetros de Encaixar: espaço entre peças, margem, rotação, tempo, resolução e encaixe nos furos. Modelos e cores não entram.</div>
     <div class="preset-list" id="presetList"></div>
     <div class="btns"><button type="button" id="presetSave">Salvar</button><button type="button" id="presetApply" disabled>Aplicar</button><button type="button" id="presetUpdate" disabled>Atualizar</button><button type="button" id="presetDup" disabled>Duplicar</button><button type="button" id="presetDel" disabled>Excluir</button></div>
@@ -660,6 +667,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
       <header class="board-hd">
         <div class="board-title prod-title"><button type="button" id="prodBack" aria-label="Voltar para os produtos"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>Produtos</button>
           <input id="prodName" class="prod-name" maxlength="120" autocomplete="off" aria-label="Nome do produto"><span class="cnt" id="prodInfo"></span>
+          <label class="f chk" id="prodEditBox" title="Desligado, o produto fica só para consulta"><input type="checkbox" id="prodEdit"> Editar</label>
           <button type="button" class="pri" id="prodImport"><svg class="ic" aria-hidden="true"><use href="#i-import"/></svg>Importar peças</button></div>
         <input id="prodFile" type="file" accept=".dxf,.dwg,.svg" multiple hidden>
       </header>
