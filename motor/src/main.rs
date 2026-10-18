@@ -265,8 +265,9 @@ fn merge(iv: &mut Vec<(i64, i64)>) {
 }
 
 fn build_mask(rings: &[Ring], w: f64, h: f64, cs: f64, r: usize) -> Mask {
-    let ww = (w / cs).ceil() as i64 + 1 + 2 * r as i64;
-    let hh = (h / cs).ceil() as i64 + 1 + 2 * r as i64;
+    // células [0, ceil(w/cs)) cobrem a peça; nenhuma coluna ou linha de sobra
+    let ww = ((w / cs - 1e-6).ceil() as i64).max(1) + 2 * r as i64;
+    let hh = ((h / cs - 1e-6).ceil() as i64).max(1) + 2 * r as i64;
     let rf = r as f64;
     let mut cross: Vec<Vec<f64>> = vec![Vec::new(); hh as usize];
     for q in rings {
@@ -298,8 +299,11 @@ fn build_mask(rings: &[Ring], w: f64, h: f64, cs: f64, r: usize) -> Mask {
         for i in 0..n {
             let (a, b) = (q[i], q[(i + 1) % n]);
             let (lo, hi) = if a.1 < b.1 { (a.1, b.1) } else { (b.1, a.1) };
-            let mut y = ((lo / cs).floor() as i64 + ri).max(0);
-            let y1 = ((hi / cs).floor() as i64 + ri).min(hh - 1);
+            // célula tocada = o contorno passa pelo seu interior: um lado que cai
+            // exatamente na divisa não marca a célula vizinha (era uma célula a mais
+            // de folga em toda peça, e espaço 0 nunca acontecia)
+            let mut y = ((lo / cs + 1e-6).floor() as i64 + ri).max(0);
+            let y1 = ((hi / cs - 1e-6).ceil() as i64 - 1 + ri).min(hh - 1);
             while y <= y1 {
                 let (xa, xb) = if lo == hi {
                     (a.0, b.0)
@@ -308,8 +312,8 @@ fn build_mask(rings: &[Ring], w: f64, h: f64, cs: f64, r: usize) -> Mask {
                     let (ya, yb) = (lo.max(b0), hi.min(b0 + cs));
                     (a.0 + (ya - a.1) / (b.1 - a.1) * (b.0 - a.0), a.0 + (yb - a.1) / (b.1 - a.1) * (b.0 - a.0))
                 };
-                let x0 = ((xa.min(xb) / cs).floor() as i64 + ri).max(0);
-                let x1 = ((xa.max(xb) / cs).floor() as i64 + ri).min(ww - 1);
+                let x0 = ((xa.min(xb) / cs + 1e-6).floor() as i64 + ri).max(0);
+                let x1 = ((xa.max(xb) / cs - 1e-6).ceil() as i64 - 1 + ri).min(ww - 1);
                 if x1 >= x0 {
                     edge[y as usize].push((x0, x1));
                 }
@@ -396,6 +400,8 @@ struct Sheet {
     runs: Vec<Vec<(u32, u32)>>,
     dirty: Vec<bool>,
     filled: Vec<bool>,
+    /// Tem peças fixas: não some quando fica sem peças novas.
+    pinned: bool,
     placed: Vec<Placed>,
     extent: usize,
     top: usize,
@@ -417,6 +423,7 @@ impl Sheet {
             runs: vec![Vec::new(); h],
             dirty: vec![false; h],
             filled: vec![false; h],
+            pinned: false,
             placed: Vec::new(),
             extent: 0,
             top: 0,
@@ -529,6 +536,28 @@ impl Sheet {
             }
         }
         best
+    }
+
+    /// Marca como ocupada uma área bloqueada da chapa (pode passar das bordas: é cortada).
+    fn block(&mut self, m: &Mask, ox: i64, oy: i64) {
+        for (ry, runs) in &m.rows {
+            let y = oy + *ry as i64;
+            if y < 0 || y >= self.h as i64 {
+                continue;
+            }
+            let y = y as usize;
+            let (a, b) = (y * self.nw, (y + 1) * self.nw);
+            for &(s, l) in runs {
+                let lo = (ox + s as i64).max(0);
+                let hi = (ox + s as i64 + l as i64 - 1).min(self.w as i64 - 1);
+                if lo <= hi {
+                    set_range(&mut self.occ[a..b], lo as usize, hi as usize);
+                    self.filled[y] = true;
+                    self.dirty[y] = true;
+                    self.used += (hi - lo + 1) as u64;
+                }
+            }
+        }
     }
 
     /// Ocupa a chapa com a peça. `big` é a mesma peça com folga maior (d células a mais
@@ -648,6 +677,14 @@ struct Opt<'a> {
     /// na mesma chapa ou em chapas vizinhas (near).
     seq: bool,
     near: bool,
+    /// Áreas bloqueadas da chapa (fora do contorno desenhado e recortes), em mm reais.
+    /// As peças ficam a pelo menos a margem delas; `bmar` é a maior margem das peças.
+    block: &'a [Vec<Ring>],
+    bmar: f64,
+    /// Peças fixadas à mão: (chapa, anéis em mm reais, espaço). Ocupam a chapa antes da busca.
+    pins: &'a [(usize, Vec<Ring>, f64)],
+    /// Maior espaço entre as peças do grupo (folga das fixas na grade).
+    gmax: f64,
 }
 
 #[derive(Default)]
@@ -656,6 +693,10 @@ struct Cache {
     masks: Vec<Mask>,
     /// Mesma peça com a folga maior, usada para ocupar a chapa (None quando rb == r).
     big: Vec<Option<Mask>>,
+    /// Máscaras das áreas bloqueadas nesta grade (feitas uma vez por etapa).
+    block: Option<Vec<Mask>>,
+    /// Máscaras das peças fixas, com a chapa de cada uma.
+    pins: Option<Vec<(usize, Mask)>>,
 }
 
 struct SheetOut {
@@ -693,6 +734,41 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
         return Res { sheets: Vec::new(), fail: order.iter().map(|e| e.uid).collect(), why: vec!["tamanho"; order.len()] };
     }
     let (w, h) = (wf as usize, hf as usize);
+    // A folga em volta da peça (r células) pode passar da área útil: a chapa ganha `pad`
+    // células de cada lado e a margem real fica igual à pedida.
+    let pad = order.iter().map(|e| item_cells(&items[e.uid], opt).0).max().unwrap_or(0);
+    let (wp, hp) = (w + 2 * pad, h + 2 * pad);
+    // Áreas bloqueadas em coordenadas da grade com borda: a célula 0 começa em mar - pad*cs.
+    // Engordadas pela maior margem; a compactação depois acerta a margem exata de cada peça.
+    let bd = (opt.bmar / cs - 1e-9).ceil().max(0.0) as usize;
+    if cache.block.is_none() {
+        let o = opt.mar - pad as f64 * cs;
+        cache.block = Some(
+            opt.block
+                .iter()
+                .map(|rs| {
+                    let moved: Vec<Ring> = rs.iter().map(|r| r.iter().map(|&(x, y)| (x - o, y - o)).collect()).collect();
+                    build_mask(&moved, wp as f64 * cs, hp as f64 * cs, cs, bd)
+                })
+                .collect(),
+        );
+    }
+    // Peças fixas: engordadas pelo maior espaço; a compactação acerta a distância exata.
+    let pd = (opt.gmax / cs - 1e-9).ceil().max(0.0) as usize;
+    if cache.pins.is_none() {
+        let o = opt.mar - pad as f64 * cs;
+        cache.pins = Some(
+            opt.pins
+                .iter()
+                .map(|(si, rs, g)| {
+                    let moved: Vec<Ring> = rs.iter().map(|r| r.iter().map(|&(x, y)| (x - o, y - o)).collect()).collect();
+                    let d = pd.max((g / cs - 1e-9).ceil().max(0.0) as usize);
+                    (*si, build_mask(&moved, wp as f64 * cs, hp as f64 * cs, cs, d))
+                })
+                .collect(),
+        );
+    }
+    let pin_d = opt.pins.iter().map(|(_, _, g)| ((g / cs - 1e-9).ceil().max(0.0) as usize).max(pd)).collect::<Vec<_>>();
     let rules = opt.rules;
     // ordem do planejamento: a busca troca peças à vontade, mas os produtos entram na sequência da lista
     let sorted: Vec<Ent>;
@@ -706,12 +782,29 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
     };
     let mut span: HashMap<usize, (usize, usize)> = HashMap::new();
     let mut sheets: Vec<Sheet> = Vec::new();
+    // chapas com peças fixas existem desde o começo (vazias de peças novas)
+    let npin = opt.pins.iter().map(|p| p.0 + 1).max().unwrap_or(0);
+    while sheets.len() < npin {
+        let k = sheets.len();
+        let mut sh = Sheet::new(wp, hp);
+        for m in cache.block.as_ref().unwrap() {
+            sh.block(m, -(bd as i64), -(bd as i64));
+        }
+        for ((si, m), d) in cache.pins.as_ref().unwrap().iter().zip(&pin_d) {
+            if *si == k {
+                sh.block(m, -(*d as i64), -(*d as i64));
+            }
+        }
+        sh.pinned = true;
+        sheets.push(sh);
+    }
     let mut opened: HashMap<usize, usize> = HashMap::new();
     let mut forb: Vec<u64> = Vec::new();
     let mut cands: Vec<Cand> = Vec::new();
     for e in order {
         let it = &items[e.uid];
         let (r, rb, edge) = item_cells(it, opt);
+        let edge = edge + pad - r;
         let gid = it.gid;
         let angs: &[f64] = if e.fine { &fine[e.uid] } else { &it.angs };
         let gene = e.gene as usize;
@@ -743,13 +836,17 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                     placed = true;
                     break;
                 }
-                sheets.push(Sheet::new(w, h));
+                let mut sh = Sheet::new(wp, hp);
+                for m in cache.block.as_ref().unwrap() {
+                    sh.block(m, -(bd as i64), -(bd as i64));
+                }
+                sheets.push(sh);
             }
             if tog && opened.get(&gid).map_or(false, |&o| o != si) {
                 continue;
             }
             if !allows(&sheets[si].gids, gid, rules) {
-                if si == sheets.len() - 1 && sheets[si].placed.is_empty() {
+                if si == sheets.len() - 1 && sheets[si].placed.is_empty() && !sheets[si].pinned {
                     sheets.pop();
                     fail.push(e.uid);
                     why.push("tamanho");
@@ -777,7 +874,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                         }
                     };
                     let m = &cache.masks[mid];
-                    if m.w + 2 * edge > w || m.h + 2 * edge > h {
+                    if m.w + 2 * edge > wp || m.h + 2 * edge > hp {
                         continue;
                     }
                     if sh.memo.len() <= mid {
@@ -788,15 +885,15 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                         Memo::At(x, y) => Some((x, y)),
                         Memo::Unknown => None,
                     };
-                    if sh.used + m.cells > (w * h) as u64 {
+                    if sh.used + m.cells > (wp * hp) as u64 {
                         sh.memo[mid] = Memo::Never;
                         continue;
                     }
-                    let cap: i64 = if opt.boxed || cands.len() <= gene { w as i64 } else { cands[gene].key[0] as i64 - m.w as i64 + 1 };
+                    let cap: i64 = if opt.boxed || cands.len() <= gene { wp as i64 } else { cands[gene].key[0] as i64 - m.w as i64 + 1 };
                     let sp = match sh.find(m, cap, last, &mut forb, edge) {
                         Some(sp) => sp,
                         None => {
-                            if cap >= w as i64 {
+                            if cap >= wp as i64 {
                                 sh.memo[mid] = Memo::Never; // busca completa: não cabe mais nesta chapa
                             }
                             continue;
@@ -829,13 +926,13 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                     uid: e.uid,
                     a: c.a,
                     mi: c.mi,
-                    x: opt.mar + (c.sp.0 + r) as f64 * cs,
-                    y: opt.mar + (c.sp.1 + r) as f64 * cs,
+                    x: opt.mar + (c.sp.0 + r) as f64 * cs - pad as f64 * cs,
+                    y: opt.mar + (c.sp.1 + r) as f64 * cs - pad as f64 * cs,
                 });
                 placed = true;
                 break;
             }
-            if si == sheets.len() - 1 && sheets[si].placed.is_empty() {
+            if si == sheets.len() - 1 && sheets[si].placed.is_empty() && !sheets[si].pinned {
                 sheets.pop();
                 fail.push(e.uid);
                 why.push("tamanho");
@@ -848,7 +945,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
             why.push("tamanho");
         }
     }
-    Res { sheets: sheets.into_iter().map(|s| SheetOut { placed: s.placed, extent: s.extent }).collect(), fail, why }
+    Res { sheets: sheets.into_iter().map(|s| SheetOut { placed: s.placed, extent: s.extent.saturating_sub(pad) }).collect(), fail, why }
 }
 
 // ---------- melhor solução do grupo (compartilhada entre os núcleos) ----------
@@ -1035,6 +1132,10 @@ struct Base<'a> {
     rules: &'a Rules,
     seq: bool,
     near: bool,
+    block: &'a [Vec<Ring>],
+    bmar: f64,
+    pins: &'a [(usize, Vec<Ring>, f64)],
+    gmax: f64,
 }
 
 /// Etapa 1 (grossa): grade de 4 mm, muitos ângulos, acha ordem e giro.
@@ -1048,7 +1149,7 @@ fn nest_group(g: (f64, f64), items: &[Item], base: &Base, seconds: f64, seed: u6
     let cs1 = if free_any { cs.max(4.0) } else { cs };
     let none: Vec<Vec<f64>> = vec![Vec::new(); items.len()];
     let (r1, rb1) = radii(gap, cs1);
-    let o1 = Opt { cs: cs1, mar, r: r1, rb: rb1, boxed, rules: base.rules, seq: base.seq, near: base.near };
+    let o1 = Opt { cs: cs1, mar, r: r1, rb: rb1, boxed, rules: base.rules, seq: base.seq, near: base.near, block: base.block, bmar: base.bmar, pins: base.pins, gmax: base.gmax };
     let (b1, it1) = search(items, &none, g, &o1, t1, &mut rnd, None, &mut Cache::default(), shared);
     // etapa 2: refina ângulos ao redor do escolhido por peça
     let mut chosen: Vec<Option<f64>> = vec![None; items.len()];
@@ -1073,7 +1174,7 @@ fn nest_group(g: (f64, f64), items: &[Item], base: &Base, seconds: f64, seed: u6
         .collect();
     let order: Vec<Ent> = b1.order.iter().map(|e| Ent { uid: e.uid, gene: e.gene, fine: true }).collect();
     let (r2, rb2) = radii(gap, cs);
-    let o2 = Opt { cs, mar, r: r2, rb: rb2, boxed, rules: base.rules, seq: base.seq, near: base.near };
+    let o2 = Opt { cs, mar, r: r2, rb: rb2, boxed, rules: base.rules, seq: base.seq, near: base.near, block: base.block, bmar: base.bmar, pins: base.pins, gmax: base.gmax };
     let mut cache2 = Cache::default();
     let tp0 = Instant::now();
     let r1 = pack(&order, items, &fine, g, &o2, &mut cache2);
@@ -1100,6 +1201,326 @@ fn nest_group(g: (f64, f64), items: &[Item], base: &Base, seconds: f64, seed: u6
     it1 + it2
 }
 
+// ---------- compactação exata ----------
+//
+// A grade garante a folga mínima, mas arredonda para cima: peça girada fica em escada e
+// espaço fora do múltiplo da grade sobra. No fim, cada peça (na ordem em que entrou)
+// desliza para o canto de início até ficar a exatamente `espaço` mm das vizinhas e
+// `margem` mm da borda, com a distância real entre os contornos.
+
+#[derive(Clone)]
+struct Body {
+    pts: Vec<Pt>,
+    segs: Vec<(Pt, Pt)>,
+    /// [x0, y0, x1, y1]
+    bb: [f64; 4],
+    gap: f64,
+    mar: f64,
+    dx: f64,
+    dy: f64,
+    /// Segmentos por faixa de BAND mm, em x (0) e em y (1), na posição em que o corpo foi feito:
+    /// peça com centenas de vértices (arcos) só testa os lados perto de cada ponto.
+    band: [Vec<Vec<u32>>; 2],
+    base: [f64; 2],
+}
+
+const BAND: f64 = 4.0;
+
+fn bands(segs: &[(Pt, Pt)], bb: &[f64; 4]) -> [Vec<Vec<u32>>; 2] {
+    let mut out: [Vec<Vec<u32>>; 2] = [Vec::new(), Vec::new()];
+    for k in 0..2 {
+        let n = (((bb[k + 2] - bb[k]) / BAND).floor() as usize + 1).min(1 << 16);
+        let mut v: Vec<Vec<u32>> = vec![Vec::new(); n];
+        for (i, &(a, b)) in segs.iter().enumerate() {
+            let (c0, c1) = if k == 0 { (a.0.min(b.0), a.0.max(b.0)) } else { (a.1.min(b.1), a.1.max(b.1)) };
+            let lo = (((c0 - bb[k]) / BAND).floor().max(0.0) as usize).min(n - 1);
+            let hi = (((c1 - bb[k]) / BAND).floor().max(0.0) as usize).min(n - 1);
+            for slot in &mut v[lo..=hi] {
+                slot.push(i as u32);
+            }
+        }
+        out[k] = v;
+    }
+    out
+}
+
+impl Body {
+    fn new(it: &Item, p: &Placed) -> Body {
+        let (rings, _, _) = transform(&it.rings, p.a, p.mi);
+        let (mut pts, mut segs) = (Vec::new(), Vec::new());
+        let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for r in &rings {
+            for i in 0..r.len() {
+                let a = (r[i].0 + p.x, r[i].1 + p.y);
+                let b = (r[(i + 1) % r.len()].0 + p.x, r[(i + 1) % r.len()].1 + p.y);
+                bb = [bb[0].min(a.0), bb[1].min(a.1), bb[2].max(a.0), bb[3].max(a.1)];
+                pts.push(a);
+                segs.push((a, b));
+            }
+        }
+        let band = bands(&segs, &bb);
+        Body { pts, segs, bb, gap: it.gap, mar: it.mar, dx: 0.0, dy: 0.0, band, base: [bb[0], bb[1]] }
+    }
+
+    /// Área bloqueada da chapa: não se move; a distância dela é a margem de cada peça.
+    /// Usa os anéis como estão (transform levaria o desenho para a origem).
+    fn fixed(rings: &[Ring]) -> Body {
+        let (mut pts, mut segs) = (Vec::new(), Vec::new());
+        let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for r in rings {
+            for i in 0..r.len() {
+                let (a, b) = (r[i], r[(i + 1) % r.len()]);
+                bb = [bb[0].min(a.0), bb[1].min(a.1), bb[2].max(a.0), bb[3].max(a.1)];
+                pts.push(a);
+                segs.push((a, b));
+            }
+        }
+        let band = bands(&segs, &bb);
+        Body { pts, segs, bb, gap: -1.0, mar: 0.0, dx: 0.0, dy: 0.0, band, base: [bb[0], bb[1]] }
+    }
+
+    fn shift(&mut self, dx: f64, dy: f64) {
+        for p in self.pts.iter_mut() {
+            *p = (p.0 + dx, p.1 + dy);
+        }
+        for s in self.segs.iter_mut() {
+            *s = ((s.0 .0 + dx, s.0 .1 + dy), (s.1 .0 + dx, s.1 .1 + dy));
+        }
+        self.bb = [self.bb[0] + dx, self.bb[1] + dy, self.bb[2] + dx, self.bb[3] + dy];
+        self.dx += dx;
+        self.dy += dy;
+    }
+
+    /// Índices dos segmentos que podem cruzar a faixa [lo, hi] no eixo k (0 = x, 1 = y), na posição atual.
+    fn near(&self, k: usize, lo: f64, hi: f64) -> &[Vec<u32>] {
+        let off = self.base[k] + if k == 0 { self.dx } else { self.dy };
+        let n = self.band[k].len();
+        if hi < off || n == 0 {
+            return &[];
+        }
+        let a = (((lo - off) / BAND).floor().max(0.0) as usize).min(n);
+        let b = (((hi - off) / BAND).floor().max(0.0) as usize + 1).min(n);
+        &self.band[k][a.min(b)..b]
+    }
+
+    /// Par ou ímpar: o ponto está dentro do contorno (furos contam como fora).
+    fn inside(&self, q: Pt) -> bool {
+        let mut c = false;
+        for &(a, b) in &self.segs {
+            if (a.1 > q.1) != (b.1 > q.1) && q.0 < a.0 + (q.1 - a.1) / (b.1 - a.1) * (b.0 - a.0) {
+                c = !c;
+            }
+        }
+        c
+    }
+}
+
+fn seg_point(p: Pt, a: Pt, b: Pt) -> Pt {
+    let d = (b.0 - a.0, b.1 - a.1);
+    let l2 = d.0 * d.0 + d.1 * d.1;
+    let t = if l2 > 0.0 { (((p.0 - a.0) * d.0 + (p.1 - a.1) * d.1) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    (a.0 + t * d.0, a.1 + t * d.1)
+}
+
+/// Quanto o ponto p anda na direção u (unitária) até chegar a g mm do segmento ab de `o`.
+fn ray_seg(p: Pt, u: Pt, a: Pt, b: Pt, g: f64, o: &Body) -> f64 {
+    let c = seg_point(p, a, b);
+    let (ex, ey) = (p.0 - c.0, p.1 - c.1);
+    let dist = (ex * ex + ey * ey).sqrt();
+    if dist < g + 1e-7 {
+        if dist > 1e-7 {
+            // na folga: só para se estiver se aproximando (a distância a um segmento,
+            // ao longo de uma reta, é convexa: afastando, não volta a diminuir)
+            return if u.0 * ex + u.1 * ey < -1e-9 { 0.0 } else { f64::INFINITY };
+        }
+        // encostado (espaço 0): para se o passo seguinte entra na outra peça
+        return if o.inside((p.0 + 1e-3 * u.0, p.1 + 1e-3 * u.1)) { 0.0 } else { f64::INFINITY };
+    }
+    // fora da cápsula (segmento engordado por g): primeira entrada pelos semicírculos
+    // das pontas ou pelas duas retas paralelas ao segmento
+    let mut t = f64::INFINITY;
+    for q in [a, b] {
+        let (dx, dy) = (p.0 - q.0, p.1 - q.1);
+        let bq = u.0 * dx + u.1 * dy;
+        let disc = bq * bq - (dx * dx + dy * dy - g * g);
+        if disc >= 0.0 {
+            let r = -bq - disc.sqrt();
+            if r >= 0.0 {
+                t = t.min(r);
+            }
+        }
+    }
+    let d = (b.0 - a.0, b.1 - a.1);
+    let l2 = d.0 * d.0 + d.1 * d.1;
+    if l2 > 1e-18 {
+        let l = l2.sqrt();
+        let n = (-d.1 / l, d.0 / l);
+        let den = u.0 * n.0 + u.1 * n.1;
+        if den.abs() > 1e-12 {
+            for s in [g, -g] {
+                let r = ((a.0 - p.0) * n.0 + (a.1 - p.1) * n.1 + s) / den;
+                if r >= 0.0 {
+                    let q = (p.0 + r * u.0 - a.0, p.1 + r * u.1 - a.1);
+                    let lam = (q.0 * d.0 + q.1 * d.1) / l2;
+                    if (0.0..=1.0).contains(&lam) {
+                        t = t.min(r);
+                    }
+                }
+            }
+        }
+    }
+    t
+}
+
+/// Quanto os vértices de `a` andam em u até chegar a g mm do contorno de `o`, até `tmax`.
+fn sweep_pts(a: &Body, o: &Body, u: Pt, g: f64, mut t: f64) -> f64 {
+    // movimento em x: só os lados de `o` na faixa de y do ponto (e vice-versa)
+    let k = if u.1 == 0.0 { 1 } else { 0 };
+    for &p in &a.pts {
+        let (x0, x1) = (p.0.min(p.0 + u.0 * t) - g, p.0.max(p.0 + u.0 * t) + g);
+        let (y0, y1) = (p.1.min(p.1 + u.1 * t) - g, p.1.max(p.1 + u.1 * t) + g);
+        let (lo, hi) = if k == 1 { (y0, y1) } else { (x0, x1) };
+        for slot in o.near(k, lo, hi) {
+            for &i in slot {
+                let (s0, s1) = o.segs[i as usize];
+                if s0.0.max(s1.0) < x0 || s0.0.min(s1.0) > x1 || s0.1.max(s1.1) < y0 || s0.1.min(s1.1) > y1 {
+                    continue;
+                }
+                t = t.min(ray_seg(p, u, s0, s1, g, o));
+                if t <= 0.0 {
+                    return 0.0;
+                }
+            }
+        }
+    }
+    t
+}
+
+/// Quanto a peça i pode deslizar para trás no eixo (0 = x, 1 = y).
+fn slide(b: &[Body], fixed: &[Body], i: usize, axis: usize) -> f64 {
+    let a = &b[i];
+    let u: Pt = if axis == 0 { (-1.0, 0.0) } else { (0.0, -1.0) };
+    let mut t = a.bb[axis] - a.mar;
+    for (j, o) in b.iter().enumerate().chain(fixed.iter().enumerate().map(|(j, o)| (usize::MAX - j, o))) {
+        if t <= 1e-6 {
+            return 0.0;
+        }
+        if j == i {
+            continue;
+        }
+        let g = if o.gap < 0.0 { a.mar } else { a.gap.max(o.gap) };
+        // só quem está no caminho: na faixa da peça (com a folga) e à frente dela
+        if o.bb[1 - axis] - g >= a.bb[3 - axis] || o.bb[3 - axis] + g <= a.bb[1 - axis] {
+            continue;
+        }
+        if o.bb[axis] - g >= a.bb[axis + 2] || o.bb[axis + 2] + g <= a.bb[axis] - t {
+            continue;
+        }
+        t = sweep_pts(a, o, u, g, t);
+        t = sweep_pts(o, a, (-u.0, -u.1), g, t);
+    }
+    (t - 1e-6).max(0.0)
+}
+
+/// Menor distância entre os contornos, olhando só até `r` mm (mais longe que isso: infinito).
+fn body_dist(a: &Body, o: &Body, r: f64) -> f64 {
+    let mut d = f64::INFINITY;
+    for (p, q) in [(a, o), (o, a)] {
+        for &v in &p.pts {
+            for slot in q.near(1, v.1 - r, v.1 + r) {
+                for &i in slot {
+                    let (s0, s1) = q.segs[i as usize];
+                    if s0.0.max(s1.0) < v.0 - r || s0.0.min(s1.0) > v.0 + r {
+                        continue;
+                    }
+                    let c = seg_point(v, s0, s1);
+                    d = d.min(((v.0 - c.0).powi(2) + (v.1 - c.1).powi(2)).sqrt());
+                }
+            }
+        }
+    }
+    d
+}
+
+/// Folga medida depois da compactação: menor distância entre peças vizinhas, menor
+/// distância até a borda e se todas respeitam o espaço e a margem pedidos.
+struct Gaps {
+    gap: f64,
+    mar: f64,
+    ok: bool,
+}
+
+/// `limit`: segundos para deslizar (cada passo é seguro; parar antes só deixa folga a mais).
+fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Ring>], pins: &[(usize, Vec<Ring>, f64)], limit: f64) -> Gaps {
+    let t0 = Instant::now();
+    let mut out = Gaps { gap: f64::INFINITY, mar: f64::INFINITY, ok: true };
+    let blocked: Vec<Body> = block.iter().map(|rs| Body::fixed(rs)).collect();
+    for (si, sheet) in snap.sheets.iter_mut().enumerate() {
+        let mut fixed: Vec<Body> = blocked.clone();
+        for (k, rs, g) in pins {
+            if *k == si {
+                let mut b = Body::fixed(rs);
+                b.gap = *g;
+                fixed.push(b);
+            }
+        }
+        let mut b: Vec<Body> = sheet.iter().map(|p| Body::new(&items[p.uid], p)).collect();
+        for _ in 0..8 {
+            if t0.elapsed().as_secs_f64() > limit {
+                break;
+            }
+            let mut moved = 0.0;
+            for i in 0..b.len() {
+                for axis in 0..2 {
+                    let d = slide(&b, &fixed, i, axis);
+                    if d > 1e-6 {
+                        if axis == 0 { b[i].shift(-d, 0.0) } else { b[i].shift(0.0, -d) }
+                        moved += d;
+                    }
+                }
+            }
+            if moved < 0.01 {
+                break;
+            }
+        }
+        for (p, q) in sheet.iter_mut().zip(&b) {
+            p.x += q.dx;
+            p.y += q.dy;
+        }
+        for (i, a) in b.iter().enumerate() {
+            let m = a.bb[0].min(a.bb[1]).min(w - a.bb[2]).min(h - a.bb[3]);
+            out.mar = out.mar.min(m);
+            out.ok &= m >= a.mar - 0.01;
+            for o in &fixed {
+                let need = if o.gap < 0.0 { a.mar } else { a.gap.max(o.gap) };
+                if o.bb[0] - need - 1.0 > a.bb[2] || a.bb[0] - need - 1.0 > o.bb[2] || o.bb[1] - need - 1.0 > a.bb[3] || a.bb[1] - need - 1.0 > o.bb[3] {
+                    continue;
+                }
+                let d = body_dist(a, o, need + 1.0);
+                if o.gap < 0.0 {
+                    out.mar = out.mar.min(d);
+                } else {
+                    out.gap = out.gap.min(d);
+                }
+                out.ok &= d >= need - 0.01;
+            }
+            for o in &b[i + 1..] {
+                let g = a.gap.max(o.gap);
+                if o.bb[0] - g - 1.0 > a.bb[2] || a.bb[0] - g - 1.0 > o.bb[2] || o.bb[1] - g - 1.0 > a.bb[3] || a.bb[1] - g - 1.0 > o.bb[3] {
+                    continue;
+                }
+                let d = body_dist(a, o, g + 1.0);
+                out.gap = out.gap.min(d);
+                out.ok &= d >= g - 0.01;
+            }
+        }
+        if let Some(e) = snap.extent.get_mut(si) {
+            *e = b.iter().map(|q| q.bb[2]).fold(0.0, f64::max).round_ties_even() as i64;
+        }
+    }
+    out
+}
+
 // ---------- entrada e saída ----------
 
 fn ring_of(j: &J) -> Ring {
@@ -1112,6 +1533,18 @@ struct Group {
     h: f64,
     items: Vec<Item>,
     ids: Vec<String>,
+    block: Vec<Vec<Ring>>,
+    pins: Vec<(usize, Vec<Ring>, f64)>,
+}
+
+impl Group {
+    fn gmax(&self) -> f64 {
+        self.items.iter().map(|i| i.gap).fold(0.0, f64::max)
+    }
+
+    fn bmar(&self) -> f64 {
+        self.items.iter().map(|i| i.mar).fold(0.0, f64::max)
+    }
 }
 
 struct Names(Vec<String>);
@@ -1162,7 +1595,14 @@ fn read_group(key: &str, v: &J, rot: i64, gids: &mut Names, gap: f64, mar: f64) 
         });
         ids.push(id);
     }
-    Group { key: key.to_string(), w: v.get("w").and_then(J::num).unwrap_or(0.0), h: v.get("h").and_then(J::num).unwrap_or(0.0), items, ids }
+    let pins = v
+        .get("fixed")
+        .map_or(&[][..], J::arr)
+        .iter()
+        .map(|f| (f.get("sheet").and_then(J::num).unwrap_or(0.0).max(0.0) as usize, f.get("rings").map_or(&[][..], J::arr).iter().map(ring_of).collect(), f.get("gap").and_then(J::num).unwrap_or(gap).max(0.0)))
+        .collect();
+    let block = v.get("block").map_or(&[][..], J::arr).iter().map(|rs| rs.arr().iter().map(ring_of).collect()).collect();
+    Group { key: key.to_string(), w: v.get("w").and_then(J::num).unwrap_or(0.0), h: v.get("h").and_then(J::num).unwrap_or(0.0), items, ids, block, pins }
 }
 
 fn id_list(v: Option<&J>, gids: &mut Names) -> HashSet<usize> {
@@ -1240,7 +1680,7 @@ fn run(text: &str) -> Result<String, String> {
         let (gap, mar) = low(g);
         let ord: Vec<Ent> = order.arr().iter().map(|e| Ent { uid: e.arr()[0].num().unwrap_or(0.0) as usize, gene: e.arr()[1].num().unwrap_or(0.0) as u8, fine: false }).collect();
         let (r, rb) = radii(gap, cs);
-        let opt = Opt { cs, mar, r, rb, boxed: p.get("crit").map_or(false, |c| c.text() == "box"), rules: &rules, seq, near };
+        let opt = Opt { cs, mar, r, rb, boxed: p.get("crit").map_or(false, |c| c.text() == "box"), rules: &rules, seq, near, block: &g.block, bmar: g.bmar(), pins: &g.pins, gmax: g.gmax() };
         let res = pack(&ord, &g.items, &vec![Vec::new(); g.items.len()], (g.w, g.h), &opt, &mut Cache::default());
         let sheets: Vec<String> = res
             .sheets
@@ -1269,9 +1709,10 @@ fn run(text: &str) -> Result<String, String> {
     for (g, wgt) in groups.iter().zip(&weight) {
         // depois de uma parada, os grupos que faltam recebem só o mínimo: uma passada
         let secs = if stopped() { 0.0 } else { (total * wgt / wsum).max(1.0) };
+        let tg = Instant::now();
         let dims = (g.w, g.h);
         let (gap, mar) = low(g);
-        let base = Base { gap, mar, cs, rules: &rules, seq, near };
+        let base = Base { gap, mar, cs, rules: &rules, seq, near, block: &g.block, bmar: g.bmar(), pins: &g.pins, gmax: g.gmax() };
         let shared = Shared::new(&g.key, &g.ids, mar, emit);
         // metade dos núcleos com cada critério de posição; fica a melhor solução de todos
         let iters: u64 = if workers < 2 {
@@ -1287,12 +1728,21 @@ fn run(text: &str) -> Result<String, String> {
                 hs.into_iter().map(|h| h.join().expect("falha em um núcleo do encaixe")).sum()
             })
         };
-        let st = shared.state.lock().unwrap();
-        let (_, b) = st.best.as_ref().ok_or("grupo sem solução")?;
+        let mut st = shared.state.lock().unwrap();
+        let (_, b) = st.best.as_mut().ok_or("grupo sem solução")?;
+        let tc = Instant::now();
+        let gaps = compact(b, &g.items, g.w, g.h, &g.block, &g.pins, (secs * 0.15).clamp(1.0, 15.0));
+        if std::env::var_os("NEST_DEBUG").is_some() {
+            eprintln!("{}: busca {:.1} s (pedido {:.1} s), compactação {:.1} s", g.key, tg.elapsed().as_secs_f64() - tc.elapsed().as_secs_f64(), secs, tc.elapsed().as_secs_f64());
+        }
+        let num_or_null = |v: f64| if v.is_finite() { format!("{:.2}", v) } else { "null".to_string() };
         out.push(format!(
-            "{}:{{{},\"iters\":{},\"workers\":{},\"engine\":\"rust\",\"stopped\":{}}}",
+            "{}:{{{},\"gap_min\":{},\"mar_min\":{},\"gap_ok\":{},\"iters\":{},\"workers\":{},\"engine\":\"rust\",\"stopped\":{}}}",
             json::quote(&g.key),
             snap_json(&g.ids, b),
+            num_or_null(gaps.gap),
+            num_or_null(gaps.mar),
+            gaps.ok,
             iters,
             if workers < 2 { 1 } else { workers },
             stopped()

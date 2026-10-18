@@ -131,6 +131,11 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .cv{overflow:auto;background:var(--bg);padding:var(--s3)}.zoomed .cv{max-height:calc(100vh - 190px)}
 .cv svg{display:block;width:calc(100% * var(--z,1));height:auto;max-height:calc(100vh - 230px);min-height:160px}.zoomed .cv svg{max-height:none}
 .cv svg>rect{fill:var(--sheet);stroke:var(--ln2);stroke-opacity:1;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.manbar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-bottom:10px}.manbar .chk{margin:0}.manbar .man-step{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}.manbar .man-step input{width:70px;padding:3px 6px}.man-hint{color:var(--mu);font-size:12px;margin-right:auto}.manbar button{padding:4px 10px}
+.tray{position:sticky;top:56px;z-index:3;/* abaixo da barra de abas e zoom, que também fica presa */background:var(--bg);border:1px dashed var(--ln2);border-radius:var(--r);padding:8px 10px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.tray>span{color:var(--mu);font-size:12px}
+.tray-list{display:flex;flex-wrap:wrap;gap:6px;width:100%}.tray-it{display:flex;align-items:center;gap:6px;padding:4px 8px;max-width:200px}.tray-it svg{width:34px;height:24px;flex:none}.tray-it span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.manual .tray-it{cursor:grab}
+.manual .cv svg{touch-action:none}.manual .cv svg path.pc{cursor:grab}.manual .cv svg path.pc:active{cursor:grabbing}
+.cv svg path.pc.fix{stroke:#ffd166;stroke-width:2.5;stroke-dasharray:6 4}.cv svg path.pc.sel{stroke:#fff;stroke-width:2.5;fill-opacity:1}.cv svg path.pc.bad{fill:#e5484d;fill-opacity:.9}
 .cv svg path{transition:fill-opacity .12s}.cv svg path:hover{fill-opacity:1;stroke:#fff;stroke-width:2}
 .empty{min-height:56vh;display:block;align-content:center;color:var(--mu);text-align:center;padding:32px;font-size:15px;line-height:1.6;text-wrap:balance}
 .empty b{display:block;color:var(--tx);font-size:22px;font-weight:650;line-height:1.3;letter-spacing:-.015em;margin-bottom:var(--s2)}
@@ -220,7 +225,17 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 /* ---------- produtos ---------- */
 #prodHome,#prodDetail{display:flex;flex-direction:column;gap:var(--s4)}#prodHome[hidden],#prodDetail[hidden]{display:none}
 .prod-title{align-items:center}.prod-title #prodBack{background:transparent;border-color:transparent;color:var(--mu);padding:6px 8px;gap:4px;margin:0}.prod-title #prodBack .ic{transform:rotate(180deg)}
-.prod-title #prodImport{margin-left:auto}
+#gap:read-only,#mar:read-only{opacity:.6;cursor:not-allowed}
+.shbox{width:min(1100px,96vw);max-height:94vh;overflow:auto}.sh-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:var(--s4)}@media(max-width:800px){.sh-grid{grid-template-columns:1fr}}
+.sh-view svg{width:100%;height:auto;max-height:62vh;background:var(--bg);border:1px solid var(--ln);border-radius:var(--r)}
+.sh-view .sh-out{fill:var(--sheet);stroke:var(--tx);stroke-width:1.5;fill-rule:evenodd}.sh-view .sh-v{fill:var(--acc,#3fb8ff)}.sh-view text{fill:var(--tx);font-size:12px}
+.sh-view .sh-cota{cursor:pointer}.sh-view .sh-cota rect{fill:var(--sf);stroke:var(--ln2)}.sh-view .sh-cota:hover rect{stroke:var(--tx)}
+.sh-table{display:flex;flex-direction:column;gap:4px;margin:6px 0}.sh-row{display:flex;gap:6px;align-items:center;font-size:13px}.sh-row span{color:var(--mu);min-width:52px}.sh-row input{width:96px;padding:4px 6px}.sh-row button{padding:2px 8px;margin-left:auto}
+.grp .grp-gm input:read-only{opacity:.6;cursor:not-allowed}.grp .grp-gm-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}.grp .grp-gm-hd span{color:var(--mu);font-size:12px;margin-right:auto}.grp .grp-gm-hd button{padding:4px 10px}
+.grp .grp-sh{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}.grp .grp-sh button{padding:4px 10px}.grp .grp-sh span{color:var(--mu);font-size:12px}
+.xsheets{display:flex;flex-direction:column;gap:8px}.xsh-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.xsh-hd span{color:var(--mu);margin-right:auto}.xsh-hd button{padding:4px 10px}
+.xsh-list{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto}.xsh{margin:0}
+.prod-title #prodEditBox{margin:0 0 0 auto;align-self:center}.prod-name:read-only:hover{border-color:transparent;background:transparent}
 .prod-name{flex:1 1 320px;min-width:min(100%,260px);max-width:560px;font-size:22px;font-weight:650;background:transparent;border-color:transparent;padding:4px 8px}.prod-name:hover,.prod-name:focus{border-color:var(--ln2);background:var(--fld)}
 .pgroups{display:flex;flex-direction:column;gap:var(--s5)}
 .pgroup{display:flex;flex-direction:column;gap:var(--s3)}
@@ -464,17 +479,19 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
   </div></section>
   <section class="sec" data-view="encaixe" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-nest"/></svg><h2>Encaixar</h2></header><div class="body">
     <div id="groups" class="parts"></div>
-    <div class="row">
-      <label class="f">Espaço entre peças (mm)<input id="gap" type="number" value="4" step="0.5" min="0"></label>
-      <label class="f">Margem da chapa (mm)<input id="mar" type="number" value="5" step="1" min="0"></label>
-    </div>
+    <input type="hidden" id="gap" value="4"><input type="hidden" id="mar" value="5">
     <label class="f">Rotação<select id="rot"><option value="-1" selected>Livre 360° (máx. aproveitamento)</option><option value="90">0 / 90 / 180 / 270</option><option value="180">0 / 180</option><option value="30">Passo de 30°</option><option value="15">Passo de 15°</option><option value="0">Sem girar</option></select></label>
+    <div class="row"><label class="f">Início do encaixe<select id="nStart"><option value="bl" selected>Canto inferior esquerdo</option><option value="tl">Canto superior esquerdo</option><option value="br">Canto inferior direito</option><option value="tr">Canto superior direito</option></select></label>
+      <label class="f">Sentido<select id="nDir"><option value="col" selected>Colunas (avança no comprimento)</option><option value="row">Linhas (avança na largura)</option></select></label></div>
+    <label class="f chk" title="Peças de giro livre ficam com o lado maior paralelo à borda da chapa e giram só de 90 em 90°: cortes retos e alinhados"><input type="checkbox" id="par"> Peças paralelas (lado maior alinhado à chapa)</label>
+    <div class="row"><label class="f" title="Peças iguais encaixam em blocos encostados e a divisa entre elas é cortada uma vez só">Corte comum<select id="cc"><option value="">Desligado</option><option value="laser">Laser ou faca: linha única</option><option value="fresa">Fresa: linha no centro</option></select></label>
+      <label class="f" id="ccDBox" hidden>Diâmetro da fresa (mm)<input id="ccD" type="number" min="0.5" step="0.5" value="6"></label></div>
     <label class="f">Tempo de otimização<select id="secsPick"><option value="10">10 s</option><option value="30" selected>30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1200">20 min</option><option value="1800">30 min</option><option value="">Outro…</option></select><input type="hidden" id="secs" value="30"></label>
     <label class="f" id="secsBox" hidden>Tempo em minutos<input id="secsMin" type="number" min="0.1" max="120" step="0.5" value="45"></label>
     <div class="msg">Mais tempo testa mais arranjos e costuma economizar chapa. Dá para parar antes e ficar com o melhor até ali.</div>
     <details><summary class="sub">Opções avançadas</summary><div class="subbody">
       <div class="row">
-        <label class="f">Resolução (mm)<select id="res"><option value="1">1 · máximo</option><option value="2" selected>2 · preciso</option><option value="3">3 · equilibrado</option><option value="5">5 · rápido</option></select></label>
+        <label class="f">Resolução (mm)<select id="res"><option value="0.5">0,5 · fino (lento)</option><option value="1">1 · máximo</option><option value="2" selected>2 · preciso</option><option value="3">3 · equilibrado</option><option value="5">5 · rápido</option></select></label>
       </div>
       <label class="f chk"><input type="checkbox" id="srv" checked> Motor do servidor (Rust, melhor aproveitamento)</label>
       <label class="f chk"><input type="checkbox" id="fill" checked> Encaixar peças dentro dos furos das maiores</label></div></details>
@@ -493,6 +510,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
     <div class="xcard">
       <div class="xcard-hd"><b>Arquivos de corte</b><span>EPS conferido contra o desenho</span></div>
       <label class="f chk"><input type="checkbox" id="xScope"> Todas as espessuras (todas as abas do encaixe)</label>
+      <div class="xsheets" id="xSheets" aria-label="Chapas a exportar"></div>
       <div class="row"><label class="f chk"><input type="checkbox" id="epsColors"> EPS com cores</label><label class="f chk"><input type="checkbox" id="epsFrame"> EPS com contorno da chapa</label></div>
       <div class="xfmt">
         <b>EPS</b><button type="button" class="pri" data-x="eps" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="eps" data-xm="one" disabled>Todas em um arquivo</button>
@@ -501,6 +519,9 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
         <b>SVG</b><button type="button" data-x="svg" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="svg" data-xm="one" disabled>Todas em um arquivo</button>
       </div>
       <div class="msg">Em "todas em um arquivo" as chapas ficam uma acima da outra, com 200 mm entre elas.</div>
+      <div class="row"><label class="f">Seccionar a sobra<select id="remMode"><option value="">Não seccionar</option><option value="reto">Corte reto</option><option value="L">Corte em L (degrau)</option></select></label>
+        <label class="f">Sobra mínima (mm)<input id="remMin" type="number" min="1" step="10" value="300"></label></div>
+      <div class="msg">A linha de corte da sobra aparece nas chapas e no relatório e sai na camada CORTE_SOBRA do DXF/DWG, no SVG e no EPS. Sobra com um lado menor que a mínima não é cortada.</div>
     </div>
     <div class="xcard" id="lblCard" hidden>
       <div class="xcard-hd"><b>Etiquetas</b><span>uma por peça, com QR code</span></div>
@@ -574,6 +595,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
     <label class="f">Nome do preset<input id="presetName" autocomplete="off" maxlength="80" placeholder="Ex.: MDF 15 mm"></label>
     <div class="row"><label class="f">Material<input id="presetMat" list="mats" autocomplete="off" maxlength="60" placeholder="Ex.: MDF"></label><label class="f">Espessura (mm)<input id="presetTh" type="number" step="0.1" min="0.1"></label></div>
     <div class="row"><label class="f">Comprimento da chapa (mm)<input id="presetW" type="number" step="1" min="1"></label><label class="f">Largura da chapa (mm)<input id="presetH" type="number" step="1" min="1"></label></div>
+    <div class="row"><label class="f">Espaço entre peças (mm)<input id="presetGap" type="number" step="0.5" min="0"></label><label class="f">Margem da chapa (mm)<input id="presetMar" type="number" step="1" min="0"></label></div>
     <div class="msg">O preset guarda a chapa deste material e espessura e os parâmetros de Encaixar: espaço entre peças, margem, rotação, tempo, resolução e encaixe nos furos. Modelos e cores não entram.</div>
     <div class="preset-list" id="presetList"></div>
     <div class="btns"><button type="button" id="presetSave">Salvar</button><button type="button" id="presetApply" disabled>Aplicar</button><button type="button" id="presetUpdate" disabled>Atualizar</button><button type="button" id="presetDup" disabled>Duplicar</button><button type="button" id="presetDel" disabled>Excluir</button></div>
@@ -660,6 +682,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
       <header class="board-hd">
         <div class="board-title prod-title"><button type="button" id="prodBack" aria-label="Voltar para os produtos"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>Produtos</button>
           <input id="prodName" class="prod-name" maxlength="120" autocomplete="off" aria-label="Nome do produto"><span class="cnt" id="prodInfo"></span>
+          <label class="f chk" id="prodEditBox" title="Desligado, o produto fica só para consulta"><input type="checkbox" id="prodEdit"> Editar</label>
           <button type="button" class="pri" id="prodImport"><svg class="ic" aria-hidden="true"><use href="#i-import"/></svg>Importar peças</button></div>
         <input id="prodFile" type="file" accept=".dxf,.dwg,.svg" multiple hidden>
       </header>
@@ -702,6 +725,35 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
     <div class="implist" id="impBody"></div>
     <div class="msg">Material, espessura e modelo marcados como "pendente" ou "inferido" não foram lidos do arquivo. Confirme ou corrija antes de importar.</div>
     <div class="btns"><button type="button" id="impNo">Cancelar</button><button type="button" class="pri" id="impOk">Importar</button></div>
+  </div>
+</div>
+<div class="modal" id="shModal" hidden>
+  <div class="box shbox" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+    <div class="modal-hd"><h2 id="shTitle">Chapa desenhada</h2></div>
+    <div class="sh-grid">
+      <div class="sh-view"><svg id="shSvg" xmlns="http://www.w3.org/2000/svg" aria-label="Desenho da chapa com as cotas"></svg><div class="msg" id="shMsg"></div></div>
+      <div class="sh-side">
+        <label class="f">Nome<input id="shName" maxlength="80" autocomplete="off" placeholder="Ex.: Retalho em L"></label>
+        <div class="row"><label class="f">Comprimento (mm)<input id="shW" type="number" min="1" step="1" value="2750"></label><label class="f">Largura (mm)<input id="shH" type="number" min="1" step="1" value="1840"></label></div>
+        <div class="btns"><button type="button" id="shRect">Começar com retângulo</button><button type="button" id="shZero">Começar do zero (0, 0)</button></div>
+        <details open><summary class="sub">Lados e cotas</summary><div class="subbody">
+          <div class="msg">Mudar a medida de um lado move o vértice do fim dele. Clique numa cota do desenho para editar.</div>
+          <div id="shEdges" class="sh-table"></div>
+          <div class="row"><label class="f">Novo lado (mm)<input id="shLen" type="number" min="0.1" step="1"></label><label class="f">Ângulo (°)<input id="shAng" type="number" step="1" value="0" title="0 = para a direita, 90 = para cima"></label></div>
+          <div class="btns"><button type="button" id="shAdd">Acrescentar lado</button></div>
+          <div class="row"><label class="f">Chanfro no vértice<select id="shCv"></select></label><label class="f">Distância (mm)<input id="shCd" type="number" min="0.1" step="1" value="20"></label></div>
+          <div class="btns"><button type="button" id="shCham">Chanfrar</button></div></div></details>
+        <details><summary class="sub">Vértices (X, Y)</summary><div class="subbody"><div id="shVerts" class="sh-table"></div></div></details>
+        <details open><summary class="sub">Recortes e defeitos</summary><div class="subbody">
+          <div id="shHoles" class="sh-table"></div>
+          <div class="row"><label class="f">X<input id="shHx" type="number" step="1" value="100"></label><label class="f">Y<input id="shHy" type="number" step="1" value="100"></label></div>
+          <div class="row"><label class="f">Comprimento<input id="shHw" type="number" min="1" step="1" value="100"></label><label class="f">Largura<input id="shHh" type="number" min="1" step="1" value="100"></label></div>
+          <div class="btns"><button type="button" id="shHadd">Adicionar recorte</button></div></div></details>
+        <div class="btns"><button type="button" id="shImport">Importar contorno (DXF, DWG ou SVG)</button></div>
+        <input id="shFile" type="file" accept=".dxf,.dwg,.svg" hidden>
+      </div>
+    </div>
+    <div class="btns"><button type="button" class="danger" id="shDel">Excluir desenho</button><button type="button" id="shNo">Cancelar</button><button type="button" class="pri" id="shOk">Salvar e usar</button></div>
   </div>
 </div>
 <div id="toast" class="toast" hidden role="status"></div>

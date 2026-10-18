@@ -64,6 +64,25 @@ class EpsTests(unittest.TestCase):
         t = eps.build_eps(sheet(), title="x\n%%EOF\nshowpage")
         self.assertEqual(t.count("%%EOF"), 1)
 
+    def test_drawn_outline_and_remnant_cut_do_not_count_as_parts(self):
+        """Contorno da chapa desenhada (com a moldura) e corte da sobra saem no EPS, mas a
+        conferência compara só os contornos das peças."""
+        s = dict(sheet(), outline=[[[0, 0], [3000, 0], [3000, 600], [1500, 1250], [0, 1250]], [[10, 10], [60, 10], [60, 60]]],
+                 cut=[[[2000, 0], [2000, 1250]], [[800, 1250], [800, 700], [2000, 700], [2000, 0]]])
+        t = eps.build_eps(s, frame=True)
+        self.assertEqual(len([l for l in t.splitlines() if l.endswith(" h stroke")]), 2)   # contorno e recorte da chapa
+        self.assertEqual(len([l for l in t.splitlines() if l.startswith("1 0 0 setrgbcolor") and l.endswith(" stroke")]), 2)
+        self.assertTrue(eps.validate(t, s)["ok"])
+
+    def test_common_cut_lines_are_checked(self):
+        """Corte comum: linhas abertas saem no EPS e entram na conferência (contagem e desvio)."""
+        s = dict(sheet(), lines=[[[100, 0], [100, 50]], [[0, 50], [200, 50]]])
+        t = eps.build_eps(s)
+        self.assertEqual(len(eps.parse_eps(t)["lines"]), 2)
+        self.assertTrue(eps.validate(t, s)["ok"])
+        self.assertFalse(eps.validate(t, dict(s, lines=s["lines"][:1]))["ok"])
+        self.assertFalse(eps.validate(t, dict(s, lines=[[[100, 0], [100, 51]], [[0, 50], [200, 50]]]))["ok"])
+
     def test_empty_sheet_is_valid_eps(self):
         s = sheet([])
         self.assertTrue(eps.validate(eps.build_eps(s), s)["ok"])

@@ -80,9 +80,300 @@ def _python(payload: dict, pool, workers: int, stop_file: str | None = None) -> 
     return out
 
 
+# ---------- canto de início, sentido e peças paralelas ----------
+#
+# Os dois motores sempre encaixam a partir do canto inferior esquerdo, avançando no
+# comprimento (colunas). Os outros cantos e o sentido em linhas saem de espelhar ou
+# trocar os eixos da chapa e das peças na entrada e desfazer na saída: a peça volta à
+# orientação original (o veio e o "sem espelhar" continuam valendo) e a compactação
+# encosta no canto escolhido. "Peças paralelas" gira cada peça de giro livre para o
+# lado mais longo ficar deitado e limita o giro a 0/90/180/270 a partir daí.
+
+START = {"bl": (False, False), "tl": (False, True), "br": (True, False), "tr": (True, True)}
+
+
+def _free(mode: str, rot: int) -> bool:
+    return mode == "free" or (mode == "auto" and rot not in (0, 90, 180))
+
+
+def _lin(rings, f):
+    return [[list(f(float(p[0]), float(p[1]))) for p in r] for r in rings]
+
+
+def _shape_block(g: dict) -> list:
+    """Chapa desenhada (shape: contorno e recortes, em mm da chapa) vira áreas bloqueadas para o
+    motor: o que fica entre um retângulo bem maior que a chapa e o contorno, e cada recorte."""
+    sh = g.get("shape")
+    if not isinstance(sh, dict) or len(sh.get("outline") or []) < 3:
+        return []
+    w, h, far = float(g.get("w", 0)), float(g.get("h", 0)), 1000.0
+    big = [[-far, -far], [w + far, -far], [w + far, h + far], [-far, h + far]]
+    return [[big, sh["outline"]]] + [[r] for r in sh.get("holes") or [] if len(r) >= 3]
+
+
+def orient(payload: dict):
+    """Devolve (payload para o motor, função que traz o resultado de volta à chapa real)."""
+    sx, sy = START.get(str(payload.get("start") or "bl"), (False, False))
+    rows = payload.get("dir") == "row"
+    par = bool(payload.get("parallel"))
+    if any(isinstance(g, dict) and g.get("shape") for g in payload.get("groups", {}).values()):
+        payload = dict(payload, groups={k: dict(g, block=_shape_block(g)) for k, g in payload["groups"].items()})
+    if not (sx or sy or rows or par) or "order" in payload:
+        same = lambda res: res
+        same.group = lambda key, res: res   # a prévia do motor também passa por aqui
+        return payload, same
+    rot = int(payload.get("rot", 90))
+    flip = (-1 if sx else 1, -1 if sy else 1)
+    if rows:
+        to_e = lambda u, v: (flip[1] * v, flip[0] * u)
+    else:
+        to_e = lambda u, v: (flip[0] * u, flip[1] * v)
+    a0: dict = {}  # id -> giro aplicado antes (peças paralelas)
+    groups = {}
+    for key, g in payload.get("groups", {}).items():
+        items = []
+        for it in g.get("items", []):
+            rings, mode = it.get("rings") or [], str(it.get("rot", "auto"))
+            it = dict(it)
+            if par and _free(mode, rot) and rings:
+                if it["id"] not in a0:
+                    h = nest.hull_angles(rings)
+                    a0[it["id"]] = h[0] if h else 0.0
+                rings = nest.transform(rings, a0[it["id"]], False)[0]
+                it["rot"] = "90"
+            it["rings"] = _lin(rings, to_e)
+            items.append(it)
+        w, h = float(g.get("w", 0)), float(g.get("h", 0))
+        # áreas bloqueadas estão em mm da chapa: espelhar é refletir dentro dela, não em torno de 0
+        if rows:
+            at = lambda u, v, w=w, h=h: [h - v if sy else v, w - u if sx else u]
+        else:
+            at = lambda u, v, w=w, h=h: [w - u if sx else u, h - v if sy else v]
+        block = [[[at(float(p[0]), float(p[1])) for p in r] for r in rs] for rs in g.get("block") or []]
+        fixed = [dict(f, rings=[[at(float(p[0]), float(p[1])) for p in r] for r in f.get("rings") or []]) for f in g.get("fixed") or []]
+        groups[key] = dict(g, items=items, w=h if rows else w, h=w if rows else h, block=block, fixed=fixed)
+    k = sx + sy + rows
+    real = {key: (float(g.get("w", 0)), float(g.get("h", 0))) for key, g in payload.get("groups", {}).items()}
+    eng_rings = {key: {it["id"]: it["rings"] for it in g["items"]} for key, g in groups.items()}
+    size: dict = {}
+
+    def back_group(key, res):
+        if not isinstance(res, dict) or key not in real:
+            return res
+        Wr, Hr = real[key]
+        out = []
+        for sheet in res.get("sheets") or []:
+            row = []
+            for q in sheet:
+                a, mi = float(q["a"]), bool(q["mi"])
+                sk = (key, q["id"], a, mi)
+                if sk not in size:
+                    _, w, h = nest.transform(eng_rings[key][q["id"]], a, mi)
+                    size[sk] = (w, h)
+                w, h = size[sk]
+                X0, Y0 = float(q["x"]), float(q["y"])
+                if rows:
+                    y = Hr - X0 - w if sy else X0
+                    x = Wr - Y0 - h if sx else Y0
+                else:
+                    x = Wr - X0 - w if sx else X0
+                    y = Hr - Y0 - h if sy else Y0
+                a1 = -a if k % 2 else a
+                if rows and mi:
+                    a1 += 180.0
+                if q["id"] in a0:
+                    a1 = a1 - a0[q["id"]] if mi else a1 + a0[q["id"]]
+                row.append(dict(q, a=round(a1 % 360.0, 6), x=x, y=y))
+            out.append(row)
+        return dict(res, sheets=out)
+
+    def back(result):
+        return {key: back_group(key, res) for key, res in result.items()} if isinstance(result, dict) else result
+
+    back.group = back_group
+    return dict(payload, groups=groups), back
+
+
+# ---------- corte comum ----------
+#
+# Peças iguais viram blocos antes do motor: a peça (deitada pelo lado maior, se gira) e, quando
+# a cópia girada 180° fecha melhor, o par; o par se repete em linhas e colunas encostadas a
+# `d` mm (0 no laser ou faca, o diâmetro da fresa). O bloco entra no motor como uma peça só e
+# sai desmontado em peças, cada uma marcada com "blk" para a exportação cortar a divisa uma vez.
+
+def _slide_dist(a_rings, b_rings, u, g, lim=1e6):
+    """Quanto o desenho `a` anda na direção u até ficar a g mm de `b` (os dois já posicionados)."""
+    A, B = nest._Body(a_rings, 0, 0, 0, 0), nest._Body(b_rings, 0, 0, 0, 0)
+    t = nest._sweep_pts(A, B, u, g, lim)
+    return nest._sweep_pts(B, A, (-u[0], -u[1]), g, t)
+
+
+def _moved(rings, dx, dy):
+    return [[(x + dx, y + dy) for x, y in r] for r in rings]
+
+
+def _area(rings):
+    def ring(r):
+        return sum(r[i][0] * r[(i + 1) % len(r)][1] - r[(i + 1) % len(r)][0] * r[i][1] for i in range(len(r))) / 2
+    return abs(ring(rings[0])) - sum(abs(ring(r)) for r in rings[1:])
+
+
+def _unit(rings, a0, pair: bool, d: float):
+    """Unidade do bloco: [(giro, dx, dy)] com a caixa (w, h), a peça sozinha ou o par 180°."""
+    p0, w, h = nest.transform(rings, a0, False)
+    best = ([(a0, 0.0, 0.0)], w, h)
+    if pair:
+        p1, w1, h1 = nest.transform(rings, a0 + 180.0, False)
+        far = w + d + 10.0
+        t = _slide_dist(_moved(p1, far, 0.0), p0, (-1.0, 0.0), d, far)
+        dx = far - t
+        pw, ph = max(w, dx + w1), max(h, h1)
+        if 2 * w * h / (pw * ph) > 1.02:   # o par ocupa menos caixa que duas peças soltas
+            best = ([(a0, 0.0, 0.0), (a0 + 180.0, dx, 0.0)], pw, ph)
+    return best
+
+
+def blocks(payload: dict):
+    """Devolve (payload com blocos, função que desmonta os blocos no resultado)."""
+    cc = payload.get("common") or {}
+    mode = cc.get("mode")
+    if mode not in ("laser", "fresa") or "order" in payload:
+        same = lambda res: res
+        same.group = lambda key, res: res
+        return payload, same
+    d = max(0.0, float(cc.get("d") or 0)) if mode == "fresa" else 0.0
+    rot = int(payload.get("rot", 90))
+    mar = float(payload.get("mar", 5))
+    members: dict = {}   # id do bloco -> [(id da peça, giro, anéis no quadro do bloco)]
+    groups = {}
+    for key, g in payload.get("groups", {}).items():
+        by_id: dict = {}
+        for it in g.get("items", []):
+            by_id.setdefault(it["id"], []).append(it)
+        items = []
+        Wu, Hu = float(g.get("w", 0)) - 2 * mar, float(g.get("h", 0)) - 2 * mar
+        for pid, lst in by_id.items():
+            it0 = lst[0]
+            mode_r = str(it0.get("rot", "auto"))
+            fixed = mode_r == "0" or (mode_r == "auto" and rot == 0)
+            if len(lst) < 2 or not it0.get("rings"):
+                items += lst
+                continue
+            rings = it0["rings"]
+            a0 = 0.0
+            if _free(mode_r, rot):
+                h_ = nest.hull_angles(rings)
+                a0 = h_[0] if h_ else 0.0
+            unit, uw, uh = _unit(rings, a0, not fixed, d)
+            ur = [r for a, dx, dy in unit for r in _moved(nest.transform(rings, a, False)[0], dx, dy)]
+            sx = uw + d + 10.0
+            sx -= _slide_dist(_moved(ur, sx, 0.0), ur, (-1.0, 0.0), d, sx)
+            sy = uh + d + 10.0
+            sy -= _slide_dist(_moved(ur, 0.0, sy), ur, (0.0, -1.0), d, sy)
+            cols = max(1, int((Wu - uw) // sx) + 1) if sx > 0 else 1
+            rows = max(1, int((Hu - uh) // sy) + 1) if sy > 0 else 1
+            per = len(unit)
+            n_units, rest = divmod(len(lst), per)
+            nb = 0
+            while n_units >= 2 or (n_units == 1 and per > 1):
+                k = min(n_units, cols * rows)
+                c = min(cols, k)
+                mem = []
+                for u in range(k):
+                    ox, oy = (u % c) * sx, (u // c) * sy
+                    for a, dx, dy in unit:
+                        mem.append((pid, a, _moved(nest.transform(rings, a, False)[0], dx + ox, dy + oy)))
+                bid = "blk:%s:%s:%d" % (key, pid, nb)
+                nb += 1
+                members[bid] = mem
+                block_rings = [r for _, _, rs in mem for r in rs]
+                items.append(dict(it0, id=bid, rings=block_rings, area=it0.get("area", 0) * len(mem), mirror=False,
+                                  rot="0" if fixed else ("180" if mode_r == "180" or (mode_r == "auto" and rot == 180) else "90")))
+                n_units -= k
+            items += lst[: n_units * per + rest]   # sobrou uma peça: entra solta
+        groups[key] = dict(g, items=items)
+    norm: dict = {}
+
+    def explode_group(key, res):
+        if not isinstance(res, dict):
+            return res
+        out = []
+        for sheet in res.get("sheets") or []:
+            row = []
+            for q in sheet:
+                mem = members.get(q["id"])
+                if not mem:
+                    row.append(q)
+                    continue
+                a, mi = float(q["a"]), bool(q["mi"])
+                # mesmo giro e espelho do bloco (a conta do nest.transform, sem levar à origem):
+                # o canto da peça sai da posição dela no bloco
+                c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+                turn = lambda rs: [((-x if mi else x) * c - y * s, (-x if mi else x) * s + y * c) for r in rs for x, y in r]
+                if (q["id"], a, mi) not in norm:
+                    t = turn([r for _, _, rs in mem for r in rs])
+                    norm[(q["id"], a, mi)] = (min(p[0] for p in t), min(p[1] for p in t))
+                x0b, y0b = norm[(q["id"], a, mi)]
+                for pid, ma, rs in mem:
+                    pts = turn(rs)
+                    row.append({"id": pid, "a": round(((a - ma) if mi else (a + ma)) % 360.0, 6), "mi": int(mi),
+                                "x": q["x"] - x0b + min(p[0] for p in pts), "y": q["y"] - y0b + min(p[1] for p in pts), "blk": q["id"]})
+            out.append(row)
+        fail, why = [], []
+        for i, fid in enumerate(res.get("fail") or []):
+            mem = members.get(fid)
+            w_ = (res.get("fail_why") or [])[i] if i < len(res.get("fail_why") or []) else "tamanho"
+            fail += [m[0] for m in mem] if mem else [fid]
+            why += [w_] * (len(mem) if mem else 1)
+        return dict(res, sheets=out, fail=fail, fail_why=why)
+
+    def explode(result):
+        return {k: explode_group(k, r) for k, r in result.items()} if isinstance(result, dict) else result
+
+    explode.group = explode_group
+    return dict(payload, groups=groups), explode
+
+
+def _pin_back(payload: dict):
+    """Peças fixadas à mão (fixed: {sheet, rings em mm da chapa, gap, place}) voltam para as chapas delas."""
+    pins = {k: g.get("fixed") or [] for k, g in payload.get("groups", {}).items() if isinstance(g, dict) and g.get("fixed")}
+
+    def group(key, res):
+        if key not in pins or not isinstance(res, dict):
+            return res
+        sheets = [list(s) for s in res.get("sheets") or []]
+        for f in pins[key]:
+            k = int(f.get("sheet", 0))
+            while len(sheets) <= k:
+                sheets.append([])
+            sheets[k].append(dict(f["place"]))
+        return dict(res, sheets=sheets)
+
+    def back(result):
+        return {k: group(k, r) for k, r in result.items()} if isinstance(result, dict) else result
+
+    back.group = group
+    return back
+
+
+def prepare(payload: dict):
+    """Blocos de corte comum e depois canto/sentido/paralelas; a volta desfaz na ordem inversa e
+    devolve as peças fixadas à mão às chapas delas."""
+    unpin = _pin_back(payload)
+    payload, unblock = blocks(payload)
+    payload, unorient = orient(payload)
+    back = lambda res: unpin(unblock(unorient(res)))
+    back.group = lambda key, res: unpin.group(key, unblock.group(key, unorient.group(key, res)))
+    return payload, back
+
+
 def nest_all(payload: dict, pool=None, workers: int = 1, motor: str = "auto") -> dict:
     """motor: "auto" (compilado se houver), "rust" (exige o compilado) ou "python"."""
-    payload = _limits(payload, workers)
+    payload, back = prepare(_limits(payload, workers))
+    return back(_nest_all(payload, pool, workers, motor))
+
+
+def _nest_all(payload: dict, pool, workers: int, motor: str) -> dict:
     tool = find_motor() if motor != "python" else None
     if motor == "rust" and not tool:
         raise RuntimeError("Motor compilado não encontrado. Rode `cargo build --release` na pasta motor/.")
@@ -117,19 +408,20 @@ class Job:
         threading.Thread(target=self._run, args=(payload, pool, workers), daemon=True).start()
 
     def _run(self, payload: dict, pool, workers: int) -> None:
+        payload, self.back = prepare(payload)
         try:
             tool = find_motor()
             if tool:
                 try:
                     self.engine = "rust"
-                    self.result = self._rust(tool, payload, workers)
+                    self.result = self.back(self._rust(tool, payload, workers))
                     return
                 except Exception as exc:
                     if self.timed_out:  # estouro de prazo é final: não refaz tudo no nest.py
                         raise
                     print("Motor compilado falhou (%s); usando o nest.py." % exc, file=sys.stderr)
                     self.engine = "python"
-            self.result = _python(payload, pool, workers, str(self.stop_file))
+            self.result = self.back(_python(payload, pool, workers, str(self.stop_file)))
         except Exception as exc:
             self.error = str(exc) or "falha no encaixe"
         finally:
@@ -174,8 +466,10 @@ class Job:
                     doc = json.loads(line)
                     step = doc.get("progress") if len(doc) == 1 else None
                     if isinstance(step, dict) and "key" in step and "sheets" in step:
+                        key = step.pop("key")
+                        step = self.back.group(key, step)
                         with self.lock:
-                            self.best[step.pop("key")] = step
+                            self.best[key] = step
                             self.rev += 1
                     else:
                         final = doc
