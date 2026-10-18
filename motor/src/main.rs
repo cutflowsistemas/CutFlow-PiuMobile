@@ -1208,6 +1208,7 @@ fn nest_group(g: (f64, f64), items: &[Item], base: &Base, seconds: f64, seed: u6
 // desliza para o canto de início até ficar a exatamente `espaço` mm das vizinhas e
 // `margem` mm da borda, com a distância real entre os contornos.
 
+#[derive(Clone)]
 struct Body {
     pts: Vec<Pt>,
     segs: Vec<(Pt, Pt)>,
@@ -1217,6 +1218,30 @@ struct Body {
     mar: f64,
     dx: f64,
     dy: f64,
+    /// Segmentos por faixa de BAND mm, em x (0) e em y (1), na posição em que o corpo foi feito:
+    /// peça com centenas de vértices (arcos) só testa os lados perto de cada ponto.
+    band: [Vec<Vec<u32>>; 2],
+    base: [f64; 2],
+}
+
+const BAND: f64 = 4.0;
+
+fn bands(segs: &[(Pt, Pt)], bb: &[f64; 4]) -> [Vec<Vec<u32>>; 2] {
+    let mut out: [Vec<Vec<u32>>; 2] = [Vec::new(), Vec::new()];
+    for k in 0..2 {
+        let n = (((bb[k + 2] - bb[k]) / BAND).floor() as usize + 1).min(1 << 16);
+        let mut v: Vec<Vec<u32>> = vec![Vec::new(); n];
+        for (i, &(a, b)) in segs.iter().enumerate() {
+            let (c0, c1) = if k == 0 { (a.0.min(b.0), a.0.max(b.0)) } else { (a.1.min(b.1), a.1.max(b.1)) };
+            let lo = (((c0 - bb[k]) / BAND).floor().max(0.0) as usize).min(n - 1);
+            let hi = (((c1 - bb[k]) / BAND).floor().max(0.0) as usize).min(n - 1);
+            for slot in &mut v[lo..=hi] {
+                slot.push(i as u32);
+            }
+        }
+        out[k] = v;
+    }
+    out
 }
 
 impl Body {
@@ -1233,7 +1258,8 @@ impl Body {
                 segs.push((a, b));
             }
         }
-        Body { pts, segs, bb, gap: it.gap, mar: it.mar, dx: 0.0, dy: 0.0 }
+        let band = bands(&segs, &bb);
+        Body { pts, segs, bb, gap: it.gap, mar: it.mar, dx: 0.0, dy: 0.0, band, base: [bb[0], bb[1]] }
     }
 
     /// Área bloqueada da chapa: não se move; a distância dela é a margem de cada peça.
@@ -1249,7 +1275,8 @@ impl Body {
                 segs.push((a, b));
             }
         }
-        Body { pts, segs, bb, gap: -1.0, mar: 0.0, dx: 0.0, dy: 0.0 }
+        let band = bands(&segs, &bb);
+        Body { pts, segs, bb, gap: -1.0, mar: 0.0, dx: 0.0, dy: 0.0, band, base: [bb[0], bb[1]] }
     }
 
     fn shift(&mut self, dx: f64, dy: f64) {
@@ -1262,6 +1289,18 @@ impl Body {
         self.bb = [self.bb[0] + dx, self.bb[1] + dy, self.bb[2] + dx, self.bb[3] + dy];
         self.dx += dx;
         self.dy += dy;
+    }
+
+    /// Índices dos segmentos que podem cruzar a faixa [lo, hi] no eixo k (0 = x, 1 = y), na posição atual.
+    fn near(&self, k: usize, lo: f64, hi: f64) -> &[Vec<u32>] {
+        let off = self.base[k] + if k == 0 { self.dx } else { self.dy };
+        let n = self.band[k].len();
+        if hi < off || n == 0 {
+            return &[];
+        }
+        let a = (((lo - off) / BAND).floor().max(0.0) as usize).min(n);
+        let b = (((hi - off) / BAND).floor().max(0.0) as usize + 1).min(n);
+        &self.band[k][a.min(b)..b]
     }
 
     /// Par ou ímpar: o ponto está dentro do contorno (furos contam como fora).
@@ -1335,16 +1374,22 @@ fn ray_seg(p: Pt, u: Pt, a: Pt, b: Pt, g: f64, o: &Body) -> f64 {
 
 /// Quanto os vértices de `a` andam em u até chegar a g mm do contorno de `o`, até `tmax`.
 fn sweep_pts(a: &Body, o: &Body, u: Pt, g: f64, mut t: f64) -> f64 {
+    // movimento em x: só os lados de `o` na faixa de y do ponto (e vice-versa)
+    let k = if u.1 == 0.0 { 1 } else { 0 };
     for &p in &a.pts {
         let (x0, x1) = (p.0.min(p.0 + u.0 * t) - g, p.0.max(p.0 + u.0 * t) + g);
         let (y0, y1) = (p.1.min(p.1 + u.1 * t) - g, p.1.max(p.1 + u.1 * t) + g);
-        for &(s0, s1) in &o.segs {
-            if s0.0.max(s1.0) < x0 || s0.0.min(s1.0) > x1 || s0.1.max(s1.1) < y0 || s0.1.min(s1.1) > y1 {
-                continue;
-            }
-            t = t.min(ray_seg(p, u, s0, s1, g, o));
-            if t <= 0.0 {
-                return 0.0;
+        let (lo, hi) = if k == 1 { (y0, y1) } else { (x0, x1) };
+        for slot in o.near(k, lo, hi) {
+            for &i in slot {
+                let (s0, s1) = o.segs[i as usize];
+                if s0.0.max(s1.0) < x0 || s0.0.min(s1.0) > x1 || s0.1.max(s1.1) < y0 || s0.1.min(s1.1) > y1 {
+                    continue;
+                }
+                t = t.min(ray_seg(p, u, s0, s1, g, o));
+                if t <= 0.0 {
+                    return 0.0;
+                }
             }
         }
     }
@@ -1377,13 +1422,20 @@ fn slide(b: &[Body], fixed: &[Body], i: usize, axis: usize) -> f64 {
     (t - 1e-6).max(0.0)
 }
 
-fn body_dist(a: &Body, o: &Body) -> f64 {
+/// Menor distância entre os contornos, olhando só até `r` mm (mais longe que isso: infinito).
+fn body_dist(a: &Body, o: &Body, r: f64) -> f64 {
     let mut d = f64::INFINITY;
     for (p, q) in [(a, o), (o, a)] {
         for &v in &p.pts {
-            for &(s0, s1) in &q.segs {
-                let c = seg_point(v, s0, s1);
-                d = d.min(((v.0 - c.0).powi(2) + (v.1 - c.1).powi(2)).sqrt());
+            for slot in q.near(1, v.1 - r, v.1 + r) {
+                for &i in slot {
+                    let (s0, s1) = q.segs[i as usize];
+                    if s0.0.max(s1.0) < v.0 - r || s0.0.min(s1.0) > v.0 + r {
+                        continue;
+                    }
+                    let c = seg_point(v, s0, s1);
+                    d = d.min(((v.0 - c.0).powi(2) + (v.1 - c.1).powi(2)).sqrt());
+                }
             }
         }
     }
@@ -1398,11 +1450,13 @@ struct Gaps {
     ok: bool,
 }
 
-fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Ring>], pins: &[(usize, Vec<Ring>, f64)]) -> Gaps {
+/// `limit`: segundos para deslizar (cada passo é seguro; parar antes só deixa folga a mais).
+fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Ring>], pins: &[(usize, Vec<Ring>, f64)], limit: f64) -> Gaps {
+    let t0 = Instant::now();
     let mut out = Gaps { gap: f64::INFINITY, mar: f64::INFINITY, ok: true };
     let blocked: Vec<Body> = block.iter().map(|rs| Body::fixed(rs)).collect();
     for (si, sheet) in snap.sheets.iter_mut().enumerate() {
-        let mut fixed: Vec<Body> = blocked.iter().map(|b| Body { pts: b.pts.clone(), segs: b.segs.clone(), bb: b.bb, gap: b.gap, mar: b.mar, dx: 0.0, dy: 0.0 }).collect();
+        let mut fixed: Vec<Body> = blocked.clone();
         for (k, rs, g) in pins {
             if *k == si {
                 let mut b = Body::fixed(rs);
@@ -1412,6 +1466,9 @@ fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Rin
         }
         let mut b: Vec<Body> = sheet.iter().map(|p| Body::new(&items[p.uid], p)).collect();
         for _ in 0..8 {
+            if t0.elapsed().as_secs_f64() > limit {
+                break;
+            }
             let mut moved = 0.0;
             for i in 0..b.len() {
                 for axis in 0..2 {
@@ -1439,7 +1496,7 @@ fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Rin
                 if o.bb[0] - need - 1.0 > a.bb[2] || a.bb[0] - need - 1.0 > o.bb[2] || o.bb[1] - need - 1.0 > a.bb[3] || a.bb[1] - need - 1.0 > o.bb[3] {
                     continue;
                 }
-                let d = body_dist(a, o);
+                let d = body_dist(a, o, need + 1.0);
                 if o.gap < 0.0 {
                     out.mar = out.mar.min(d);
                 } else {
@@ -1452,7 +1509,7 @@ fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64, block: &[Vec<Rin
                 if o.bb[0] - g - 1.0 > a.bb[2] || a.bb[0] - g - 1.0 > o.bb[2] || o.bb[1] - g - 1.0 > a.bb[3] || a.bb[1] - g - 1.0 > o.bb[3] {
                     continue;
                 }
-                let d = body_dist(a, o);
+                let d = body_dist(a, o, g + 1.0);
                 out.gap = out.gap.min(d);
                 out.ok &= d >= g - 0.01;
             }
@@ -1652,6 +1709,7 @@ fn run(text: &str) -> Result<String, String> {
     for (g, wgt) in groups.iter().zip(&weight) {
         // depois de uma parada, os grupos que faltam recebem só o mínimo: uma passada
         let secs = if stopped() { 0.0 } else { (total * wgt / wsum).max(1.0) };
+        let tg = Instant::now();
         let dims = (g.w, g.h);
         let (gap, mar) = low(g);
         let base = Base { gap, mar, cs, rules: &rules, seq, near, block: &g.block, bmar: g.bmar(), pins: &g.pins, gmax: g.gmax() };
@@ -1672,7 +1730,11 @@ fn run(text: &str) -> Result<String, String> {
         };
         let mut st = shared.state.lock().unwrap();
         let (_, b) = st.best.as_mut().ok_or("grupo sem solução")?;
-        let gaps = compact(b, &g.items, g.w, g.h, &g.block, &g.pins);
+        let tc = Instant::now();
+        let gaps = compact(b, &g.items, g.w, g.h, &g.block, &g.pins, (secs * 0.15).clamp(1.0, 15.0));
+        if std::env::var_os("NEST_DEBUG").is_some() {
+            eprintln!("{}: busca {:.1} s (pedido {:.1} s), compactação {:.1} s", g.key, tg.elapsed().as_secs_f64() - tc.elapsed().as_secs_f64(), secs, tc.elapsed().as_secs_f64());
+        }
         let num_or_null = |v: f64| if v.is_finite() { format!("{:.2}", v) } else { "null".to_string() };
         out.push(format!(
             "{}:{{{},\"gap_min\":{},\"mar_min\":{},\"gap_ok\":{},\"iters\":{},\"workers\":{},\"engine\":\"rust\",\"stopped\":{}}}",

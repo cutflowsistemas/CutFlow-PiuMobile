@@ -707,8 +707,11 @@ def nest_group(g, items, opt, seconds, seed=1, crit="x", halt=None):
 # `margem` mm da borda, com a distância real entre os contornos.
 
 
+BAND = 4.0   # mm: faixas do índice de segmentos (peça com arcos tem centenas de lados)
+
+
 class _Body:
-    __slots__ = ("pts", "segs", "bb", "gap", "mar", "dx", "dy")
+    __slots__ = ("pts", "segs", "bb", "gap", "mar", "dx", "dy", "band", "base")
 
     def __init__(self, rings, x, y, gap, mar):
         self.pts, self.segs = [], []
@@ -723,6 +726,29 @@ class _Body:
         ys = [p[1] for p in self.pts]
         self.bb = [min(xs), min(ys), max(xs), max(ys)]
         self.gap, self.mar, self.dx, self.dy = gap, mar, 0.0, 0.0
+        # segmentos por faixa de BAND mm em x (0) e em y (1), na posição em que o corpo foi feito
+        self.base = (self.bb[0], self.bb[1])
+        self.band = []
+        for k in (0, 1):
+            n = min(int((self.bb[k + 2] - self.bb[k]) // BAND) + 1, 1 << 16)
+            v = [[] for _ in range(n)]
+            for i, (a, b) in enumerate(self.segs):
+                lo = min(n - 1, max(0, int((min(a[k], b[k]) - self.bb[k]) // BAND)))
+                hi = min(n - 1, max(0, int((max(a[k], b[k]) - self.bb[k]) // BAND)))
+                for j in range(lo, hi + 1):
+                    v[j].append(i)
+            self.band.append(v)
+
+    def near(self, k, lo, hi):
+        """Índices dos segmentos que podem cruzar a faixa [lo, hi] no eixo k, na posição atual."""
+        off = self.base[k] + (self.dx if k == 0 else self.dy)
+        v = self.band[k]
+        if hi < off or not v:
+            return
+        a = min(len(v), max(0, int((lo - off) // BAND)))
+        b = min(len(v), max(0, int((hi - off) // BAND)) + 1)
+        for j in range(a, b):
+            yield from v[j]
 
     def shift(self, dx, dy):
         self.pts = [(p[0] + dx, p[1] + dy) for p in self.pts]
@@ -788,10 +814,12 @@ def _ray_seg(p, u, a, b, g, o):
 
 def _sweep_pts(a, o, u, g, t):
     """Quanto os vértices de `a` andam em u até chegar a g mm do contorno de `o`, até t."""
+    k = 1 if u[1] == 0 else 0   # movimento em x: só os lados na faixa de y do ponto (e vice-versa)
     for p in a.pts:
         x0, x1 = min(p[0], p[0] + u[0] * t) - g, max(p[0], p[0] + u[0] * t) + g
         y0, y1 = min(p[1], p[1] + u[1] * t) - g, max(p[1], p[1] + u[1] * t) + g
-        for s0, s1 in o.segs:
+        for i in o.near(k, *((y0, y1) if k == 1 else (x0, x1))):
+            s0, s1 = o.segs[i]
             if max(s0[0], s1[0]) < x0 or min(s0[0], s1[0]) > x1 or max(s0[1], s1[1]) < y0 or min(s0[1], s1[1]) > y1:
                 continue
             t = min(t, _ray_seg(p, u, s0, s1, g, o))
@@ -821,11 +849,15 @@ def _slide(bodies, i, axis, fixed=()):
     return max(0.0, t - 1e-6)
 
 
-def _body_dist(a, o):
+def _body_dist(a, o, r=math.inf):
+    """Menor distância entre os contornos, olhando só até `r` mm (mais longe: infinito)."""
     d = math.inf
     for p, q in ((a, o), (o, a)):
         for v in p.pts:
-            for s0, s1 in q.segs:
+            for i in (q.near(1, v[1] - r, v[1] + r) if math.isfinite(r) else range(len(q.segs))):
+                s0, s1 = q.segs[i]
+                if max(s0[0], s1[0]) < v[0] - r or min(s0[0], s1[0]) > v[0] + r:
+                    continue
                 c = _seg_point(v, s0, s1)
                 d = min(d, math.hypot(v[0] - c[0], v[1] - c[1]))
     return d
@@ -840,6 +872,7 @@ def compact(res, items, opt, g):
     for it in items:
         by_id.setdefault(it["id"], (it["rings"], _mm(it.get("gap"), opt["gap"]), _mm(it.get("mar"), opt["mar"])))
     gmin, mmin, ok = math.inf, math.inf, True
+    t_start = time.time()
     blocked = [_Body(rs, 0.0, 0.0, -1.0, 0.0) for rs in g.get("block") or []]
     for si, sheet in enumerate(res["sheets"]):
         fixed = blocked + [_Body(f["rings"], 0.0, 0.0, _mm(f.get("gap"), opt["gap"]), 0.0) for f in g.get("fixed") or [] if int(f.get("sheet", 0)) == si]
@@ -848,6 +881,8 @@ def compact(res, items, opt, g):
             rings, gap, mar = by_id[q["id"]]
             bodies.append(_Body(transform(rings, q["a"], q["mi"])[0], q["x"], q["y"], gap, mar))
         for _ in range(8):
+            if time.time() - t_start > 10:   # cada passo é seguro; parar antes só deixa folga a mais
+                break
             moved = 0.0
             for i in range(len(bodies)):
                 for axis in (0, 1):
@@ -868,7 +903,7 @@ def compact(res, items, opt, g):
                 need = a.mar if o.gap < 0 else max(a.gap, o.gap)
                 if o.bb[0] - need - 1 > a.bb[2] or a.bb[0] - need - 1 > o.bb[2] or o.bb[1] - need - 1 > a.bb[3] or a.bb[1] - need - 1 > o.bb[3]:
                     continue
-                d = _body_dist(a, o)
+                d = _body_dist(a, o, need + 1)
                 if o.gap < 0:
                     mmin = min(mmin, d)
                 else:
@@ -878,7 +913,7 @@ def compact(res, items, opt, g):
                 gg = max(a.gap, o.gap)
                 if o.bb[0] - gg - 1 > a.bb[2] or a.bb[0] - gg - 1 > o.bb[2] or o.bb[1] - gg - 1 > a.bb[3] or a.bb[1] - gg - 1 > o.bb[3]:
                     continue
-                d = _body_dist(a, o)
+                d = _body_dist(a, o, gg + 1)
                 gmin = min(gmin, d)
                 ok = ok and d >= gg - 0.01
         if si < len(res.get("extent") or []):

@@ -58,6 +58,32 @@ class OrientTests(unittest.TestCase):
         self.check("rust")
 
 
+class ParallelOwnGapTests(unittest.TestCase):
+    """Peças paralelas obedecem o espaço e a margem de cada peça (os do produto quando ela tem)."""
+
+    def run_case(self, motor):
+        big = {"id": "B", "rings": TILT, "area": 1600, "mirror": False, "rot": "free", "gid": "", "gap": 15, "mar": 20}
+        items = [big] * 3 + [{"id": "R", "rings": TILT, "area": 1600, "mirror": False, "rot": "free", "gid": "", "gap": 3, "mar": 5}] * 6
+        res = engine.nest_all({"seconds": 1, "gap": 3, "mar": 5, "rot": -1, "cs": 2, "workers": 2, "parallel": True,
+                               "groups": {"G": {"w": W, "h": H, "items": items}}}, workers=2, motor=motor)["G"]
+        own = {"B": (15, 20), "R": (3, 5)}
+        P = [(q["id"], [[(x + q["x"], y + q["y"]) for x, y in r] for r in nest.transform(TILT, q["a"], q["mi"])[0]]) for s in res["sheets"] for q in s]
+        self.assertEqual(len(P), 9)
+        for i, a in P:
+            xs = [x for r in a for x, _ in r]
+            ys = [y for r in a for _, y in r]
+            self.assertGreaterEqual(min(min(xs), min(ys), W - max(xs), H - max(ys)), own[i][1] - 0.05)
+        for (i, a), (j, b) in itertools.combinations(P, 2):
+            self.assertGreaterEqual(poly_dist(a, b), max(own[i][0], own[j][0]) - 0.05)
+
+    def test_python(self):
+        self.run_case("python")
+
+    @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
+    def test_rust(self):
+        self.run_case("rust")
+
+
 class JobPreviewTests(unittest.TestCase):
     """A tarefa com prévia (o caminho da tela) passa pela mesma conversão, com e sem opções:
     sem opções, a prévia derrubava o motor compilado e o encaixe caía no nest.py."""
