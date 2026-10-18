@@ -400,7 +400,7 @@ function takeSnap(o,engine){
   S.xOff=new Set();   // encaixe novo: todas as chapas marcadas para exportar
   const vals=S.res?Object.values(S.res):[];
   S.snap={
-    opt:{gap:o.gap,mar:o.mar,rot:o.rot,cs:o.cs,secs:+$('#secs').value,fill:o.fill!==false,seq:!!o.seq,near:!!o.near,srv:$('#srv').checked,...gapOverride()},
+    opt:{gap:o.gap,mar:o.mar,rot:o.rot,cs:o.cs,secs:+$('#secs').value,fill:o.fill!==false,seq:!!o.seq,near:!!o.near,srv:$('#srv').checked,start:o.start,dir:o.dir,parallel:!!o.parallel,...gapOverride()},
     askedCs:+$('#res').value,
     rotLabel:$('#rot').selectedOptions[0]?$('#rot').selectedOptions[0].textContent:'',
     rules:currentRules(),
@@ -421,13 +421,13 @@ function unpackNest(R){const byId=new Map(S.parts.map(p=>[p.id,p])),need=id=>{co
   return o}
 /* Definição de encaixe guardada com o encaixe salvo: volta para os campos de Encaixar ao abrir. */
 function applySnap(sn){if(!sn||!sn.opt)return;const o=sn.opt;
-  presetParams({rot:o.rot,res:sn.askedCs||o.cs,secs:o.secs,gap:o.gap,mar:o.mar,fill:o.fill});
+  presetParams({rot:o.rot,res:sn.askedCs||o.cs,secs:o.secs,gap:o.gap,mar:o.mar,fill:o.fill,start:o.start,dir:o.dir,parallel:o.parallel});
   if(sn.rules)$('#mix').checked=sn.rules.mix!==false;if(o.srv!=null)$('#srv').checked=!!o.srv;
   if(sn.preset&&loadPresets().some(p=>p.id===sn.preset.id))S.activePreset={id:sn.preset.id,name:sn.preset.name};$('#gmOver').checked=!!o.override;gapLock();
   const m=curProj();if(m&&o.seq!=null){m.seq=!!o.seq;m.near=!!o.near}
   for(const k in sn.groups||{}){const g=sn.groups[k];if(g&&+g.w>0&&+g.h>0){S.groups[k]={w:+g.w,h:+g.h};S.sheetMemory&&(S.sheetMemory[k]={w:+g.w,h:+g.h})}}}
 function snapText(sn){if(!sn||!sn.opt)return'';const o=sn.opt,t=v=>v>=60?(v/60)+' min':v+' s';
-  return['Espaço '+o.gap+' mm','margem '+o.mar+' mm'+(o.override?' (alterados; preset '+o.presetGap+' / '+o.presetMar+' mm)':''),sn.rotLabel||('giro '+o.rot),'resolução '+(sn.askedCs||o.cs)+' mm','tempo '+t(o.secs),o.fill===false?'sem encaixe nos furos':'encaixe nos furos',
+  return['Espaço '+o.gap+' mm','margem '+o.mar+' mm'+(o.override?' (alterados; preset '+o.presetGap+' / '+o.presetMar+' mm)':''),sn.rotLabel||('giro '+o.rot),'resolução '+(sn.askedCs||o.cs)+' mm',startText(o),o.parallel?'peças paralelas':'','tempo '+t(o.secs),o.fill===false?'sem encaixe nos furos':'encaixe nos furos',
     o.seq?'ordem da lista':'',o.near?'produtos juntos':'',...Object.entries(sn.groups||{}).map(([k,g])=>k+' '+g.w+'×'+g.h)].filter(Boolean).join(' · ')}
 const savedNestStale=()=>!!S.savedNest&&S.savedNest.sig!==nestSig();
 function openSavedNest(quiet){
@@ -456,7 +456,8 @@ async function runNest(){
   const run=++NEST.run;NEST.busy=true;$('#go').disabled=true;
   try{await nestRun(run)}finally{if(run===NEST.run){NEST.busy=false;$('#go').disabled=!S.parts.some(p=>p.on)}}}
 async function nestRun(run){
-  const o={gap:Math.max(0,+$('#gap').value||0),mar:Math.max(0,+$('#mar').value||0),rot:+$('#rot').value,cs:Math.max(0.5,+$('#res').value||2),fill:$('#fill').checked,rules:currentRules(),seq:!!(curProj()||{}).seq,near:!!(curProj()||{}).near};
+  /* canto, sentido e peças paralelas: feitos no servidor (engine.py). shortcut: o motor do navegador ignora os três. */
+  const o={gap:Math.max(0,+$('#gap').value||0),mar:Math.max(0,+$('#mar').value||0),rot:+$('#rot').value,cs:Math.max(0.5,+$('#res').value||2),fill:$('#fill').checked,start:$('#nStart').value,dir:$('#nDir').value,parallel:$('#par').checked,rules:currentRules(),seq:!!(curProj()||{}).seq,near:!!(curProj()||{}).near};
   const G0=groupsOf();
   for(const k of Object.keys(G0)){const g=S.groups[k];if(!(g&&g.w>2*o.mar+1&&g.h>2*o.mar+1)){status('A chapa de '+k+' precisa ser maior que as margens.',true);return}}
   S.res=null;S.snap=null;S.pdf=null;
@@ -483,7 +484,7 @@ async function nestRun(run){
   $('#nmsg').className='msg ok';$('#nmsg').textContent='Pronto.';toast('Encaixe pronto.','ok');S.tab=Object.keys(S.res)[0];render()}
 const showResult=()=>{if(matchMedia('(max-width:1100px)').matches)$('.mid').scrollIntoView({behavior:'smooth',block:'start'})};
 $('#go').onclick=()=>runNest().then(()=>{if(S.res)showResult()});
-['gap','mar','rot','res','secs','fill'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(S.res){S.res=null;S.snap=null;S.pdf=null;$('#nmsg').className='msg w';$('#nmsg').textContent='Parâmetro alterado. Encaixe de novo.';render()}}));
+['gap','mar','rot','res','secs','fill','nStart','nDir','par'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(S.res){S.res=null;S.snap=null;S.pdf=null;$('#nmsg').className='msg w';$('#nmsg').textContent='Parâmetro alterado. Encaixe de novo.';render()}}));
 
 /* ---------- cores e presets ---------- */
 function hexColor(v,fb){return /^#[0-9a-fA-F]{6}$/.test(v||'')?v:fb}
@@ -518,7 +519,7 @@ function ask(text,yesLabel,danger){
 function capturePreset(name,id){
   return {id:id||nid('p'),name,savedAt:new Date().toISOString(),
     mat:$('#presetMat').value.trim(),th:+$('#presetTh').value,w:+$('#presetW').value,h:+$('#presetH').value,
-    gap:presetNum('presetGap','gap'),mar:presetNum('presetMar','mar'),rot:$('#rot').value,res:$('#res').value,secs:$('#secs').value,fill:$('#fill').checked};
+    gap:presetNum('presetGap','gap'),mar:presetNum('presetMar','mar'),rot:$('#rot').value,res:$('#res').value,secs:$('#secs').value,fill:$('#fill').checked,start:$('#nStart').value,dir:$('#nDir').value,parallel:$('#par').checked};
 }
 function presetFieldsBad(){
   if(!$('#presetMat').value.trim())return 'Informe o material do preset.';
@@ -582,7 +583,10 @@ function presetParams(preset){
   if(Number.isFinite(+preset.gap)) $('#gap').value=+preset.gap;
   if(Number.isFinite(+preset.mar)) $('#mar').value=+preset.mar;
   /* o motor do servidor (Rust) é sempre a primeira opção: preset não o desliga */$('#fill').checked=preset.fill!==false;
+  setSel('nStart',preset.start||'bl');setSel('nDir',preset.dir||'col');$('#par').checked=!!preset.parallel;
   $('#gmOver').checked=false}
+const START_TXT={bl:'canto inferior esquerdo',tl:'canto superior esquerdo',br:'canto inferior direito',tr:'canto superior direito'};
+const startText=o=>'início no '+(START_TXT[o.start]||START_TXT.bl)+', em '+(o.dir==='row'?'linhas':'colunas');
 /* Preset salvo vira o ativo: Encaixar mantém os valores na tela e marca "Alterar" se forem outros. */
 const keepGapIfDiffers=p=>{$('#gmOver').checked=+$('#gap').value!==+p.gap||+$('#mar').value!==+p.mar};
 /* Espaço e margem vêm do preset aplicado e ficam travados; a caixa "Alterar" libera para este encaixe. */
@@ -1066,6 +1070,7 @@ function modelHtml(m){
     ['Sobra',m2txt(t.waste)],
     ['Aproveitamento',pctxt(t.util)],
     ['Espaço entre peças',mmxt(m.opt.gap)+' mm'+(m.opt.override?' (preset: '+mmxt(m.opt.presetGap)+' mm)':'')],
+    ['Início do encaixe',startText(m.opt)+(m.opt.parallel?' · peças paralelas':'')],
     ['Margem da chapa',mmxt(m.opt.mar)+' mm'+(m.opt.override?' (preset: '+mmxt(m.opt.presetMar)+' mm)':'')],
     ['Rotação',m.rotLabel],
     ['Resolução usada',mmxt(m.opt.cs)+' mm'+(m.engine==='navegador'&&m.askedCs<3?' (pedido '+mmxt(m.askedCs)+' mm; o motor do navegador usa no mínimo 3 mm)':'')],

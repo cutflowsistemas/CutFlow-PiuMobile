@@ -50,7 +50,9 @@ Os itens 2.1 a 2.4 foram feitos e conferidos no navegador. O mover com o botão 
 ### 2.4 Zoom com a roda do mouse
 - Roda sobre uma chapa = zoom centrado no cursor (pelo `viewBox` do SVG, sem perder nitidez). Arrastar com o botão do meio (ou espaço + arrastar) = mover. Duplo clique = ajustar. Fora das chapas a página rola normal. Os botões +/− atuais continuam.
 
-## Fase 3 — Lado de início do encaixe
+## Fase 3 — Lado de início do encaixe — FEITA em 18/10 (junto com a 4.1)
+
+Ficou no `engine.py` (`orient`), valendo para os dois motores sem mexer neles: a chapa e as peças são espelhadas ou têm os eixos trocados na entrada, e o resultado é desfeito na saída. O motor do navegador ignora as três opções. Teste: `tests/test_orient.py`.
 
 - Nova opção em Encaixar: **canto de início** (inferior esquerdo, superior esquerdo, inferior direito, superior direito) e **sentido** (preencher em colunas: da esquerda para a direita; ou em linhas: de cima para baixo).
 - Motor: o critério de posição troca a chave `[direita, y]` por `[topo, x]` no sentido em linhas; o canto é feito espelhando as coordenadas da chapa na entrada e na saída (a peça volta à orientação original, então o veio e o "sem espelhar" continuam valendo). A compactação da Fase 1 desliza para o mesmo canto.

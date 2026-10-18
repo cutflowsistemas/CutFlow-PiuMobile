@@ -80,9 +80,105 @@ def _python(payload: dict, pool, workers: int, stop_file: str | None = None) -> 
     return out
 
 
+# ---------- canto de início, sentido e peças paralelas ----------
+#
+# Os dois motores sempre encaixam a partir do canto inferior esquerdo, avançando no
+# comprimento (colunas). Os outros cantos e o sentido em linhas saem de espelhar ou
+# trocar os eixos da chapa e das peças na entrada e desfazer na saída: a peça volta à
+# orientação original (o veio e o "sem espelhar" continuam valendo) e a compactação
+# encosta no canto escolhido. "Peças paralelas" gira cada peça de giro livre para o
+# lado mais longo ficar deitado e limita o giro a 0/90/180/270 a partir daí.
+
+START = {"bl": (False, False), "tl": (False, True), "br": (True, False), "tr": (True, True)}
+
+
+def _free(mode: str, rot: int) -> bool:
+    return mode == "free" or (mode == "auto" and rot not in (0, 90, 180))
+
+
+def _lin(rings, f):
+    return [[list(f(float(p[0]), float(p[1]))) for p in r] for r in rings]
+
+
+def orient(payload: dict):
+    """Devolve (payload para o motor, função que traz o resultado de volta à chapa real)."""
+    sx, sy = START.get(str(payload.get("start") or "bl"), (False, False))
+    rows = payload.get("dir") == "row"
+    par = bool(payload.get("parallel"))
+    if not (sx or sy or rows or par) or "order" in payload:
+        return payload, lambda res: res
+    rot = int(payload.get("rot", 90))
+    flip = (-1 if sx else 1, -1 if sy else 1)
+    if rows:
+        to_e = lambda u, v: (flip[1] * v, flip[0] * u)
+    else:
+        to_e = lambda u, v: (flip[0] * u, flip[1] * v)
+    a0: dict = {}  # id -> giro aplicado antes (peças paralelas)
+    groups = {}
+    for key, g in payload.get("groups", {}).items():
+        items = []
+        for it in g.get("items", []):
+            rings, mode = it.get("rings") or [], str(it.get("rot", "auto"))
+            it = dict(it)
+            if par and _free(mode, rot) and rings:
+                if it["id"] not in a0:
+                    h = nest.hull_angles(rings)
+                    a0[it["id"]] = h[0] if h else 0.0
+                rings = nest.transform(rings, a0[it["id"]], False)[0]
+                it["rot"] = "90"
+            it["rings"] = _lin(rings, to_e)
+            items.append(it)
+        w, h = float(g.get("w", 0)), float(g.get("h", 0))
+        groups[key] = dict(g, items=items, w=h if rows else w, h=w if rows else h)
+    k = sx + sy + rows
+    real = {key: (float(g.get("w", 0)), float(g.get("h", 0))) for key, g in payload.get("groups", {}).items()}
+    eng_rings = {key: {it["id"]: it["rings"] for it in g["items"]} for key, g in groups.items()}
+    size: dict = {}
+
+    def back_group(key, res):
+        if not isinstance(res, dict) or key not in real:
+            return res
+        Wr, Hr = real[key]
+        out = []
+        for sheet in res.get("sheets") or []:
+            row = []
+            for q in sheet:
+                a, mi = float(q["a"]), bool(q["mi"])
+                sk = (key, q["id"], a, mi)
+                if sk not in size:
+                    _, w, h = nest.transform(eng_rings[key][q["id"]], a, mi)
+                    size[sk] = (w, h)
+                w, h = size[sk]
+                X0, Y0 = float(q["x"]), float(q["y"])
+                if rows:
+                    y = Hr - X0 - w if sy else X0
+                    x = Wr - Y0 - h if sx else Y0
+                else:
+                    x = Wr - X0 - w if sx else X0
+                    y = Hr - Y0 - h if sy else Y0
+                a1 = -a if k % 2 else a
+                if rows and mi:
+                    a1 += 180.0
+                if q["id"] in a0:
+                    a1 = a1 - a0[q["id"]] if mi else a1 + a0[q["id"]]
+                row.append(dict(q, a=round(a1 % 360.0, 6), x=x, y=y))
+            out.append(row)
+        return dict(res, sheets=out)
+
+    def back(result):
+        return {key: back_group(key, res) for key, res in result.items()} if isinstance(result, dict) else result
+
+    back.group = back_group
+    return dict(payload, groups=groups), back
+
+
 def nest_all(payload: dict, pool=None, workers: int = 1, motor: str = "auto") -> dict:
     """motor: "auto" (compilado se houver), "rust" (exige o compilado) ou "python"."""
-    payload = _limits(payload, workers)
+    payload, back = orient(_limits(payload, workers))
+    return back(_nest_all(payload, pool, workers, motor))
+
+
+def _nest_all(payload: dict, pool, workers: int, motor: str) -> dict:
     tool = find_motor() if motor != "python" else None
     if motor == "rust" and not tool:
         raise RuntimeError("Motor compilado não encontrado. Rode `cargo build --release` na pasta motor/.")
@@ -117,19 +213,20 @@ class Job:
         threading.Thread(target=self._run, args=(payload, pool, workers), daemon=True).start()
 
     def _run(self, payload: dict, pool, workers: int) -> None:
+        payload, self.back = orient(payload)
         try:
             tool = find_motor()
             if tool:
                 try:
                     self.engine = "rust"
-                    self.result = self._rust(tool, payload, workers)
+                    self.result = self.back(self._rust(tool, payload, workers))
                     return
                 except Exception as exc:
                     if self.timed_out:  # estouro de prazo é final: não refaz tudo no nest.py
                         raise
                     print("Motor compilado falhou (%s); usando o nest.py." % exc, file=sys.stderr)
                     self.engine = "python"
-            self.result = _python(payload, pool, workers, str(self.stop_file))
+            self.result = self.back(_python(payload, pool, workers, str(self.stop_file)))
         except Exception as exc:
             self.error = str(exc) or "falha no encaixe"
         finally:
@@ -174,8 +271,10 @@ class Job:
                     doc = json.loads(line)
                     step = doc.get("progress") if len(doc) == 1 else None
                     if isinstance(step, dict) and "key" in step and "sheets" in step:
+                        key = step.pop("key")
+                        step = self.back.group(key, step)
                         with self.lock:
-                            self.best[step.pop("key")] = step
+                            self.best[key] = step
                             self.rev += 1
                     else:
                         final = doc
