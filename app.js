@@ -375,7 +375,7 @@ function cancelNest(){if(!NEST.busy)return;NEST.run++;NEST.busy=false;
   JOB=null;progHide();$('#go').disabled=false;$('#nmsg').className='msg w';$('#nmsg').textContent='Encaixe interrompido: o projeto mudou.'}
 async function serverNest(o,run,custom){
   const G=custom?{}:groupsOf(),groups=custom?custom.groups:{},byId=custom?custom.byId:{},secs=+$('#secs').value,nGroups=custom?1:Object.keys(G).length;
-  for(const k in G){const items=[];G[k].forEach(p=>{byId[p.id]=p;for(let i=0;i<p.qty;i++)items.push({id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',...(p.gap!=null?{gap:p.gap}:{}),...(p.mar!=null?{mar:p.mar}:{}),...(p.product?{prod:p.product,rank:p.rank||0}:{})})});groups[k]={w:S.groups[k].w,h:S.groups[k].h,items,...(S.groups[k].shape?{shape:{outline:S.groups[k].shape.outline,holes:S.groups[k].shape.holes||[]}}:{})}}
+  for(const k in G){const items=[];G[k].forEach(p=>{byId[p.id]=p;for(let i=0;i<p.qty;i++)items.push({id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',gap:p.gap!=null?p.gap:S.groups[k].used.gap,mar:p.mar!=null?p.mar:S.groups[k].used.mar,...(p.product?{prod:p.product,rank:p.rank||0}:{})})});groups[k]={w:S.groups[k].w,h:S.groups[k].h,items,...(S.groups[k].shape?{shape:{outline:S.groups[k].shape.outline,holes:S.groups[k].shape.holes||[]}}:{})}}
   const r=await sfetch('/api/nest/start',{method:'POST',body:JSON.stringify({...o,seconds:secs,groups})});
   if(!r.ok)throw Error(await r.text());
   const id=(await r.json()).id;
@@ -401,7 +401,7 @@ function takeSnap(o,engine){
   MAN.sel=null;MAN.undo=[];MAN.redo=[];
   const vals=S.res?Object.values(S.res):[];
   S.snap={
-    opt:{gap:o.gap,mar:o.mar,rot:o.rot,cs:o.cs,secs:+$('#secs').value,fill:o.fill!==false,seq:!!o.seq,near:!!o.near,srv:$('#srv').checked,start:o.start,dir:o.dir,parallel:!!o.parallel,common:o.common||null,...gapOverride()},
+    opt:{gap:o.gap,mar:o.mar,rot:o.rot,cs:o.cs,secs:+$('#secs').value,fill:o.fill!==false,seq:!!o.seq,near:!!o.near,srv:$('#srv').checked,start:o.start,dir:o.dir,parallel:!!o.parallel,common:o.common||null},
     askedCs:+$('#res').value,
     rotLabel:$('#rot').selectedOptions[0]?$('#rot').selectedOptions[0].textContent:'',
     rules:currentRules(),
@@ -424,11 +424,11 @@ function unpackNest(R){const byId=new Map(S.parts.map(p=>[p.id,p])),need=id=>{co
 function applySnap(sn){if(!sn||!sn.opt)return;const o=sn.opt;
   presetParams({rot:o.rot,res:sn.askedCs||o.cs,secs:o.secs,gap:o.gap,mar:o.mar,fill:o.fill,start:o.start,dir:o.dir,parallel:o.parallel,common:o.common});
   if(sn.rules)$('#mix').checked=sn.rules.mix!==false;if(o.srv!=null)$('#srv').checked=!!o.srv;
-  if(sn.preset&&loadPresets().some(p=>p.id===sn.preset.id))S.activePreset={id:sn.preset.id,name:sn.preset.name};$('#gmOver').checked=!!o.override;gapLock();
+  if(sn.preset&&loadPresets().some(p=>p.id===sn.preset.id))S.activePreset={id:sn.preset.id,name:sn.preset.name};
   const m=curProj();if(m&&o.seq!=null){m.seq=!!o.seq;m.near=!!o.near}
-  for(const k in sn.groups||{}){const g=sn.groups[k];if(g&&+g.w>0&&+g.h>0){S.groups[k]={w:+g.w,h:+g.h,...(g.shape?{shape:g.shape}:{})};S.sheetMemory&&(S.sheetMemory[k]=S.groups[k])}}}
+  for(const k in sn.groups||{}){const g=sn.groups[k];if(g&&+g.w>0&&+g.h>0){const{used,...rest}=g;S.groups[k]={...rest,w:+g.w,h:+g.h,...(used&&used.edited?{edit:true,gap:used.gap,mar:used.mar}:{})};S.sheetMemory&&(S.sheetMemory[k]=S.groups[k])}}}
 function snapText(sn){if(!sn||!sn.opt)return'';const o=sn.opt,t=v=>v>=60?(v/60)+' min':v+' s';
-  return['Espaço '+o.gap+' mm','margem '+o.mar+' mm'+(o.override?' (alterados; preset '+o.presetGap+' / '+o.presetMar+' mm)':''),sn.rotLabel||('giro '+o.rot),'resolução '+(sn.askedCs||o.cs)+' mm',startText(o),o.parallel?'peças paralelas':'',o.common?'corte comum '+(o.common.mode==='fresa'?'fresa '+o.common.d+' mm':'laser/faca'):'','tempo '+t(o.secs),o.fill===false?'sem encaixe nos furos':'encaixe nos furos',
+  return['Espaço '+(gmText(sn.groups,'gap')||o.gap+' mm'),'margem '+(gmText(sn.groups,'mar')||o.mar+' mm'),sn.rotLabel||('giro '+o.rot),'resolução '+(sn.askedCs||o.cs)+' mm',startText(o),o.parallel?'peças paralelas':'',o.common?'corte comum '+(o.common.mode==='fresa'?'fresa '+o.common.d+' mm':'laser/faca'):'','tempo '+t(o.secs),o.fill===false?'sem encaixe nos furos':'encaixe nos furos',
     o.seq?'ordem da lista':'',o.near?'produtos juntos':'',...Object.entries(sn.groups||{}).map(([k,g])=>k+' '+g.w+'×'+g.h)].filter(Boolean).join(' · ')}
 const savedNestStale=()=>!!S.savedNest&&S.savedNest.sig!==nestSig();
 function openSavedNest(quiet){
@@ -460,7 +460,9 @@ async function nestRun(run){
   /* canto, sentido e peças paralelas: feitos no servidor (engine.py). shortcut: o motor do navegador ignora os três. */
   const o={gap:Math.max(0,+$('#gap').value||0),mar:Math.max(0,+$('#mar').value||0),rot:+$('#rot').value,cs:Math.max(0.5,+$('#res').value||2),fill:$('#fill').checked,start:$('#nStart').value,dir:$('#nDir').value,parallel:$('#par').checked,common:ccOpt(),rules:currentRules(),seq:!!(curProj()||{}).seq,near:!!(curProj()||{}).near};
   const G0=groupsOf();
-  for(const k of Object.keys(G0)){const g=S.groups[k];if(!(g&&g.w>2*o.mar+1&&g.h>2*o.mar+1)){status('A chapa de '+k+' precisa ser maior que as margens.',true);return}}
+  for(const k of Object.keys(G0)){const g=S.groups[k],m=gmOf(k);if(!(g&&g.w>2*m.mar+1&&g.h>2*m.mar+1)){status('A chapa de '+k+' precisa ser maior que as margens.',true);return}
+    g.used={gap:m.gap,mar:m.mar,edited:m.edited,preset:m.preset?m.preset.name:''}}
+  {const U=Object.keys(G0).map(k=>S.groups[k].used);if(U.length){o.gap=Math.min(...U.map(u=>u.gap));o.mar=Math.min(...U.map(u=>u.mar))}}
   S.res=null;S.snap=null;S.pdf=null;
   if($('#srv').checked){
     try{$('#nmsg').className='msg';$('#nmsg').textContent='Otimizando no servidor ('+fmtSecs(+$('#secs').value)+')…';await new Promise(r=>setTimeout(r,30));
@@ -478,7 +480,8 @@ async function nestRun(run){
   for(const key of keys){const g=S.groups[key],items=[];groupsOf()[key].forEach(p=>{for(let i=0;i<p.qty;i++)items.push(p)});
     $('#nmsg').textContent=`Encaixando ${key} (${++k}/${keys.length})…`;await new Promise(r=>setTimeout(r,20));if(run!==NEST.run)return;
     const orders=[(a,b)=>b.A-a.A,(a,b)=>Math.max(b.w,b.h)-Math.max(a.w,a.h),(a,b)=>b.w*b.h-a.w*a.h];let best=null;
-    for(const f of orders){const res=nestGroup(g,items,o,[...items].sort(f));
+    const og={...o,gap:g.used.gap,mar:g.used.mar};
+    for(const f of orders){const res=nestGroup(g,items,og,[...items].sort(f));
       const sc=res.fail.length*1e9+res.sheets.length*1e6-(res.sheets.length?used(res)/res.sheets.length/(g.w*g.h)*1e5:0);
       if(!best||sc<best.sc)best={sc,res};await new Promise(r=>setTimeout(r,0));if(run!==NEST.run)return}
     out[key]=best.res}
@@ -581,7 +584,7 @@ function renderPresets(){
   const list=loadPresets();
   $('#presetList').innerHTML=list.map(p=>`<button type="button" class="preset-item ${p.id===S.presetId?'on':''}" data-pid="${esc(p.id)}"><b>${esc(p.name)}</b><span>${esc(presetLine(p))}</span></button>`).join('')||'<div class="msg">Nenhum preset salvo.</div>';
   const on=!!selectedPreset();
-  ['presetApply','presetUpdate','presetDup','presetDel'].forEach(id=>$('#'+id).disabled=!on);gapLock();
+  ['presetApply','presetUpdate','presetDup','presetDel'].forEach(id=>$('#'+id).disabled=!on);
 }
 function presetParams(preset){
   setSel('rot',preset.rot);setSel('res',preset.res);setSecs(preset.secs,true);
@@ -589,22 +592,23 @@ function presetParams(preset){
   if(Number.isFinite(+preset.mar)) $('#mar').value=+preset.mar;
   /* o motor do servidor (Rust) é sempre a primeira opção: preset não o desliga */$('#fill').checked=preset.fill!==false;
   setSel('nStart',preset.start||'bl');setSel('nDir',preset.dir||'col');$('#par').checked=!!preset.parallel;$('#cc').value=preset.common&&preset.common.mode||'';if(preset.common&&+preset.common.d>0)$('#ccD').value=+preset.common.d;$('#ccDBox').hidden=$('#cc').value!=='fresa';
-  $('#gmOver').checked=false}
+}
 const START_TXT={bl:'canto inferior esquerdo',tl:'canto superior esquerdo',br:'canto inferior direito',tr:'canto superior direito'};
 const startText=o=>'início no '+(START_TXT[o.start]||START_TXT.bl)+', em '+(o.dir==='row'?'linhas':'colunas');
-/* Preset salvo vira o ativo: Encaixar mantém os valores na tela e marca "Alterar" se forem outros. */
-const keepGapIfDiffers=p=>{$('#gmOver').checked=+$('#gap').value!==+p.gap||+$('#mar').value!==+p.mar};
-/* Espaço e margem vêm do preset aplicado e ficam travados; a caixa "Alterar" libera para este encaixe. */
-const activePresetObj=()=>S.activePreset?loadPresets().find(p=>p.id===S.activePreset.id)||null:null;
+/* Espaço e margem de cada chapa (cartão do material em Encaixar): os do preset dela, o escolhido no cartão
+   ou o do mesmo material e espessura, travados; "Editar" libera valores só deste encaixe. Sem preset, os
+   padrões (4 e 5 mm), editáveis direto. Cada peça leva os da sua chapa para o motor. */
 const presetHasGap=p=>!!p&&p.gap!==''&&p.mar!==''&&p.gap!=null&&p.mar!=null&&Number.isFinite(+p.gap)&&Number.isFinite(+p.mar);
-function gapLock(){const p=activePresetObj(),has=presetHasGap(p),lock=has&&!$('#gmOver').checked;
-  $('#gmOverBox').hidden=!has;$('#gmHint').hidden=!has;
-  ['gap','mar'].forEach(id=>{const el=$('#'+id);el.readOnly=lock;el.title=lock?'Valor do preset. Marque "Alterar espaço e margem" para mudar.':''});
-  $('#gmHint').textContent=!has?'':lock?'Do preset "'+p.name+'": espaço '+(+p.gap)+' mm, margem '+(+p.mar)+' mm.':'Valores só deste encaixe. Desmarque para voltar ao preset ('+(+p.gap)+' / '+(+p.mar)+' mm).'}
-function gapOverride(){const p=activePresetObj();return presetHasGap(p)&&$('#gmOver').checked?{override:true,presetGap:+p.gap,presetMar:+p.mar}:{}}
-$('#gmOver').addEventListener('change',()=>{const p=activePresetObj();
-  if(!$('#gmOver').checked&&presetHasGap(p)){$('#gap').value=+p.gap;$('#mar').value=+p.mar;$('#gap').dispatchEvent(new Event('change'))}
-  gapLock();if($('#gmOver').checked)$('#gap').focus()});
+function presetOfGroup(k){const g=S.groups[k]||{},L=loadPresets();
+  return L.find(p=>p.id===g.presetId&&presetHasGap(p))||L.find(p=>p.mat&&presetKey(p).toLowerCase()===String(k).toLowerCase()&&presetHasGap(p))||null}
+function gmOf(k){const g=S.groups[k]||{},p=presetOfGroup(k),own=v=>v!=null&&v!==''&&Number.isFinite(+v);
+  if(p&&!g.edit)return{gap:+p.gap,mar:+p.mar,preset:p,edited:false,locked:true};
+  return{gap:own(g.gap)?+g.gap:p?+p.gap:Math.max(0,+$('#gap').value||0),mar:own(g.mar)?+g.mar:p?+p.mar:Math.max(0,+$('#mar').value||0),preset:p,edited:!!p,locked:false}}
+/* o que valeu no encaixe (guardado na chapa do encaixe salvo): para o ajuste manual, a sobra e o reencaixe */
+const usedOf=k=>{const g=S.snap&&S.snap.groups&&S.snap.groups[k];return g&&g.used?g.used:{gap:(S.snap&&+S.snap.opt.gap)||0,mar:(S.snap&&+S.snap.opt.mar)||0}};
+const keepGm=g=>g?{...(g.presetId?{presetId:g.presetId}:{}),...(g.edit?{edit:true}:{}),...(g.gap!=null?{gap:g.gap}:{}),...(g.mar!=null?{mar:g.mar}:{})}:{};
+function gmText(groups,f){const L=Object.entries(groups||{}).filter(([,g])=>g&&g.used).map(([k,g])=>[k,g.used[f],g.used.edited]);
+  if(!L.length)return'';const one=L.every(x=>x[1]===L[0][1]&&!x[2]);return one?mmxt(L[0][1])+' mm':L.map(([k,v,e])=>k+': '+mmxt(v)+' mm'+(e?' (editado)':'')).join('; ')}
 function applyPreset(preset){
   presetParams(preset);
   // presets antigos guardavam várias chapas por chave; os novos, a do seu material e espessura
@@ -612,7 +616,7 @@ function applyPreset(preset){
   if(preset.mat&&+preset.th>0&&+preset.w>0&&+preset.h>0) sheets[presetKey(preset)]={w:+preset.w,h:+preset.h};
   let matched=0;
   for(const[k,g]of Object.entries(sheets)){if(!(g&&+g.w>0&&+g.h>0))continue;
-    for(const key of [k,...Object.keys(S.groups).filter(x=>x!==k&&x.toLowerCase()===k.toLowerCase())]){S.sheetMemory[key]={w:+g.w,h:+g.h};if(S.groups[key]){S.groups[key]={w:+g.w,h:+g.h};matched++}}}
+    for(const key of [k,...Object.keys(S.groups).filter(x=>x!==k&&x.toLowerCase()===k.toLowerCase())]){S.sheetMemory[key]={w:+g.w,h:+g.h};if(S.groups[key]){S.groups[key]={w:+g.w,h:+g.h,presetId:preset.id};matched++}}}
   S.activePreset={id:preset.id,name:preset.name};
   S.presetId=preset.id;
   S.res=null;S.snap=null;S.pdf=null;
@@ -636,7 +640,7 @@ $('#presetSave').onclick=async()=>{
   if(!savePresets(next)){presetMsg('Não foi possível gravar o preset neste navegador.',true);return}
   S.presetId=item.id;S.activePreset={id:item.id,name:item.name};
   if(S.snap&&S.res)S.snap.preset={id:item.id,name:item.name};
-  keepGapIfDiffers(item);renderPresets();presetMsg('Preset "'+name+'" salvo.',false);
+  renderPresets();render();presetMsg('Preset "'+name+'" salvo.',false);
 };
 $('#presetApply').onclick=async()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset.',true);return}
@@ -655,7 +659,7 @@ $('#presetUpdate').onclick=async()=>{
   if(!savePresets(list.map(x=>x.id===p.id?item:x))){presetMsg('Não foi possível gravar o preset neste navegador.',true);return}
   S.activePreset={id:item.id,name:item.name};
   if(S.snap&&S.res)S.snap.preset={id:item.id,name:item.name};
-  keepGapIfDiffers(item);renderPresets();presetMsg('Preset "'+name+'" atualizado.',false);
+  renderPresets();render();presetMsg('Preset "'+name+'" atualizado.',false);
 };
 $('#presetDup').onclick=()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset para duplicar.',true);return}
@@ -874,9 +878,10 @@ function renderCore(){
   $('#pvInfo').textContent=S.parts.length&&(PV.q||PV.f)?'Mostrando '+shown+' de '+S.parts.length+' peças'+(fl?' · '+fl:'')+(PV.q?' · busca "'+PV.q+'"':''):'';
   if(fk){const el=$(`#parts .part[data-i="${fk[0]}"] [data-f="${fk[1]}"]`);if(el&&!el.disabled)el.focus({preventScroll:true})}$('#panel').scrollTop=pst;$('.mid').scrollTop=mst;
   const G=groupsOf();
-  Object.keys(G).forEach(k=>{if(!S.groups[k]){const mem=S.sheetMemory&&S.sheetMemory[k];if(mem&&+mem.w>0&&+mem.h>0)S.groups[k]={w:+mem.w,h:+mem.h,...(mem.shape?{shape:mem.shape}:{})};else{const t=+k.split('· ')[1].replace(' mm','');const mdf=/mdf|mdp|compens/i.test(k);S.groups[k]=mdf?{w:2750,h:1840}:{w:3000,h:t>=6?1500:1250}}}});
+  Object.keys(G).forEach(k=>{if(!S.groups[k]){const mem=S.sheetMemory&&S.sheetMemory[k];if(mem&&+mem.w>0&&+mem.h>0)S.groups[k]={w:+mem.w,h:+mem.h,...(mem.shape?{shape:mem.shape}:{})};else if(presetOfGroup(k)&&+presetOfGroup(k).w>0&&+presetOfGroup(k).h>0){const p=presetOfGroup(k);S.groups[k]={w:+p.w,h:+p.h,presetId:p.id}}else{const t=+k.split('· ')[1].replace(' mm','');const mdf=/mdf|mdp|compens/i.test(k);S.groups[k]=mdf?{w:2750,h:1840}:{w:3000,h:t>=6?1500:1250}}}});
   $('#groups').innerHTML=Object.keys(G).map(k=>{const g=S.groups[k],q=G[k].reduce((s,p)=>s+p.qty,0),a=G[k].reduce((s,p)=>s+p.A*p.qty,0)/1e6;
    return`<div class="grp" data-k="${esc(k)}"><div class="t">${esc(k)} <span>${q} un · ${a.toFixed(2)} m²</span></div><label class="f">Chapa padrão<select data-preset>${sheetOptions(k,g)}</select></label><div class="row3"><label class="f">Comprimento<input type="number" data-g="w" value="${esc(g.w)}"${g.shape?' readonly':''} aria-label="Comprimento da chapa ${esc(k)}"></label><label class="f">Largura<input type="number" data-g="h" value="${esc(g.h)}"${g.shape?' readonly':''} aria-label="Largura da chapa ${esc(k)}"></label></div>
+     ${gmCard(k)}
      <div class="grp-sh">${g.shape?`<span>Desenhada: ${esc(g.shape.name)} · ${esc(nfmt(sheetArea(g)/1e6,2))} m² úteis</span><button type="button" data-sh-edit>Editar desenho</button>`:''}<button type="button" data-sh-new>Desenhar chapa…</button></div></div>`}).join('')||'<div class="msg">Sem grupos ainda.</div>';
   renderLegend();updateColorButtons();
   const R=S.res,tabs=R?Object.keys(R):[];if(R&&!R[S.tab])S.tab=tabs[0];
@@ -923,7 +928,7 @@ function sheetSVG(sh,g,plain,si,rem){
    e voltam para a chapa real. shortcut: em chapa desenhada a linha atravessa a caixa da chapa, não para no contorno. */
 const remCfg=()=>{const r=S.store.settings.remnant||{};return{mode:r.mode==='reto'||r.mode==='L'?r.mode:'',min:+r.min>0?+r.min:300}};
 function remnantOf(key,sh){const c=remCfg(),g=S.groups[key];if(!c.mode||!sh||!sh.placed.length||!S.snap||!g)return null;
-  const o=S.snap.opt,gap=+o.gap||0,sx=o.start==='br'||o.start==='tr',sy=o.start==='tl'||o.start==='tr',rows=o.dir==='row';
+  const o=S.snap.opt,gap=+usedOf(key).gap||0,sx=o.start==='br'||o.start==='tr',sy=o.start==='tl'||o.start==='tr',rows=o.dir==='row';
   const FW=rows?g.h:g.w,FH=rows?g.w:g.h;
   const toF=(u,v)=>rows?[sy?g.h-v:v,sx?g.w-u:u]:[sx?g.w-u:u,sy?g.h-v:v];
   const back=([X,Y])=>rows?[sx?g.w-Y:Y,sy?g.h-X:X]:[sx?g.w-X:X,sy?g.h-Y:Y];
@@ -986,7 +991,12 @@ function renderSheetEditor(){const P=SH.pts,n=P.length;
     P.map((p,i)=>`<circle class="sh-v" cx="${p[0]}" cy="${-p[1]}" r="${fs*.35}"/><text x="${p[0]+fs*.5}" y="${-p[1]-fs*.5}" font-size="${fs*.9}">V${i+1}</text>`).join('')+cot;
   const bad=shProblem();$('#shMsg').className='msg'+(bad?' w':'');$('#shMsg').textContent=bad||('Área útil '+nfmt(sheetArea({shape:{outline:P,holes:SH.holes}})/1e6,3)+' m² · '+r1(x1-Math.min(...xs))+' × '+r1(y1-Math.min(...ys))+' mm');
   $('#shOk').disabled=!!bad}
-$('#groups').addEventListener('click',e=>{const b=e.target.closest('[data-sh-new],[data-sh-edit]'),gr=b&&b.closest('.grp');if(!gr)return;
+function gmCard(k){const m=gmOf(k),ro=m.locked?' readonly':'',p=m.preset;
+  return `<div class="grp-gm-hd"><span>${p?(m.locked?'Espaço e margem do preset "'+esc(p.name)+'"':'Editado neste encaixe (preset: '+esc(+p.gap)+' / '+esc(+p.mar)+' mm)'):'Sem preset para este material: valores deste encaixe'}</span>${p?`<button type="button" data-gm-edit>${m.locked?'Editar':'Voltar ao preset'}</button>`:''}</div>
+    <div class="row3 grp-gm"><label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-gm="gap" value="${esc(m.gap)}"${ro} aria-label="Espaço entre peças em ${esc(k)}"></label><label class="f">Margem da chapa (mm)<input type="number" min="0" step="1" data-gm="mar" value="${esc(m.mar)}"${ro} aria-label="Margem da chapa em ${esc(k)}"></label></div>`}
+$('#groups').addEventListener('click',e=>{const ed=e.target.closest('[data-gm-edit]'),gc=ed&&ed.closest('.grp');
+  if(gc){const k=gc.dataset.k,g=S.groups[k],m=gmOf(k);if(m.locked){g.edit=true;g.gap=m.gap;g.mar=m.mar}else{delete g.edit;delete g.gap;delete g.mar}
+    S.res=null;S.snap=null;S.pdf=null;render();if(g.edit){const el=gc.isConnected?gc:document.querySelector(`#groups .grp[data-k="${CSS.escape(k)}"]`);const i=el&&el.querySelector('[data-gm="gap"]');if(i){i.focus();i.select()}}return}const b=e.target.closest('[data-sh-new],[data-sh-edit]'),gr=b&&b.closest('.grp');if(!gr)return;
   const k=gr.dataset.k,g=S.groups[k];openSheetEditor(k,b.hasAttribute('data-sh-edit')&&g&&g.shape?g.shape.id:null)});
 $('#shRect').onclick=()=>{const w=+$('#shW').value,h=+$('#shH').value;if(!(w>0&&h>0))return toast('Informe comprimento e largura.','bad');SH.pts=[[0,0],[w,0],[w,h],[0,h]];renderSheetEditor()};
 $('#shZero').onclick=()=>{SH.pts=[[0,0]];SH.holes=[];renderSheetEditor();$('#shLen').focus()};
@@ -1020,7 +1030,7 @@ $('#shOk').onclick=()=>{const bad=shProblem();if(bad)return toast(bad,'bad');con
   const x0=Math.min(...SH.pts.map(p=>p[0])),y0=Math.min(...SH.pts.map(p=>p[1])),mv=r=>r.map(p=>[r1(p[0]-x0)+0,r1(p[1]-y0)+0]);
   let outline=mv(SH.pts);if(ringArea(outline)<0)outline=outline.reverse();
   const m={id:SH.id||nid('sh'),name,outline,holes:SH.holes.map(mv)},L=sheetModels(),i=L.findIndex(x=>x.id===m.id);if(i>=0)L[i]=m;else L.push(m);
-  if(SH.k){S.groups[SH.k]=shapeOf(m);S.sheetMemory[SH.k]=S.groups[SH.k];S.res=null;S.snap=null;S.pdf=null}
+  if(SH.k){S.groups[SH.k]={...shapeOf(m),...keepGm(S.groups[SH.k])};S.sheetMemory[SH.k]=S.groups[SH.k];S.res=null;S.snap=null;S.pdf=null}
   hist('sheet.save',{id:m.id,name});hideModal('shModal');render();toast('Chapa "'+name+'" salva'+(SH.k?' e usada em '+SH.k:'')+'.','ok')};
 /* obstáculos da chapa desenhada (encaixe manual): fora do contorno e cada recorte; a distância deles é a margem da peça */
 function shapeBodies(g){if(!g.shape)return[];const far=1000,mk=rings=>{const pts=[],segs=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
@@ -1034,7 +1044,7 @@ function shapeBodies(g){if(!g.shape)return[];const far=1000,mk=rings=>{const pts
    Delete tira da chapa, Ctrl+Z / Ctrl+Y desfazem e refazem. As contas são as mesmas da compactação do motor. */
 const MAN={sel:null,undo:[],redo:[],drag:null};
 const SNAP_MM=12;   // ímã: encosta na vizinha (ou na margem) que estiver até esta distância
-const manGap=it=>ownMm(it.gap,(S.snap&&S.snap.opt.gap)||0),manMar=it=>ownMm(it.mar,(S.snap&&S.snap.opt.mar)||0);
+const manGap=it=>ownMm(it.gap,usedOf(gk(it)).gap),manMar=it=>ownMm(it.mar,usedOf(gk(it)).mar);
 function bodyOf(q){const pts=[],segs=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
   for(const r of q.rings)for(let i=0;i<r.length;i++){const a=[r[i][0]+q.x,r[i][1]+q.y],b=[r[(i+1)%r.length][0]+q.x,r[(i+1)%r.length][1]+q.y];
     pts.push(a);segs.push([a,b]);bb[0]=Math.min(bb[0],a[0]);bb[1]=Math.min(bb[1],a[1]);bb[2]=Math.max(bb[2],a[0]);bb[3]=Math.max(bb[3],a[1])}
@@ -1113,7 +1123,7 @@ async function renestRest(){const key=S.tab,gr=S.res[key],g=S.groups[key];if(!gr
   if(!pins.length)return toast('Fixe ao menos uma peça (tecla F) antes de reencaixar.','bad');
   if(!rest.length)return toast('Todas as peças estão fixadas.','bad');
   if(!await ask('Encaixar de novo '+rest.length+' peça(s) em volta das '+pins.length+' fixada(s)? As fixadas não saem do lugar.','Reencaixar',false))return;
-  const o={...S.snap.opt,rules:currentRules()},byId={},items=rest.map(p=>{byId[p.id]=p;return{id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',...(p.gap!=null?{gap:p.gap}:{}),...(p.mar!=null?{mar:p.mar}:{}),...(p.product?{prod:p.product,rank:p.rank||0}:{})}});
+  const u=usedOf(key),o={...S.snap.opt,gap:u.gap,mar:u.mar,rules:currentRules()},byId={},items=rest.map(p=>{byId[p.id]=p;return{id:p.id,rings:o.fill===false?[p.rings[0]]:p.rings,area:p.A,mirror:p.mirror,rot:p.rot,gid:p.groupId||p.product||'',...(p.gap!=null?{gap:p.gap}:{}),...(p.mar!=null?{mar:p.mar}:{}),...(p.product?{prod:p.product,rank:p.rank||0}:{})}});
   for(const{q}of pins)byId[q.it.id]=q.it;
   const fixed=pins.map(({si,q})=>({sheet:si,gap:ownMm(q.it.gap,o.gap),rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),place:{id:q.it.id,a:q.a,mi:q.mi?1:0,x:q.x,y:q.y,fix:1,...(q.blk?{blk:q.blk}:{})}}));
   const groups={[key]:{w:g.w,h:g.h,items,fixed,...(g.shape?{shape:{outline:g.shape.outline,holes:g.shape.holes||[]}}:{})}};
@@ -1175,6 +1185,7 @@ document.addEventListener('input',e=>{const t=e.target,pe=t.closest('.part'),ge=
     if(f==='pick'){p.pick=t.checked;pe.classList.toggle('pick',p.pick);updateColorButtons();return}
     if(f==='groupId') return;
     p[f]=t.tagName==='SELECT'?t.value:t.type==='checkbox'?t.checked:t.type==='number'?(+t.value||(f==='th'?1:1)):t.value;if(f==='th')p.thSrc='manual';if(f==='mat')p.matSrc='manual';S.res=null;S.snap=null;S.pdf=null}
+  if(ge&&t.dataset.gm){const g=S.groups[ge.dataset.k];if(gmOf(ge.dataset.k).locked)return;g[t.dataset.gm]=Math.max(0,+t.value||0);S.res=null;S.snap=null;S.pdf=null;return}
   if(ge&&t.dataset.g){const g=S.groups[ge.dataset.k];if(g.shape)return;g[t.dataset.g]=+t.value||1;S.sheetMemory[ge.dataset.k]={w:g.w,h:g.h};S.res=null;S.snap=null;S.pdf=null}});
 document.addEventListener('change',e=>{
   const t=e.target;
@@ -1191,13 +1202,13 @@ document.addEventListener('change',e=>{
   const pr=t.closest('.grp');
   if(pr&&t.dataset.g){render();return}
   if(pr&&t.hasAttribute('data-preset')&&t.value.startsWith('p:')){const p=loadPresets().find(x=>x.id===t.value.slice(2));if(!p)return render();
-    const k=pr.dataset.k;S.groups[k]={w:+p.w,h:+p.h};S.sheetMemory[k]={w:+p.w,h:+p.h};presetParams(p);
+    const k=pr.dataset.k;S.groups[k]={w:+p.w,h:+p.h,presetId:p.id};S.sheetMemory[k]=S.groups[k];presetParams(p);
     S.activePreset={id:p.id,name:p.name};S.presetId=p.id;S.res=null;S.snap=null;S.pdf=null;render();renderPresets();
     toast('Preset "'+p.name+'" aplicado: chapa '+(+p.w)+'×'+(+p.h)+' mm, espaço '+(+p.gap)+', margem '+(+p.mar)+'.','ok');return}
   if(pr&&t.hasAttribute('data-preset')&&t.value.startsWith('s:')){const m=sheetModels().find(x=>x.id===t.value.slice(2));if(!m)return render();
-    const k=pr.dataset.k;S.groups[k]=shapeOf(m);S.sheetMemory[k]=S.groups[k];S.res=null;S.snap=null;S.pdf=null;render();toast('Chapa desenhada "'+m.name+'" em '+k+'.','ok');return}
-  if(pr&&t.hasAttribute('data-preset')&&!t.value&&S.groups[pr.dataset.k].shape){const g=S.groups[pr.dataset.k];S.groups[pr.dataset.k]={w:g.w,h:g.h};S.sheetMemory[pr.dataset.k]=S.groups[pr.dataset.k];S.res=null;S.snap=null;S.pdf=null;render();return}
-  if(pr&&t.hasAttribute('data-preset')&&t.value){const[w,hh]=t.value.split('x').map(Number);S.groups[pr.dataset.k]={w,h:hh};S.sheetMemory[pr.dataset.k]={w,h:hh};S.res=null;S.snap=null;S.pdf=null;render();return}
+    const k=pr.dataset.k;S.groups[k]={...shapeOf(m),...keepGm(S.groups[k])};S.sheetMemory[k]=S.groups[k];S.res=null;S.snap=null;S.pdf=null;render();toast('Chapa desenhada "'+m.name+'" em '+k+'.','ok');return}
+  if(pr&&t.hasAttribute('data-preset')&&!t.value&&S.groups[pr.dataset.k].shape){const g=S.groups[pr.dataset.k];S.groups[pr.dataset.k]={w:g.w,h:g.h,...keepGm(g)};S.sheetMemory[pr.dataset.k]=S.groups[pr.dataset.k];S.res=null;S.snap=null;S.pdf=null;render();return}
+  if(pr&&t.hasAttribute('data-preset')&&t.value){const[w,hh]=t.value.split('x').map(Number);S.groups[pr.dataset.k]={w,h:hh,...keepGm(S.groups[pr.dataset.k])};S.sheetMemory[pr.dataset.k]={w,h:hh};S.res=null;S.snap=null;S.pdf=null;render();return}
   /* depois do Tab: o foco já está no próximo campo e renderCore o devolve no campo recriado */
   if(pe&&['mat','th','on','qty'].includes(t.dataset.f))setTimeout(render)});
 $('#tabs').onclick=e=>{const k=e.target.dataset.t;if(k){S.tab=k;render()}};
@@ -1291,7 +1302,7 @@ function reportModel(){
     pedido:pl?[pl.client&&['Cliente',pl.client],pl.op&&['OP',pl.op],pl.due&&['Entrega',dueTxt(pl.due)],pl.notes&&['Observações',pl.notes]].filter(Boolean):[],
     job:jobName(),when,whenLabel:when.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'medium'}),
     preset:snap.preset&&snap.preset.name?snap.preset.name:'',
-    engine:snap.engine,workers:snap.workers,iters:snap.iters||0,opt:snap.opt,askedCs:snap.askedCs,rotLabel:snap.rotLabel||'',
+    gapTxt:gmText(snap.groups,'gap'),marTxt:gmText(snap.groups,'mar'),engine:snap.engine,workers:snap.workers,iters:snap.iters||0,opt:snap.opt,askedCs:snap.askedCs,rotLabel:snap.rotLabel||'',
     rules,rulesText:rulesParagraph(rules),legend,groups,
     totals:{sheets:sheetN,sheetArea:sheetA,occ:occA,waste:sheetA-occA,util:sheetA?occA/sheetA*100:null,requested:reqN,placed:placeN,failed:failN}
   };
@@ -1339,9 +1350,9 @@ function modelHtml(m){
     ['Área líquida das peças',m2txt(t.occ)],
     ['Sobra',m2txt(t.waste)],
     ['Aproveitamento',pctxt(t.util)],
-    ['Espaço entre peças',mmxt(m.opt.gap)+' mm'+(m.opt.override?' (preset: '+mmxt(m.opt.presetGap)+' mm)':'')],
+    ['Espaço entre peças',m.gapTxt||mmxt(m.opt.gap)+' mm'],
     ['Início do encaixe',startText(m.opt)+(m.opt.parallel?' · peças paralelas':'')],
-    ['Margem da chapa',mmxt(m.opt.mar)+' mm'+(m.opt.override?' (preset: '+mmxt(m.opt.presetMar)+' mm)':'')],
+    ['Margem da chapa',m.marTxt||mmxt(m.opt.mar)+' mm'],
     ['Rotação',m.rotLabel],
     ['Resolução usada',mmxt(m.opt.cs)+' mm'+(m.engine==='navegador'&&m.askedCs<3?' (pedido '+mmxt(m.askedCs)+' mm; o motor do navegador usa no mínimo 3 mm)':'')],
     ['Limite de otimização',m.opt.secs+' s']
@@ -1543,7 +1554,7 @@ function modelPdf(m){
     ['Núcleos',m.workers?String(m.workers):'—'],['Iterações',m.iters?String(m.iters):'—'],
     ['Chapas',String(t.sheets)],['Pedidas',String(t.requested)],['Encaixadas',String(t.placed)],['De fora',String(t.failed)],
     ['Área chapas',m2txt(t.sheetArea)],['Área peças',m2txt(t.occ)],['Sobra',m2txt(t.waste)],['Aproveitamento',pctxt(t.util)],
-    ['Espaço',mmxt(m.opt.gap)+' mm'+(m.opt.override?' (preset '+mmxt(m.opt.presetGap)+')':'')],['Margem',mmxt(m.opt.mar)+' mm'+(m.opt.override?' (preset '+mmxt(m.opt.presetMar)+')':'')],['Resolução',mmxt(m.opt.cs)+' mm'],['Limite',m.opt.secs+' s']
+    ['Espaço',m.gapTxt||mmxt(m.opt.gap)+' mm'],['Margem',m.marTxt||mmxt(m.opt.mar)+' mm'],['Resolução',mmxt(m.opt.cs)+' mm'],['Limite',m.opt.secs+' s']
   ];
   push(tableBlocks(['Item','Valor'],meta,[180,335]));
   push(paraBlock('Rotação: '+m.rotLabel,9,'F1'));

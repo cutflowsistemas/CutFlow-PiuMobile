@@ -231,6 +231,7 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .sh-view .sh-out{fill:var(--sheet);stroke:var(--tx);stroke-width:1.5;fill-rule:evenodd}.sh-view .sh-v{fill:var(--acc,#3fb8ff)}.sh-view text{fill:var(--tx);font-size:12px}
 .sh-view .sh-cota{cursor:pointer}.sh-view .sh-cota rect{fill:var(--sf);stroke:var(--ln2)}.sh-view .sh-cota:hover rect{stroke:var(--tx)}
 .sh-table{display:flex;flex-direction:column;gap:4px;margin:6px 0}.sh-row{display:flex;gap:6px;align-items:center;font-size:13px}.sh-row span{color:var(--mu);min-width:52px}.sh-row input{width:96px;padding:4px 6px}.sh-row button{padding:2px 8px;margin-left:auto}
+.grp .grp-gm input:read-only{opacity:.6;cursor:not-allowed}.grp .grp-gm-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}.grp .grp-gm-hd span{color:var(--mu);font-size:12px;margin-right:auto}.grp .grp-gm-hd button{padding:4px 10px}
 .grp .grp-sh{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}.grp .grp-sh button{padding:4px 10px}.grp .grp-sh span{color:var(--mu);font-size:12px}
 .xsheets{display:flex;flex-direction:column;gap:8px}.xsh-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.xsh-hd span{color:var(--mu);margin-right:auto}.xsh-hd button{padding:4px 10px}
 .xsh-list{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto}.xsh{margin:0}
@@ -478,12 +479,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
   </div></section>
   <section class="sec" data-view="encaixe" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-nest"/></svg><h2>Encaixar</h2></header><div class="body">
     <div id="groups" class="parts"></div>
-    <div class="row">
-      <label class="f">Espaço entre peças (mm)<input id="gap" type="number" value="4" step="0.5" min="0"></label>
-      <label class="f">Margem da chapa (mm)<input id="mar" type="number" value="5" step="1" min="0"></label>
-    </div>
-    <label class="f chk" id="gmOverBox" hidden><input type="checkbox" id="gmOver"> Alterar espaço e margem neste encaixe</label>
-    <div class="msg" id="gmHint" hidden></div>
+    <input type="hidden" id="gap" value="4"><input type="hidden" id="mar" value="5">
     <label class="f">Rotação<select id="rot"><option value="-1" selected>Livre 360° (máx. aproveitamento)</option><option value="90">0 / 90 / 180 / 270</option><option value="180">0 / 180</option><option value="30">Passo de 30°</option><option value="15">Passo de 15°</option><option value="0">Sem girar</option></select></label>
     <div class="row"><label class="f">Início do encaixe<select id="nStart"><option value="bl" selected>Canto inferior esquerdo</option><option value="tl">Canto superior esquerdo</option><option value="br">Canto inferior direito</option><option value="tr">Canto superior direito</option></select></label>
       <label class="f">Sentido<select id="nDir"><option value="col" selected>Colunas (avança no comprimento)</option><option value="row">Linhas (avança na largura)</option></select></label></div>

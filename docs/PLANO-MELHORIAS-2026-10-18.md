@@ -37,7 +37,7 @@ Os itens 2.1 a 2.4 foram feitos e conferidos no navegador. O mover com o botão 
 
 ### 2.1 Espaço e margem no preset, com trava no encaixe
 - Hoje o preset já grava `gap` e `mar`, mas eles saem dos campos de Encaixar, invisíveis no formulário do preset. Passam a ser campos do próprio formulário (Presets).
-- Em Encaixar, com preset aplicado, os campos Espaço e Margem ficam travados (só leitura, com o valor do preset) e aparece a caixa **"Alterar espaço e margem neste encaixe"**. Marcada: libera os campos. Desmarcada: volta aos valores do preset.
+- **Mudado em 18/10, a pedido.** Espaço e margem ficam dentro do cartão da chapa de cada material, em Encaixar. Vêm do preset da chapa: o escolhido em "Chapa padrão" ou o do mesmo material e espessura. Ficam travados; o botão **"Editar"** libera valores só deste encaixe e **"Voltar ao preset"** desfaz. Material sem preset tem os campos livres. Material novo já entra com a chapa do preset dele. Cada peça leva para o motor os valores da sua chapa, e o ajuste manual, a sobra e o reencaixe usam os mesmos. Os campos gerais antigos e a caixa "Alterar espaço e margem" saíram.
 - O encaixe salvo grava se houve alteração (`opt.override`), e o relatório mostra "espaço 3 mm (preset: 4 mm)".
 
 ### 2.2 Trava de edição em Produtos
