@@ -106,7 +106,9 @@ def orient(payload: dict):
     rows = payload.get("dir") == "row"
     par = bool(payload.get("parallel"))
     if not (sx or sy or rows or par) or "order" in payload:
-        return payload, lambda res: res
+        same = lambda res: res
+        same.group = lambda key, res: res   # a prévia do motor também passa por aqui
+        return payload, same
     rot = int(payload.get("rot", 90))
     flip = (-1 if sx else 1, -1 if sy else 1)
     if rows:

@@ -70,7 +70,9 @@ Dois liga/desliga separados:
 - Na exportação (DXF, DWG, EPS, SVG e G-code), lados coincidentes viram uma linha só: os segmentos sobrepostos e colineares são unidos e cortados uma vez.
 - **Depende da máquina (decisão pendente, abaixo):** com laser/faca a distância entre peças do bloco é 0; com fresa, é o diâmetro da fresa e o caminho passa no meio, sem compensação de raio, no `cam.py`.
 
-## Fase 5 — Encaixe manual
+## Fase 5 — Encaixe manual — FEITA em 18/10, menos "fixar e reencaixar"
+
+Feito, com a caixa "Ajuste manual" na área das chapas: selecionar, arrastar (vermelho quando invade), ímã de 12 mm (Alt desliga), bandeja, R, M, Delete, desfazer e refazer. O encaixe salvo, a exportação e o relatório usam as posições manuais. Falta "fixar e reencaixar o resto", que precisa de peças fixas no motor (Rust, `nest.py` e `engine.orient`). Mover entre chapas passa pela bandeja.
 
 - Na chapa encaixada: clicar seleciona a peça; arrastar move; `R` gira (passo da rotação escolhida), `M` espelha (se permitido), `Delete` tira a peça.
 - **Bandeja** ao lado da chapa: peça arrastada para fora da chapa vai para a bandeja; da bandeja volta para qualquer chapa. Peças que não couberam no encaixe automático também aparecem lá.

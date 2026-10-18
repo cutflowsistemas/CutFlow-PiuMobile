@@ -398,6 +398,7 @@ async function serverNest(o,run){
 }
 function takeSnap(o,engine){
   S.xOff=new Set();   // encaixe novo: todas as chapas marcadas para exportar
+  MAN.sel=null;MAN.undo=[];MAN.redo=[];
   const vals=S.res?Object.values(S.res):[];
   S.snap={
     opt:{gap:o.gap,mar:o.mar,rot:o.rot,cs:o.cs,secs:+$('#secs').value,fill:o.fill!==false,seq:!!o.seq,near:!!o.near,srv:$('#srv').checked,start:o.start,dir:o.dir,parallel:!!o.parallel,...gapOverride()},
@@ -434,7 +435,7 @@ function openSavedNest(quiet){
   const n=S.savedNest;if(!n)return false;
   if(savedNestStale()){if(!quiet)status('As peças ou as chapas mudaram depois que este encaixe foi salvo. Encaixe de novo e salve.',true);return false}
   try{S.res=unpackNest(n.res)}catch(e){S.res=null;if(!quiet)status('Não foi possível abrir o encaixe salvo.',true);return false}
-  S.xOff=new Set();S.snap=JSON.parse(JSON.stringify(n.snap));S.tab=S.res[n.tab]?n.tab:Object.keys(S.res)[0];S.pdf=null;applySnap(S.snap);
+  S.xOff=new Set();MAN.sel=null;MAN.undo=[];MAN.redo=[];S.snap=JSON.parse(JSON.stringify(n.snap));S.tab=S.res[n.tab]?n.tab:Object.keys(S.res)[0];S.pdf=null;applySnap(S.snap);
   $('#nmsg').className='msg ok';$('#nmsg').textContent='Encaixe salvo em '+whenLabel(n.savedAt)+' aberto.';
   return true}
 $('#nestOpen').onclick=()=>{if(openSavedNest(false)){render();showResult()}};
@@ -883,25 +884,145 @@ function renderCore(){
   /* folga medida pelo motor do servidor depois da compactação (o motor do navegador não mede) */
   const fol=gr.gapMin!=null?` · folga medida <b>${esc(nfmt(gr.gapMin,2))} mm</b>`+(gr.marMin!=null?` · margem <b>${esc(nfmt(gr.marMin,2))} mm</b>`:''):'';
   $('#kpi').innerHTML=(ns?`<b>${ns}</b> chapa${ns>1?'s':''} · aproveitamento <b>${(tot/ar*100).toFixed(1)}%</b>`:`<b>0</b> chapas · nada encaixado`)+fol;
-  const nJunto=(gr.failWhy||[]).filter(w=>w==='junto').length,nSize=(gr.fail||[]).length-nJunto;
+  const nJunto=(gr.failWhy||[]).filter(w=>w==='junto').length,nMan=(gr.failWhy||[]).filter(w=>w==='manual').length,nSize=(gr.fail||[]).length-nJunto-nMan;
   let warn='';
   if(nSize) warn+=`${nSize} peça(s) não cabem na chapa de ${g.w}×${g.h} mm.`;
   if(nJunto) warn+=(warn?' ':'')+`${nJunto} peça(s) não couberam na mesma chapa do conjunto.`;
   if(gr.gapOk===false) warn+=(warn?' ':'')+'A folga medida ficou abaixo do espaço ou da margem pedidos. Confira antes de cortar.';
   const stage=$('#stage'),sig=(S.tab||'')+':'+gr.sheets.map(sh=>sh.placed.length).join(','),done=S.snap?'1':'';
   const play=stage.dataset.sheetSig!==sig||(done==='1'&&stage.dataset.sheetDone!=='1');
-  stage.dataset.sheetSig=sig;stage.dataset.sheetDone=done;stage.classList.remove('sheets-in');
-  stage.innerHTML=(warn?`<div class="msg w" style="margin-bottom:8px">${esc(warn)}</div>`:'')+legendBar()+gr.sheets.map((sh,si)=>{
+  stage.dataset.sheetSig=sig;stage.dataset.sheetDone=done;stage.classList.remove('sheets-in');stage.classList.toggle('manual',!!(S.manual&&S.snap));
+  stage.innerHTML=(warn?`<div class="msg w" style="margin-bottom:8px">${esc(warn)}</div>`:'')+legendBar()+manualBar(gr)+gr.sheets.map((sh,si)=>{
     const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/(g.w*g.h)*100;
-    return`<div class="sheetbox" style="--i:${Math.min(si,8)}"><div class="hd"><b>Chapa ${si+1}</b><span>${esc(g.w)}×${esc(g.h)} mm</span><span>${sh.placed.length} ${sh.placed.length===1?'peça':'peças'}</span>${gr.ext&&gr.ext[si]!=null?`<span>usado ${esc(gr.ext[si])} mm</span>`:''}<span class="bar"><i style="width:${Math.max(0,Math.min(100,u))}%"></i></span><b>${u.toFixed(1)}%</b></div><div class="cv">${sheetSVG(sh,g)}</div></div>`}).join('');
+    return`<div class="sheetbox" style="--i:${Math.min(si,8)}"><div class="hd"><b>Chapa ${si+1}</b><span>${esc(g.w)}×${esc(g.h)} mm</span><span>${sh.placed.length} ${sh.placed.length===1?'peça':'peças'}</span>${gr.ext&&gr.ext[si]!=null?`<span>usado ${esc(gr.ext[si])} mm</span>`:''}<span class="bar"><i style="width:${Math.max(0,Math.min(100,u))}%"></i></span><b>${u.toFixed(1)}%</b></div><div class="cv">${sheetSVG(sh,g,false,si)}</div></div>`}).join('');
   if(play){void stage.offsetWidth;stage.classList.add('sheets-in')}}
-function sheetSVG(sh,g,plain){
-  const body=sh.placed.map(p=>{
+/* si (só na tela): índice da chapa, para o encaixe manual achar a peça clicada */
+function sheetSVG(sh,g,plain,si){
+  const man=si!=null,sel=man&&MAN.sel&&MAN.sel.key===S.tab&&MAN.sel.si===si?MAN.sel.pi:-1;
+  const body=sh.placed.map((p,pi)=>{
     const col=partColor(p.it);
-    return `<path transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
+    return `<path${man?` class="pc${pi===sel?' sel':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
   }).join('');
-  return `<svg viewBox="-20 ${esc(-g.h-20)} ${esc(g.w+40)} ${esc(g.h+40)}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="${esc(-g.h)}" width="${esc(g.w)}" height="${esc(g.h)}" fill="${plain?'#fff':'none'}" stroke="${plain?'#000':'currentColor'}" stroke-opacity=".5" stroke-width="2"/>${body}</svg>`;
+  return `<svg${man?` data-si="${si}"`:''} viewBox="-20 ${esc(-g.h-20)} ${esc(g.w+40)} ${esc(g.h+40)}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="${esc(-g.h)}" width="${esc(g.w)}" height="${esc(g.h)}" fill="${plain?'#fff':'none'}" stroke="${plain?'#000':'currentColor'}" stroke-opacity=".5" stroke-width="2"/>${body}</svg>`;
 }
+/* ---------- encaixe manual ----------
+   Com "Ajuste manual" ligado: clicar seleciona; arrastar move (a peça fica vermelha onde invade outra peça, o
+   espaço ou a margem, e solta encostando na vizinha a exatamente o espaço, se estiver perto: ímã, Alt desliga);
+   soltar fora da chapa leva para a bandeja; da bandeja, arrastar para qualquer chapa. R gira, M espelha,
+   Delete tira da chapa, Ctrl+Z / Ctrl+Y desfazem e refazem. As contas são as mesmas da compactação do motor. */
+const MAN={sel:null,undo:[],redo:[],drag:null};
+const SNAP_MM=12;   // ímã: encosta na vizinha (ou na margem) que estiver até esta distância
+const manGap=it=>ownMm(it.gap,(S.snap&&S.snap.opt.gap)||0),manMar=it=>ownMm(it.mar,(S.snap&&S.snap.opt.mar)||0);
+function bodyOf(q){const pts=[],segs=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
+  for(const r of q.rings)for(let i=0;i<r.length;i++){const a=[r[i][0]+q.x,r[i][1]+q.y],b=[r[(i+1)%r.length][0]+q.x,r[(i+1)%r.length][1]+q.y];
+    pts.push(a);segs.push([a,b]);bb[0]=Math.min(bb[0],a[0]);bb[1]=Math.min(bb[1],a[1]);bb[2]=Math.max(bb[2],a[0]);bb[3]=Math.max(bb[3],a[1])}
+  return{pts,segs,bb,gap:manGap(q.it),mar:manMar(q.it)}}
+function segPt(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy,t=l2>0?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2)):0;return[a[0]+t*dx,a[1]+t*dy]}
+function inBody(B,q){let c=false;for(const[a,b]of B.segs)if((a[1]>q[1])!==(b[1]>q[1])&&q[0]<a[0]+(q[1]-a[1])/(b[1]-a[1])*(b[0]-a[0]))c=!c;return c}
+function crosses(a,b,c,d){const o=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return o(a,b,c)*o(a,b,d)<-1e-9&&o(c,d,a)*o(c,d,b)<-1e-9}
+/* menor distância entre os contornos; -1 se um entra no outro */
+function bodyGap(A,B,lim){
+  if(A.bb[0]-lim>B.bb[2]||B.bb[0]-lim>A.bb[2]||A.bb[1]-lim>B.bb[3]||B.bb[1]-lim>A.bb[3])return Infinity;
+  for(const[a,b]of A.segs)for(const[c,d]of B.segs)if(crosses(a,b,c,d))return -1;
+  let dmin=Infinity;
+  for(const[P,Q]of[[A,B],[B,A]]){let tested=false;
+    for(const v of P.pts){let d=Infinity;for(const[s0,s1]of Q.segs){const c=segPt(v,s0,s1);d=Math.min(d,Math.hypot(v[0]-c[0],v[1]-c[1]))}
+      dmin=Math.min(dmin,d);
+      // sem cruzamento, os vértices fora da divisa estão todos dentro ou todos fora: basta testar um
+      if(!tested&&d>1e-6){tested=true;if(inBody(Q,v))return -1}}}
+  return dmin}
+function marginOk(B,g){return B.bb[0]>=B.mar-0.01&&B.bb[1]>=B.mar-0.01&&B.bb[2]<=g.w-B.mar+0.01&&B.bb[3]<=g.h-B.mar+0.01}
+/* a peça q cabe na chapa sh sem invadir as outras (skip = índice dela mesma) */
+function fitsAt(sh,g,q,skip){const A=bodyOf(q);if(!marginOk(A,g))return false;
+  return sh.placed.every((o,i)=>{if(i===skip)return true;const B=bodyOf(o),need=Math.max(A.gap,B.gap);const d=bodyGap(A,B,need+0.02);return d>=need-0.01})}
+/* quanto a peça anda na direção u até encostar (a `espaço` mm de outra peça ou na margem) */
+function raySeg(p,u,a,b,g,o){const c=segPt(p,a,b),ex=p[0]-c[0],ey=p[1]-c[1],dist=Math.hypot(ex,ey);
+  if(dist<g+1e-7){if(dist>1e-7)return u[0]*ex+u[1]*ey<-1e-9?0:Infinity;return inBody(o,[p[0]+1e-3*u[0],p[1]+1e-3*u[1]])?0:Infinity}
+  let t=Infinity;
+  for(const q of[a,b]){const dx=p[0]-q[0],dy=p[1]-q[1],bq=u[0]*dx+u[1]*dy,disc=bq*bq-(dx*dx+dy*dy-g*g);if(disc>=0){const r=-bq-Math.sqrt(disc);if(r>=0)t=Math.min(t,r)}}
+  const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy;
+  if(l2>1e-18){const l=Math.sqrt(l2),n=[-dy/l,dx/l],den=u[0]*n[0]+u[1]*n[1];
+    if(Math.abs(den)>1e-12)for(const s of[g,-g]){const r=((a[0]-p[0])*n[0]+(a[1]-p[1])*n[1]+s)/den;
+      if(r>=0){const lam=((p[0]+r*u[0]-a[0])*dx+(p[1]+r*u[1]-a[1])*dy)/l2;if(lam>=0&&lam<=1)t=Math.min(t,r)}}}
+  return t}
+function sweepPts(A,O,u,g,t){for(const p of A.pts)for(const[s0,s1]of O.segs){t=Math.min(t,raySeg(p,u,s0,s1,g,O));if(t<=0)return 0}return t}
+function travel(sh,g,q,skip,u,lim){const A=bodyOf(q);
+  let t=Math.min(lim,u[0]<0?A.bb[0]-A.mar:u[0]>0?g.w-A.mar-A.bb[2]:u[1]<0?A.bb[1]-A.mar:g.h-A.mar-A.bb[3]);
+  sh.placed.forEach((o,i)=>{if(i===skip||t<=0)return;const B=bodyOf(o),need=Math.max(A.gap,B.gap);
+    const ex=[A.bb[0]-need+Math.min(0,u[0]*t),A.bb[1]-need+Math.min(0,u[1]*t),A.bb[2]+need+Math.max(0,u[0]*t),A.bb[3]+need+Math.max(0,u[1]*t)];
+    if(B.bb[0]>ex[2]||B.bb[2]<ex[0]||B.bb[1]>ex[3]||B.bb[3]<ex[1])return;
+    t=sweepPts(A,B,u,need,t);t=sweepPts(B,A,[-u[0],-u[1]],need,t)});
+  return Math.max(0,t-1e-6)}
+/* ímã: em cada eixo, encosta no que estiver mais perto (até SNAP_MM) */
+function magnet(sh,g,q,skip){const lim=SNAP_MM+1,near=t=>t<SNAP_MM;   // travel volta lim quando nada encosta até lá
+  for(const ax of[0,1]){const lo=travel(sh,g,q,skip,ax?[0,-1]:[-1,0],lim),hi=travel(sh,g,q,skip,ax?[0,1]:[1,0],lim);
+    const d=near(lo)&&(lo<=hi||!near(hi))?-lo:near(hi)?hi:0;if(ax)q.y+=d;else q.x+=d}}
+/* folga medida de novo depois de mexer à mão */
+function remeasure(key){const gr=S.res[key],g=S.groups[key];let gmin=Infinity,mmin=Infinity,ok=true;
+  for(const sh of gr.sheets){const B=sh.placed.map(bodyOf);
+    B.forEach((a,i)=>{const m=Math.min(a.bb[0],a.bb[1],g.w-a.bb[2],g.h-a.bb[3]);mmin=Math.min(mmin,m);ok=ok&&m>=a.mar-0.01;
+      for(const b of B.slice(i+1)){const need=Math.max(a.gap,b.gap),d=bodyGap(a,b,need+1);if(d===Infinity)continue;gmin=Math.min(gmin,Math.max(0,d));ok=ok&&d>=need-0.01}})}
+  gr.gapMin=Number.isFinite(gmin)?Math.round(gmin*100)/100:null;gr.marMin=Number.isFinite(mmin)?Math.round(mmin*100)/100:null;gr.gapOk=ok;gr.ext=null}
+function manPush(){MAN.undo.push(JSON.stringify(packNest()));if(MAN.undo.length>50)MAN.undo.shift();MAN.redo=[]}
+function manDone(key,msg){remeasure(key);S.pdf=null;render();if(msg)toast(msg,'ok')}
+function manRestore(from,to){if(!from.length||!S.res)return;to.push(JSON.stringify(packNest()));
+  try{const R=unpackNest(JSON.parse(from.pop()));for(const k in R)S.res[k]=R[k]}catch(e){toast('Não foi possível desfazer.','bad');return}
+  MAN.sel=null;for(const k in S.res)remeasure(k);S.pdf=null;render()}
+function placedOf(it,a,mi,x,y){const t=tf(it.rings,a,mi);return{it,rings:t.rings,w:t.w,h:t.h,x,y,a,mi}}
+function toTray(key,si,pi){const gr=S.res[key],q=gr.sheets[si].placed.splice(pi,1)[0];gr.fail=gr.fail||[];gr.failWhy=gr.failWhy||gr.fail.map(()=>'tamanho');gr.fail.push(q.it);gr.failWhy.push('manual');MAN.sel=null}
+function manualBar(gr){if(!S.snap)return'';
+  const tray=(gr.fail||[]).map((it,i)=>`<button type="button" class="tray-it" draggable="${S.manual?'true':'false'}" data-tray="${i}" title="${esc(it.name)}"><svg viewBox="-2 ${esc(-it.h-2)} ${esc(it.w+4)} ${esc(it.h+4)}" aria-hidden="true"><path d="${path(it.rings)}" fill="${partColor(it)}" fill-rule="evenodd"/></svg><span>${esc(it.name)}</span></button>`).join('');
+  return `<div class="manbar"><label class="f chk"><input type="checkbox" id="manOn" ${S.manual?'checked':''}> Ajuste manual</label>
+    ${S.manual?`<span class="man-hint">Arraste para mover · fora da chapa vai para a bandeja · R gira · M espelha · Delete tira · Alt sem ímã</span><button type="button" id="manUndo" ${MAN.undo.length?'':'disabled'}>Desfazer</button><button type="button" id="manRedo" ${MAN.redo.length?'':'disabled'}>Refazer</button>`:''}</div>
+    ${tray?`<div class="tray"><b>Bandeja</b><span>${S.manual?'arraste para uma chapa':'ligue o ajuste manual para colocar na chapa'}</span><div class="tray-list">${tray}</div></div>`:''}`}
+function svgPoint(svg,cx,cy){const m=svg.getScreenCTM();if(!m)return null;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());return[p.x,-p.y]}
+$('#stage').addEventListener('change',e=>{if(e.target.id==='manOn'){S.manual=e.target.checked;MAN.sel=null;renderCore()}});
+$('#stage').addEventListener('click',e=>{if(e.target.closest('#manUndo'))manRestore(MAN.undo,MAN.redo);else if(e.target.closest('#manRedo'))manRestore(MAN.redo,MAN.undo)});
+$('#stage').addEventListener('pointerdown',e=>{if(!S.manual||!S.res||e.button!==0)return;const el=e.target.closest('path.pc'),svg=e.target.closest('svg[data-si]');
+  if(!el||!svg){if(MAN.sel&&svg){MAN.sel=null;renderCore()}return}
+  const si=+svg.dataset.si,pi=+el.dataset.pi,q=S.res[S.tab].sheets[si].placed[pi],p0=svgPoint(svg,e.clientX,e.clientY);if(!q||!p0)return;
+  e.preventDefault();el.setPointerCapture(e.pointerId);
+  document.querySelectorAll('#stage path.pc.sel').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');MAN.sel={key:S.tab,si,pi};
+  MAN.drag={el,svg,si,pi,p0,x0:q.x,y0:q.y,dx:0,dy:0,moved:false,raf:0}});
+$('#stage').addEventListener('pointermove',e=>{const d=MAN.drag;if(!d)return;const p=svgPoint(d.svg,e.clientX,e.clientY);if(!p)return;
+  d.dx=p[0]-d.p0[0];d.dy=p[1]-d.p0[1];if(Math.hypot(d.dx,d.dy)>0.5)d.moved=true;
+  d.el.setAttribute('transform',`translate(${(d.x0+d.dx).toFixed(1)} ${(-(d.y0+d.dy)).toFixed(1)})`);
+  if(!d.raf)d.raf=requestAnimationFrame(()=>{d.raf=0;if(MAN.drag!==d)return;const sh=S.res[S.tab].sheets[d.si],q=sh.placed[d.pi];
+    d.el.classList.toggle('bad',!fitsAt(sh,S.groups[S.tab],{...q,x:d.x0+d.dx,y:d.y0+d.dy},d.pi))})});
+function endDrag(e,cancel){const d=MAN.drag;if(!d)return;MAN.drag=null;if(d.raf)cancelAnimationFrame(d.raf);
+  const key=S.tab,g=S.groups[key],sh=S.res[key].sheets[d.si],q=sh.placed[d.pi];
+  if(cancel||!d.moved){renderCore();return}
+  const nq={...q,x:d.x0+d.dx,y:d.y0+d.dy},b=bodyOf(nq);
+  if(b.bb[2]<0||b.bb[0]>g.w||b.bb[3]<0||b.bb[1]>g.h){manPush();toTray(key,d.si,d.pi);manDone(key,'Peça na bandeja.');return}   // fora da chapa
+  if(!fitsAt(sh,g,nq,d.pi)){toast('Ali a peça invade outra, o espaço ou a margem. Voltou para onde estava.','bad');renderCore();return}
+  if(!e.altKey)magnet(sh,g,nq,d.pi);
+  manPush();sh.placed[d.pi]=nq;manDone(key)}
+$('#stage').addEventListener('pointerup',e=>endDrag(e,false));
+$('#stage').addEventListener('pointercancel',e=>endDrag(e,true));
+/* bandeja -> chapa: arrastar e soltar (o navegador desenha a peça seguindo o cursor) */
+$('#stage').addEventListener('dragstart',e=>{const b=e.target.closest('[data-tray]');if(!b||!S.manual)return;e.dataTransfer.setData('text/plain','tray:'+b.dataset.tray);e.dataTransfer.effectAllowed='move'});
+$('#stage').addEventListener('dragover',e=>{if(S.manual&&e.target.closest('svg[data-si]'))e.preventDefault()});
+$('#stage').addEventListener('drop',e=>{const svg=e.target.closest('svg[data-si]'),t=e.dataTransfer.getData('text/plain');if(!svg||!S.manual||!t.startsWith('tray:'))return;e.preventDefault();
+  const key=S.tab,gr=S.res[key],g=S.groups[key],i=+t.slice(5),it=gr.fail[i],p=svgPoint(svg,e.clientX,e.clientY);if(!it||!p)return;
+  const sh=gr.sheets[+svg.dataset.si],t0=tf(it.rings,0,0),q=placedOf(it,0,0,p[0]-t0.w/2,p[1]-t0.h/2);
+  if(!fitsAt(sh,g,q,-1)){toast('Não cabe ali: invade outra peça, o espaço ou a margem.','bad');return}
+  if(!e.altKey)magnet(sh,g,q,-1);
+  manPush();gr.fail.splice(i,1);if(gr.failWhy)gr.failWhy.splice(i,1);sh.placed.push(q);MAN.sel={key,si:+svg.dataset.si,pi:sh.placed.length-1};manDone(key)});
+/* teclado: R gira (passo do giro da peça), M espelha, Delete tira da chapa, Esc solta, Ctrl+Z/Y */
+document.addEventListener('keydown',e=>{if(!S.manual||!S.res||mainEl.dataset.view==='produtos')return;const tg=e.target;if(tg&&(tg.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName)))return;
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='z'||e.key==='y'||e.key==='Z')){e.preventDefault();if(e.key==='y'||e.shiftKey)manRestore(MAN.redo,MAN.undo);else manRestore(MAN.undo,MAN.redo);return}
+  const s=MAN.sel;if(!s||s.key!==S.tab)return;const key=s.key,g=S.groups[key],sh=S.res[key].sheets[s.si],q=sh&&sh.placed[s.pi];if(!q)return;
+  const k=e.key.toLowerCase();
+  if(k==='escape'){MAN.sel=null;renderCore();return}
+  if(k==='delete'||k==='backspace'){e.preventDefault();manPush();toTray(key,s.si,s.pi);manDone(key,'Peça na bandeja.');return}
+  if(k!=='r'&&k!=='m')return;e.preventDefault();
+  const mode=q.it.rot==='auto'?String(S.snap.opt.rot):q.it.rot;
+  if(k==='r'&&(mode==='0'))return toast('Giro travado nesta peça (veio).','bad');
+  if(k==='m'&&!q.it.mirror)return toast('Espelhamento não liberado para esta peça.','bad');
+  const a=k==='r'?(q.a+(mode==='180'?180:90))%360:q.a,mi=k==='m'?(q.mi?0:1):q.mi,cx=q.x+q.w/2,cy=q.y+q.h/2,t0=tf(q.it.rings,a,mi);
+  const nq=placedOf(q.it,a,mi,cx-t0.w/2,cy-t0.h/2);
+  if(!fitsAt(sh,g,nq,s.pi))return toast('Girada ou espelhada ali, a peça invadiria outra, o espaço ou a margem.','bad');
+  manPush();sh.placed[s.pi]=nq;manDone(key)});
 document.addEventListener('input',e=>{const t=e.target,pe=t.closest('.part'),ge=t.closest('.grp');
   if(t.dataset.setF==='name'){const s=S.sets.find(x=>x.id===t.dataset.set);if(s)s.name=t.value;return}
   if(pe&&t.dataset.f){const p=S.parts[+pe.dataset.i],f=t.dataset.f;if(p.guest)return;
@@ -1315,7 +1436,7 @@ const nm=()=>safeName((($('#job').value||S.file)||'pecas')+'_'+S.tab);
    na aba aberta ou em todas as espessuras. */
 const xKeys=()=>$('#xScope').checked?Object.keys(S.res||{}):[S.tab];
 /* Chapas marcadas para exportar (S.xOff guarda as desmarcadas). O nome mantém o NN da ordem de corte. */
-const xIdx=key=>S.res[key].sheets.map((_,i)=>i).filter(i=>!S.xOff.has(key+'|'+i));
+const xIdx=key=>S.res[key].sheets.map((_,i)=>i).filter(i=>!S.xOff.has(key+'|'+i)&&S.res[key].sheets[i].placed.length);   // chapa esvaziada à mão não sai
 function renderXSheets(){const box=$('#xSheets');if(!S.res||!S.tab||!S.res[S.tab]){box.innerHTML='';return}
   const q=sheetSeq();
   box.innerHTML=xKeys().filter(k=>S.res[k]).map(k=>{const g=S.groups[k],L=S.res[k].sheets,on=xIdx(k).length;

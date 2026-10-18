@@ -7,6 +7,7 @@ fica com o lado maior paralelo à chapa."""
 import itertools, math, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine, nest
 from test_part_gap import poly_dist
 
@@ -55,6 +56,26 @@ class OrientTests(unittest.TestCase):
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
     def test_rust(self):
         self.check("rust")
+
+
+class JobPreviewTests(unittest.TestCase):
+    """A tarefa com prévia (o caminho da tela) passa pela mesma conversão, com e sem opções:
+    sem opções, a prévia derrubava o motor compilado e o encaixe caía no nest.py."""
+
+    @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
+    def test_job_keeps_rust_engine(self):
+        import time
+        items = [{"id": "L", "rings": L, "area": 1500, "mirror": False, "rot": "0", "gid": ""}] * 6
+        for extra in ({}, {"start": "tr", "dir": "row"}):
+            with self.subTest(**extra):
+                job = engine.start(dict({"seconds": 1, "gap": 2, "mar": 5, "rot": 90, "cs": 2,
+                                         "groups": {"G": {"w": W, "h": H, "items": items}}}, **extra), workers=2)
+                while job.ended is None:
+                    time.sleep(0.05)
+                st = job.status()
+                self.assertNotIn("error", st)
+                self.assertEqual(st["engine"], "rust")
+                self.assertEqual(sum(len(s) for s in st["result"]["G"]["sheets"]), 6)
 
 
 if __name__ == "__main__":
