@@ -260,15 +260,16 @@ $('#job').addEventListener('input',()=>{$('#job').dataset.touched='1'});
 function tf(rings,ang,mir){const a=ang*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
   let r=rings.map(q=>q.map(([x,y])=>{if(mir)x=-x;return[x*c-y*s,x*s+y*c]}));const b=bbox(r);return{rings:r.map(q=>q.map(([x,y])=>[x-b.x0,y-b.y0])),w:b.w,h:b.h}}
 function mask(rings,w,h,cs,r){
-  const W=Math.ceil(w/cs)+1+2*r,H=Math.ceil(h/cs)+1+2*r,m=new Uint8Array(W*H);
+  const W=Math.max(1,Math.ceil(w/cs-1e-6))+2*r,H=Math.max(1,Math.ceil(h/cs-1e-6))+2*r,m=new Uint8Array(W*H);
   for(let y=0;y<H;y++){const yy=(y-r+.5)*cs,xs=[];
     for(const q of rings)for(let i=0,n=q.length;i<n;i++){const a=q[i],b=q[(i+1)%n];if((a[1]>yy)!==(b[1]>yy))xs.push(a[0]+(yy-a[1])/(b[1]-a[1])*(b[0]-a[0]))}
     xs.sort((a,b)=>a-b);for(let k=0;k+1<xs.length;k+=2){const x0=Math.max(0,Math.round(xs[k]/cs-.5)+r),x1=Math.min(W-1,Math.round(xs[k+1]/cs-.5)+r);for(let x=x0;x<=x1;x++)m[y*W+x]=1}}
-  /* Além do miolo, marca toda célula que o contorno toca: pontas agudas entre duas faixas não escapam e o espaço pedido vira um mínimo. */
+  /* Além do miolo, marca toda célula que o contorno toca: pontas agudas entre duas faixas não escapam e o espaço pedido vira um mínimo.
+     Tocar = passar pelo interior da célula: lado exatamente na divisa não marca a vizinha (era uma célula a mais de folga). */
   for(const q of rings)for(let i=0,n=q.length;i<n;i++){const a=q[i],b=q[(i+1)%n],lo=Math.min(a[1],b[1]),hi=Math.max(a[1],b[1]);
-    for(let y=Math.max(0,Math.floor(lo/cs)+r),y1=Math.min(H-1,Math.floor(hi/cs)+r);y<=y1;y++){let xa=a[0],xb=b[0];
+    for(let y=Math.max(0,Math.floor(lo/cs+1e-6)+r),y1=Math.min(H-1,Math.ceil(hi/cs-1e-6)-1+r);y<=y1;y++){let xa=a[0],xb=b[0];
       if(lo!==hi){const b0=(y-r)*cs,ya=Math.max(lo,b0),yb=Math.min(hi,b0+cs);xa=a[0]+(ya-a[1])/(b[1]-a[1])*(b[0]-a[0]);xb=a[0]+(yb-a[1])/(b[1]-a[1])*(b[0]-a[0])}
-      for(let x=Math.max(0,Math.floor(Math.min(xa,xb)/cs)+r),x1=Math.min(W-1,Math.floor(Math.max(xa,xb)/cs)+r);x<=x1;x++)m[y*W+x]=1}}
+      for(let x=Math.max(0,Math.floor(Math.min(xa,xb)/cs+1e-6)+r),x1=Math.min(W-1,Math.ceil(Math.max(xa,xb)/cs-1e-6)-1+r);x<=x1;x++)m[y*W+x]=1}}
   if(r>0){const t=new Uint8Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(m[y*W+x])for(let k=Math.max(0,x-r);k<=Math.min(W-1,x+r);k++)t[y*W+k]=1;
     m.fill(0);for(let y=0;y<H;y++)if(t.subarray(y*W,y*W+W).some(v=>v))for(let x=0;x<W;x++)if(t[y*W+x])for(let k=Math.max(0,y-r);k<=Math.min(H-1,y+r);k++)m[k*W+x]=1}
   const runs=[];for(let y=0;y<H;y++){let x=0;while(x<W){if(m[y*W+x]){let s=x;while(x<W&&m[y*W+x])x++;runs.push([y,s,x])}else x++}}
@@ -303,6 +304,9 @@ function nestGroup(g,items,o,order){
   const cs=o.cs,r=Math.ceil(gmin/2/cs),W=Math.floor((g.w-2*mmin)/cs),H=Math.floor((g.h-2*mmin)/cs),sheets=[],fail=[],failWhy=[];
   const rOf=it=>Math.max(r,Math.ceil(ownMm(it.gap,o.gap)/cs-1e-9)-r),eOf=it=>Math.max(0,Math.ceil((ownMm(it.mar,o.mar)-mmin)/cs-1e-9));
   if(W<1||H<1) return {sheets,fail:order.slice(),failWhy:order.map(()=>'tamanho')};
+  /* a folga em volta da peça pode passar da área útil: a chapa ganha P células de cada lado e a margem real fica a pedida.
+     shortcut: sem a compactação exata dos motores do servidor; espaço fora do múltiplo da grade e peça girada sobram folga. */
+  const P=Math.max(0,...order.map(rOf)),Wp=W+2*P,Hp=H+2*P;
   const rules=o.rules||{mix:true,isolate:[],together:[],forbid:[]};
   const together=new Set(rules.together||[]), opened=new Map();
   const cache=new Map(),mk=(it,a,mi)=>{const k=it.id+'|'+a+'|'+mi;if(!cache.has(k)){const t=tf(it.rings,a,mi);cache.set(k,{...t,m:mask(o.fill===false?[t.rings[0]]:t.rings,t.w,t.h,cs,rOf(it))})}return cache.get(k)};
@@ -320,7 +324,7 @@ function nestGroup(g,items,o,order){
     for(const si of tries){if(put)break;
       if(si===sheets.length){
         if(together.has(gid)&&opened.has(gid)){fail.push(it);failWhy.push('junto');put=true;break}
-        sheets.push({W,H,occ:new Uint8Array(W*H),placed:[],gids:new Set()});
+        sheets.push({W:Wp,H:Hp,occ:new Uint8Array(Wp*Hp),placed:[],gids:new Set()});
       }
       const sh=sheets[si];
       if(together.has(gid)&&opened.has(gid)&&si!==opened.get(gid)) continue;
@@ -328,11 +332,11 @@ function nestGroup(g,items,o,order){
         if(si===sheets.length-1&&sh.placed.length===0){sheets.pop();fail.push(it);failWhy.push('tamanho');put=true}
         continue;
       }
-      let best=null;const ri=rOf(it),e=eOf(it);
-      for(const a of angsOf(it))for(const mi of it.mirror?[0,1]:[0]){const c=mk(it,a,mi);if(c.m.W+2*e>W||c.m.H+2*e>H)continue;const sp=findSpot(sh,c.m,best?Math.ceil(best.sc/1e5)-c.m.W:1e9,e);if(!sp)continue;
+      let best=null;const ri=rOf(it),e=eOf(it)+P-ri;
+      for(const a of angsOf(it))for(const mi of it.mirror?[0,1]:[0]){const c=mk(it,a,mi);if(c.m.W+2*e>Wp||c.m.H+2*e>Hp)continue;const sp=findSpot(sh,c.m,best?Math.ceil(best.sc/1e5)-c.m.W:1e9,e);if(!sp)continue;
         const sc=(sp[0]+c.m.W)*1e5+sp[1];if(!best||sc<best.sc)best={sc,a,mi,c,sp}}
-      if(best){const{c,sp}=best;for(const[y,x0,x1]of c.m.runs)sh.occ.fill(1,(sp[1]+y)*W+sp[0]+x0,(sp[1]+y)*W+sp[0]+x1);
-        sh.placed.push({it,rings:c.rings,x:mmin+(sp[0]+ri)*cs,y:mmin+(sp[1]+ri)*cs,w:c.w,h:c.h,a:best.a,mi:best.mi});
+      if(best){const{c,sp}=best;for(const[y,x0,x1]of c.m.runs)sh.occ.fill(1,(sp[1]+y)*Wp+sp[0]+x0,(sp[1]+y)*Wp+sp[0]+x1);
+        sh.placed.push({it,rings:c.rings,x:mmin+(sp[0]+ri-P)*cs,y:mmin+(sp[1]+ri-P)*cs,w:c.w,h:c.h,a:best.a,mi:best.mi});
         sh.gids.add(gid);if(together.has(gid)&&!opened.has(gid))opened.set(gid,si);put=true;
         if(it.product){const q=span.get(it.product)||[si,si];span.set(it.product,[Math.min(q[0],si),Math.max(q[1],si)])}}
       else if(si===sheets.length-1&&sh.placed.length===0){sheets.pop();fail.push(it);failWhy.push('tamanho');put=true}
@@ -357,7 +361,7 @@ let JOB=null;
 function decodeNest(R,byId){const out={};
   for(const k in R){
     const why=Array.isArray(R[k].fail_why)&&R[k].fail_why.length===R[k].fail.length?R[k].fail_why:R[k].fail.map(()=>'tamanho');
-    out[k]={fail:R[k].fail.map(i=>byId[i]),failWhy:why,sheets:R[k].sheets.map(sh=>({placed:sh.map(p=>{const it=byId[p.id],t=tf(it.rings,p.a,p.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:p.x,y:p.y,a:p.a,mi:p.mi}})})),ext:R[k].extent,workers:R[k].workers,iters:R[k].iters,engine:R[k].engine,stopped:!!R[k].stopped};
+    out[k]={fail:R[k].fail.map(i=>byId[i]),failWhy:why,sheets:R[k].sheets.map(sh=>({placed:sh.map(p=>{const it=byId[p.id],t=tf(it.rings,p.a,p.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:p.x,y:p.y,a:p.a,mi:p.mi}})})),ext:R[k].extent,gapMin:R[k].gap_min,marMin:R[k].mar_min,gapOk:R[k].gap_ok,workers:R[k].workers,iters:R[k].iters,engine:R[k].engine,stopped:!!R[k].stopped};
   }
   return out}
 function progShow(elapsed,total,text){$('#prog').hidden=false;$('#progBar').style.width=Math.max(0,Math.min(100,total?elapsed/total*100:0))+'%';$('#progTxt').textContent=text}
@@ -410,9 +414,9 @@ function takeSnap(o,engine){
 /* ---------- encaixe salvo no projeto ---------- */
 /* Só posições são gravadas (peça, x, y, ângulo, espelho); o contorno é refeito a partir da peça ao abrir. */
 const nestSig=()=>{const G=groupsOf();return JSON.stringify([S.parts.filter(p=>p.on).map(p=>[p.id,p.qty,p.mat,p.th,p.mirror,p.rot,p.sig]),Object.keys(G).sort().map(k=>[k,(S.groups[k]||{}).w,(S.groups[k]||{}).h])])};
-function packNest(){const o={};for(const k in S.res){const g=S.res[k];o[k]={sheets:g.sheets.map(sh=>sh.placed.map(q=>({id:q.it.id,x:q.x,y:q.y,a:q.a,mi:q.mi?1:0}))),fail:(g.fail||[]).map(p=>p.id),failWhy:g.failWhy||[],ext:g.ext||null,workers:g.workers||null,iters:g.iters||0}}return o}
+function packNest(){const o={};for(const k in S.res){const g=S.res[k];o[k]={sheets:g.sheets.map(sh=>sh.placed.map(q=>({id:q.it.id,x:q.x,y:q.y,a:q.a,mi:q.mi?1:0}))),fail:(g.fail||[]).map(p=>p.id),failWhy:g.failWhy||[],ext:g.ext||null,gapMin:g.gapMin??null,marMin:g.marMin??null,gapOk:g.gapOk??null,workers:g.workers||null,iters:g.iters||0}}return o}
 function unpackNest(R){const byId=new Map(S.parts.map(p=>[p.id,p])),need=id=>{const it=byId.get(id);if(!it)throw Error('peça ausente');return it},o={};
-  for(const k in R){const g=R[k];o[k]={sheets:g.sheets.map(sh=>({placed:sh.map(q=>{const it=need(q.id),t=tf(it.rings,q.a,q.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:q.x,y:q.y,a:q.a,mi:q.mi}})})),fail:g.fail.map(need),failWhy:g.failWhy||[],ext:g.ext||undefined,workers:g.workers||undefined,iters:g.iters||0}}
+  for(const k in R){const g=R[k];o[k]={sheets:g.sheets.map(sh=>({placed:sh.map(q=>{const it=need(q.id),t=tf(it.rings,q.a,q.mi);return{it,rings:t.rings,w:t.w,h:t.h,x:q.x,y:q.y,a:q.a,mi:q.mi}})})),fail:g.fail.map(need),failWhy:g.failWhy||[],ext:g.ext||undefined,gapMin:g.gapMin??undefined,marMin:g.marMin??undefined,gapOk:g.gapOk??undefined,workers:g.workers||undefined,iters:g.iters||0}}
   return o}
 /* Definição de encaixe guardada com o encaixe salvo: volta para os campos de Encaixar ao abrir. */
 function applySnap(sn){if(!sn||!sn.opt)return;const o=sn.opt;
@@ -851,11 +855,14 @@ function renderCore(){
   $('#nestInfo').className='msg'+(old?' w':'');$('#nestInfo').textContent=sv?'Encaixe salvo em '+whenLabel(sv.savedAt)+' · '+sv.sheets+' chapa(s).'+(old?' As peças ou chapas mudaram desde então: ele não pode mais ser aberto.':''):'Nenhum encaixe salvo neste projeto.';
   if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else stage.innerHTML='<div class="empty"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</div>';return}
   const gr=R[S.tab],g=S.groups[S.tab];let tot=0,ar=0,ns=0;Object.keys(R).forEach(k=>{ns+=R[k].sheets.length;const gg=S.groups[k];ar+=R[k].sheets.length*gg.w*gg.h;tot+=used(R[k])});
-  $('#kpi').innerHTML=ns?`<b>${ns}</b> chapa${ns>1?'s':''} · aproveitamento <b>${(tot/ar*100).toFixed(1)}%</b>`:`<b>0</b> chapas · nada encaixado`;
+  /* folga medida pelo motor do servidor depois da compactação (o motor do navegador não mede) */
+  const fol=gr.gapMin!=null?` · folga medida <b>${esc(nfmt(gr.gapMin,2))} mm</b>`+(gr.marMin!=null?` · margem <b>${esc(nfmt(gr.marMin,2))} mm</b>`:''):'';
+  $('#kpi').innerHTML=(ns?`<b>${ns}</b> chapa${ns>1?'s':''} · aproveitamento <b>${(tot/ar*100).toFixed(1)}%</b>`:`<b>0</b> chapas · nada encaixado`)+fol;
   const nJunto=(gr.failWhy||[]).filter(w=>w==='junto').length,nSize=(gr.fail||[]).length-nJunto;
   let warn='';
   if(nSize) warn+=`${nSize} peça(s) não cabem na chapa de ${g.w}×${g.h} mm.`;
   if(nJunto) warn+=(warn?' ':'')+`${nJunto} peça(s) não couberam na mesma chapa do conjunto.`;
+  if(gr.gapOk===false) warn+=(warn?' ':'')+'A folga medida ficou abaixo do espaço ou da margem pedidos. Confira antes de cortar.';
   const stage=$('#stage'),sig=(S.tab||'')+':'+gr.sheets.map(sh=>sh.placed.length).join(','),done=S.snap?'1':'';
   const play=stage.dataset.sheetSig!==sig||(done==='1'&&stage.dataset.sheetDone!=='1');
   stage.dataset.sheetSig=sig;stage.dataset.sheetDone=done;stage.classList.remove('sheets-in');

@@ -134,8 +134,9 @@ class Mask:
     __slots__ = ("W", "H", "rows", "cells", "scan")
 
     def __init__(self, rings, w, h, cs, r):
-        W = math.ceil(w / cs) + 1 + 2 * r
-        H = math.ceil(h / cs) + 1 + 2 * r
+        # células [0, ceil(w/cs)) cobrem a peça; nenhuma coluna ou linha de sobra
+        W = max(1, math.ceil(w / cs - 1e-6)) + 2 * r
+        H = max(1, math.ceil(h / cs - 1e-6)) + 2 * r
         rows = [0] * H
         cross = [[] for _ in range(H)]
         for q in rings:
@@ -162,8 +163,11 @@ class Mask:
             for i in range(n):
                 a, b = q[i], q[(i + 1) % n]
                 lo, hi = (a[1], b[1]) if a[1] < b[1] else (b[1], a[1])
-                y = max(0, math.floor(lo / cs) + r)
-                y1 = min(H - 1, math.floor(hi / cs) + r)
+                # célula tocada = o contorno passa pelo seu interior: um lado que cai
+                # exatamente na divisa não marca a célula vizinha (era uma célula a mais
+                # de folga em toda peça, e espaço 0 nunca acontecia)
+                y = max(0, math.floor(lo / cs + 1e-6) + r)
+                y1 = min(H - 1, math.ceil(hi / cs - 1e-6) - 1 + r)
                 while y <= y1:
                     if lo == hi:
                         xa, xb = a[0], b[0]
@@ -172,8 +176,8 @@ class Mask:
                         ya, yb = max(lo, b0), min(hi, b0 + cs)
                         xa = a[0] + (ya - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
                         xb = a[0] + (yb - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
-                    x0 = max(0, math.floor(min(xa, xb) / cs) + r)
-                    x1 = min(W - 1, math.floor(max(xa, xb) / cs) + r)
+                    x0 = max(0, math.floor(min(xa, xb) / cs + 1e-6) + r)
+                    x1 = min(W - 1, math.ceil(max(xa, xb) / cs - 1e-6) - 1 + r)
                     if x1 >= x0:
                         edge[y] |= ((1 << (x1 - x0 + 1)) - 1) << x0
                     y += 1
@@ -212,10 +216,11 @@ def _or(seq):
 
 
 class Sheet:
-    __slots__ = ("W", "H", "occ", "cov", "placed", "extent", "gids", "used", "memo", "top")
+    __slots__ = ("W", "H", "occ", "cov", "placed", "extent", "gids", "used", "memo", "top", "pad")
 
-    def __init__(self, W, H):
+    def __init__(self, W, H, pad=0):
         self.W, self.H = W, H
+        self.pad = pad
         self.occ = [0] * H
         self.cov = [dict() for _ in range(H)]
         self.placed = []
@@ -388,6 +393,10 @@ def pack(order, g, opt, cache, halt=None):
     sheets, fail, why = [], [], []
     if W < 1 or H < 1:
         return sheets, [it["uid"] for it in order], ["tamanho"] * len(order)
+    # A folga em volta da peça (r células) pode passar da área útil: a chapa ganha `pad`
+    # células de cada lado e a margem real fica igual à pedida.
+    pad = max((item_cells(it, opt)[0] for it in order), default=0)
+    Wp, Hp = W + 2 * pad, H + 2 * pad
     opened = {}
     # "x": menor avanço no comprimento (clássico). "box": menor retângulo ocupado,
     # que deita peças longas e finas e as empilha em vez de incliná-las.
@@ -409,6 +418,7 @@ def pack(order, g, opt, cache, halt=None):
         gid = str(it.get("gid") or "")
         angs, gene = it["angs"], it.get("gene", 0)
         r, rb, edge = item_cells(it, opt)
+        edge += pad - r
         placed = False
         n0 = len(sheets)
         prod = it.get("prod") or ""
@@ -426,7 +436,7 @@ def pack(order, g, opt, cache, halt=None):
                     why.append("junto")
                     placed = True
                     break
-                sheets.append(Sheet(W, H))
+                sheets.append(Sheet(Wp, Hp, pad))
             sh = sheets[si]
             if gid in together and gid in opened and si != opened[gid]:
                 continue
@@ -447,18 +457,18 @@ def pack(order, g, opt, cache, halt=None):
                         rings, w, h = transform(it["rings"], a, mi)
                         c = cache[k] = (Mask(rings, w, h, cs, r), w, h, Mask(rings, w, h, cs, rb) if rb != r else None)
                     m = c[0]
-                    if m.W + 2 * edge > W or m.H + 2 * edge > H:
+                    if m.W + 2 * edge > Wp or m.H + 2 * edge > Hp:
                         continue
                     last = sh.memo.get(k)
                     if last is False:
                         continue
-                    if sh.used + m.cells > W * H:
+                    if sh.used + m.cells > Wp * Hp:
                         sh.memo[k] = False
                         continue
-                    cap = W if box else ((cands[gene][0][0] - m.W + 1) if len(cands) > gene else W)
+                    cap = Wp if box else ((cands[gene][0][0] - m.W + 1) if len(cands) > gene else Wp)
                     sp = sh.find(m, cap, last, edge)
                     if sp is None:
-                        if cap >= W:
+                        if cap >= Wp:
                             sh.memo[k] = False  # busca completa: não cabe mais nesta chapa
                         continue
                     sh.memo[k] = sp
@@ -479,7 +489,7 @@ def pack(order, g, opt, cache, halt=None):
                     lo, hi = span.get(prod, (si, si))
                     span[prod] = (min(lo, si), max(hi, si))
                 sh.placed.append(
-                    (it["uid"], it["id"], a, mi, opt["mar"] + (sp[0] + r) * cs, opt["mar"] + (sp[1] + r) * cs)
+                    (it["uid"], it["id"], a, mi, opt["mar"] + (sp[0] + r) * cs - pad * cs, opt["mar"] + (sp[1] + r) * cs - pad * cs)
                 )
                 placed = True
                 break
@@ -636,8 +646,186 @@ def nest_group(g, items, opt, seconds, seed=1, crit="x", halt=None):
         "fail": [items[u]["id"] for u in fail],
         "fail_why": why,
         "iters": it1 + it2,
-        "extent": [round(mar + sh.extent * cs) for sh in sheets],
+        "extent": [round(mar + (sh.extent - sh.pad) * cs) for sh in sheets],
     }
+
+
+# ---------- compactação exata (mesmo método do motor compilado) ----------
+#
+# A grade garante a folga mínima, mas arredonda para cima: peça girada fica em escada e
+# espaço fora do múltiplo da grade sobra. No fim, cada peça (na ordem em que entrou)
+# desliza para o canto de início até ficar a exatamente `espaço` mm das vizinhas e
+# `margem` mm da borda, com a distância real entre os contornos.
+
+
+class _Body:
+    __slots__ = ("pts", "segs", "bb", "gap", "mar", "dx", "dy")
+
+    def __init__(self, rings, x, y, gap, mar):
+        self.pts, self.segs = [], []
+        for r in rings:
+            n = len(r)
+            for i in range(n):
+                a = (r[i][0] + x, r[i][1] + y)
+                b = (r[(i + 1) % n][0] + x, r[(i + 1) % n][1] + y)
+                self.pts.append(a)
+                self.segs.append((a, b))
+        xs = [p[0] for p in self.pts]
+        ys = [p[1] for p in self.pts]
+        self.bb = [min(xs), min(ys), max(xs), max(ys)]
+        self.gap, self.mar, self.dx, self.dy = gap, mar, 0.0, 0.0
+
+    def shift(self, dx, dy):
+        self.pts = [(p[0] + dx, p[1] + dy) for p in self.pts]
+        self.segs = [((a[0] + dx, a[1] + dy), (b[0] + dx, b[1] + dy)) for a, b in self.segs]
+        self.bb = [self.bb[0] + dx, self.bb[1] + dy, self.bb[2] + dx, self.bb[3] + dy]
+        self.dx += dx
+        self.dy += dy
+
+    def inside(self, q):
+        """Par ou ímpar: o ponto está dentro do contorno (furos contam como fora)."""
+        c = False
+        for a, b in self.segs:
+            if (a[1] > q[1]) != (b[1] > q[1]) and q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]):
+                c = not c
+        return c
+
+
+def _seg_point(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    l2 = dx * dx + dy * dy
+    t = min(1.0, max(0.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) if l2 > 0 else 0.0
+    return (a[0] + t * dx, a[1] + t * dy)
+
+
+def _ray_seg(p, u, a, b, g, o):
+    """Quanto o ponto p anda na direção u (unitária) até chegar a g mm do segmento ab de `o`."""
+    c = _seg_point(p, a, b)
+    ex, ey = p[0] - c[0], p[1] - c[1]
+    dist = math.hypot(ex, ey)
+    if dist < g + 1e-7:
+        if dist > 1e-7:
+            # na folga: só para se estiver se aproximando (a distância a um segmento,
+            # ao longo de uma reta, é convexa: afastando, não volta a diminuir)
+            return 0.0 if u[0] * ex + u[1] * ey < -1e-9 else math.inf
+        # encostado (espaço 0): para se o passo seguinte entra na outra peça
+        return 0.0 if o.inside((p[0] + 1e-3 * u[0], p[1] + 1e-3 * u[1])) else math.inf
+    # fora da cápsula (segmento engordado por g): primeira entrada pelos semicírculos
+    # das pontas ou pelas duas retas paralelas ao segmento
+    t = math.inf
+    for q in (a, b):
+        dx, dy = p[0] - q[0], p[1] - q[1]
+        bq = u[0] * dx + u[1] * dy
+        disc = bq * bq - (dx * dx + dy * dy - g * g)
+        if disc >= 0:
+            r = -bq - math.sqrt(disc)
+            if r >= 0:
+                t = min(t, r)
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    l2 = dx * dx + dy * dy
+    if l2 > 1e-18:
+        ln = math.sqrt(l2)
+        n = (-dy / ln, dx / ln)
+        den = u[0] * n[0] + u[1] * n[1]
+        if abs(den) > 1e-12:
+            for s in (g, -g):
+                r = ((a[0] - p[0]) * n[0] + (a[1] - p[1]) * n[1] + s) / den
+                if r >= 0:
+                    lam = ((p[0] + r * u[0] - a[0]) * dx + (p[1] + r * u[1] - a[1]) * dy) / l2
+                    if 0 <= lam <= 1:
+                        t = min(t, r)
+    return t
+
+
+def _sweep_pts(a, o, u, g, t):
+    """Quanto os vértices de `a` andam em u até chegar a g mm do contorno de `o`, até t."""
+    for p in a.pts:
+        x0, x1 = min(p[0], p[0] + u[0] * t) - g, max(p[0], p[0] + u[0] * t) + g
+        y0, y1 = min(p[1], p[1] + u[1] * t) - g, max(p[1], p[1] + u[1] * t) + g
+        for s0, s1 in o.segs:
+            if max(s0[0], s1[0]) < x0 or min(s0[0], s1[0]) > x1 or max(s0[1], s1[1]) < y0 or min(s0[1], s1[1]) > y1:
+                continue
+            t = min(t, _ray_seg(p, u, s0, s1, g, o))
+            if t <= 0:
+                return 0.0
+    return t
+
+
+def _slide(bodies, i, axis):
+    """Quanto a peça i pode deslizar para trás no eixo (0 = x, 1 = y)."""
+    a = bodies[i]
+    u = (-1.0, 0.0) if axis == 0 else (0.0, -1.0)
+    t = a.bb[axis] - a.mar
+    for j, o in enumerate(bodies):
+        if t <= 1e-6:
+            return 0.0
+        if j == i:
+            continue
+        g = max(a.gap, o.gap)
+        # só quem está no caminho: na faixa da peça (com a folga) e à frente dela
+        if o.bb[1 - axis] - g >= a.bb[3 - axis] or o.bb[3 - axis] + g <= a.bb[1 - axis]:
+            continue
+        if o.bb[axis] - g >= a.bb[axis + 2] or o.bb[axis + 2] + g <= a.bb[axis] - t:
+            continue
+        t = _sweep_pts(a, o, u, g, t)
+        t = _sweep_pts(o, a, (-u[0], -u[1]), g, t)
+    return max(0.0, t - 1e-6)
+
+
+def _body_dist(a, o):
+    d = math.inf
+    for p, q in ((a, o), (o, a)):
+        for v in p.pts:
+            for s0, s1 in q.segs:
+                c = _seg_point(v, s0, s1)
+                d = min(d, math.hypot(v[0] - c[0], v[1] - c[1]))
+    return d
+
+
+def compact(res, items, opt, g):
+    """Aproxima as peças até a folga exata e anota a folga medida no resultado do grupo
+    (gap_min, mar_min, gap_ok). Muda só x e y; a chapa e a ordem ficam."""
+    # shortcut: Python puro, O(vértices²) por par vizinho; com peças de muitos vértices
+    # fica lento (segundos). É o motor de reserva; o compilado faz o mesmo bem mais rápido.
+    by_id = {}
+    for it in items:
+        by_id.setdefault(it["id"], (it["rings"], _mm(it.get("gap"), opt["gap"]), _mm(it.get("mar"), opt["mar"])))
+    gmin, mmin, ok = math.inf, math.inf, True
+    for si, sheet in enumerate(res["sheets"]):
+        bodies = []
+        for q in sheet:
+            rings, gap, mar = by_id[q["id"]]
+            bodies.append(_Body(transform(rings, q["a"], q["mi"])[0], q["x"], q["y"], gap, mar))
+        for _ in range(8):
+            moved = 0.0
+            for i in range(len(bodies)):
+                for axis in (0, 1):
+                    d = _slide(bodies, i, axis)
+                    if d > 1e-6:
+                        bodies[i].shift(-d, 0.0) if axis == 0 else bodies[i].shift(0.0, -d)
+                        moved += d
+            if moved < 0.01:
+                break
+        for q, b in zip(sheet, bodies):
+            q["x"] += b.dx
+            q["y"] += b.dy
+        for i, a in enumerate(bodies):
+            m = min(a.bb[0], a.bb[1], g["w"] - a.bb[2], g["h"] - a.bb[3])
+            mmin = min(mmin, m)
+            ok = ok and m >= a.mar - 0.01
+            for o in bodies[i + 1:]:
+                gg = max(a.gap, o.gap)
+                if o.bb[0] - gg - 1 > a.bb[2] or a.bb[0] - gg - 1 > o.bb[2] or o.bb[1] - gg - 1 > a.bb[3] or a.bb[1] - gg - 1 > o.bb[3]:
+                    continue
+                d = _body_dist(a, o)
+                gmin = min(gmin, d)
+                ok = ok and d >= gg - 0.01
+        if si < len(res.get("extent") or []):
+            res["extent"][si] = round(max((b.bb[2] for b in bodies), default=0))
+    res["gap_min"] = round(gmin, 2) if math.isfinite(gmin) else None
+    res["mar_min"] = round(mmin, 2) if math.isfinite(mmin) else None
+    res["gap_ok"] = ok
+    return res
 
 
 def _worker(args):
@@ -742,14 +930,14 @@ def nest_all(payload, pool=None, workers=1, stop_file=None):
             if not res:
                 out[k] = _none(v["items"])
                 continue
-            out[k] = min(res, key=_key)
+            out[k] = compact(min(res, key=_key), v["items"], opt, g)
             out[k]["iters"] = sum(r["iters"] for r in res)
             out[k]["workers"] = 1
             continue
         # metade dos núcleos com cada critério de posição; fica a melhor solução
         futs = [pool.submit(_worker, (g, v["items"], opt, share, 1 + 97 * n, "box" if n % 2 else "x", deadline, stop_file or "")) for n in range(workers)]
         res = [f.result() for f in futs]
-        best = min(res, key=_key)
+        best = compact(min(res, key=_key), v["items"], opt, g)
         best["iters"] = sum(r["iters"] for r in res)
         best["workers"] = workers
         out[k] = best

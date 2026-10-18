@@ -265,8 +265,9 @@ fn merge(iv: &mut Vec<(i64, i64)>) {
 }
 
 fn build_mask(rings: &[Ring], w: f64, h: f64, cs: f64, r: usize) -> Mask {
-    let ww = (w / cs).ceil() as i64 + 1 + 2 * r as i64;
-    let hh = (h / cs).ceil() as i64 + 1 + 2 * r as i64;
+    // células [0, ceil(w/cs)) cobrem a peça; nenhuma coluna ou linha de sobra
+    let ww = ((w / cs - 1e-6).ceil() as i64).max(1) + 2 * r as i64;
+    let hh = ((h / cs - 1e-6).ceil() as i64).max(1) + 2 * r as i64;
     let rf = r as f64;
     let mut cross: Vec<Vec<f64>> = vec![Vec::new(); hh as usize];
     for q in rings {
@@ -298,8 +299,11 @@ fn build_mask(rings: &[Ring], w: f64, h: f64, cs: f64, r: usize) -> Mask {
         for i in 0..n {
             let (a, b) = (q[i], q[(i + 1) % n]);
             let (lo, hi) = if a.1 < b.1 { (a.1, b.1) } else { (b.1, a.1) };
-            let mut y = ((lo / cs).floor() as i64 + ri).max(0);
-            let y1 = ((hi / cs).floor() as i64 + ri).min(hh - 1);
+            // célula tocada = o contorno passa pelo seu interior: um lado que cai
+            // exatamente na divisa não marca a célula vizinha (era uma célula a mais
+            // de folga em toda peça, e espaço 0 nunca acontecia)
+            let mut y = ((lo / cs + 1e-6).floor() as i64 + ri).max(0);
+            let y1 = ((hi / cs - 1e-6).ceil() as i64 - 1 + ri).min(hh - 1);
             while y <= y1 {
                 let (xa, xb) = if lo == hi {
                     (a.0, b.0)
@@ -308,8 +312,8 @@ fn build_mask(rings: &[Ring], w: f64, h: f64, cs: f64, r: usize) -> Mask {
                     let (ya, yb) = (lo.max(b0), hi.min(b0 + cs));
                     (a.0 + (ya - a.1) / (b.1 - a.1) * (b.0 - a.0), a.0 + (yb - a.1) / (b.1 - a.1) * (b.0 - a.0))
                 };
-                let x0 = ((xa.min(xb) / cs).floor() as i64 + ri).max(0);
-                let x1 = ((xa.max(xb) / cs).floor() as i64 + ri).min(ww - 1);
+                let x0 = ((xa.min(xb) / cs + 1e-6).floor() as i64 + ri).max(0);
+                let x1 = ((xa.max(xb) / cs - 1e-6).ceil() as i64 - 1 + ri).min(ww - 1);
                 if x1 >= x0 {
                     edge[y as usize].push((x0, x1));
                 }
@@ -693,6 +697,10 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
         return Res { sheets: Vec::new(), fail: order.iter().map(|e| e.uid).collect(), why: vec!["tamanho"; order.len()] };
     }
     let (w, h) = (wf as usize, hf as usize);
+    // A folga em volta da peça (r células) pode passar da área útil: a chapa ganha `pad`
+    // células de cada lado e a margem real fica igual à pedida.
+    let pad = order.iter().map(|e| item_cells(&items[e.uid], opt).0).max().unwrap_or(0);
+    let (wp, hp) = (w + 2 * pad, h + 2 * pad);
     let rules = opt.rules;
     // ordem do planejamento: a busca troca peças à vontade, mas os produtos entram na sequência da lista
     let sorted: Vec<Ent>;
@@ -712,6 +720,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
     for e in order {
         let it = &items[e.uid];
         let (r, rb, edge) = item_cells(it, opt);
+        let edge = edge + pad - r;
         let gid = it.gid;
         let angs: &[f64] = if e.fine { &fine[e.uid] } else { &it.angs };
         let gene = e.gene as usize;
@@ -743,7 +752,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                     placed = true;
                     break;
                 }
-                sheets.push(Sheet::new(w, h));
+                sheets.push(Sheet::new(wp, hp));
             }
             if tog && opened.get(&gid).map_or(false, |&o| o != si) {
                 continue;
@@ -777,7 +786,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                         }
                     };
                     let m = &cache.masks[mid];
-                    if m.w + 2 * edge > w || m.h + 2 * edge > h {
+                    if m.w + 2 * edge > wp || m.h + 2 * edge > hp {
                         continue;
                     }
                     if sh.memo.len() <= mid {
@@ -788,15 +797,15 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                         Memo::At(x, y) => Some((x, y)),
                         Memo::Unknown => None,
                     };
-                    if sh.used + m.cells > (w * h) as u64 {
+                    if sh.used + m.cells > (wp * hp) as u64 {
                         sh.memo[mid] = Memo::Never;
                         continue;
                     }
-                    let cap: i64 = if opt.boxed || cands.len() <= gene { w as i64 } else { cands[gene].key[0] as i64 - m.w as i64 + 1 };
+                    let cap: i64 = if opt.boxed || cands.len() <= gene { wp as i64 } else { cands[gene].key[0] as i64 - m.w as i64 + 1 };
                     let sp = match sh.find(m, cap, last, &mut forb, edge) {
                         Some(sp) => sp,
                         None => {
-                            if cap >= w as i64 {
+                            if cap >= wp as i64 {
                                 sh.memo[mid] = Memo::Never; // busca completa: não cabe mais nesta chapa
                             }
                             continue;
@@ -829,8 +838,8 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
                     uid: e.uid,
                     a: c.a,
                     mi: c.mi,
-                    x: opt.mar + (c.sp.0 + r) as f64 * cs,
-                    y: opt.mar + (c.sp.1 + r) as f64 * cs,
+                    x: opt.mar + (c.sp.0 + r) as f64 * cs - pad as f64 * cs,
+                    y: opt.mar + (c.sp.1 + r) as f64 * cs - pad as f64 * cs,
                 });
                 placed = true;
                 break;
@@ -848,7 +857,7 @@ fn pack(order: &[Ent], items: &[Item], fine: &[Vec<f64>], g: (f64, f64), opt: &O
             why.push("tamanho");
         }
     }
-    Res { sheets: sheets.into_iter().map(|s| SheetOut { placed: s.placed, extent: s.extent }).collect(), fail, why }
+    Res { sheets: sheets.into_iter().map(|s| SheetOut { placed: s.placed, extent: s.extent.saturating_sub(pad) }).collect(), fail, why }
 }
 
 // ---------- melhor solução do grupo (compartilhada entre os núcleos) ----------
@@ -1100,6 +1109,231 @@ fn nest_group(g: (f64, f64), items: &[Item], base: &Base, seconds: f64, seed: u6
     it1 + it2
 }
 
+// ---------- compactação exata ----------
+//
+// A grade garante a folga mínima, mas arredonda para cima: peça girada fica em escada e
+// espaço fora do múltiplo da grade sobra. No fim, cada peça (na ordem em que entrou)
+// desliza para o canto de início até ficar a exatamente `espaço` mm das vizinhas e
+// `margem` mm da borda, com a distância real entre os contornos.
+
+struct Body {
+    pts: Vec<Pt>,
+    segs: Vec<(Pt, Pt)>,
+    /// [x0, y0, x1, y1]
+    bb: [f64; 4],
+    gap: f64,
+    mar: f64,
+    dx: f64,
+    dy: f64,
+}
+
+impl Body {
+    fn new(it: &Item, p: &Placed) -> Body {
+        let (rings, _, _) = transform(&it.rings, p.a, p.mi);
+        let (mut pts, mut segs) = (Vec::new(), Vec::new());
+        let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for r in &rings {
+            for i in 0..r.len() {
+                let a = (r[i].0 + p.x, r[i].1 + p.y);
+                let b = (r[(i + 1) % r.len()].0 + p.x, r[(i + 1) % r.len()].1 + p.y);
+                bb = [bb[0].min(a.0), bb[1].min(a.1), bb[2].max(a.0), bb[3].max(a.1)];
+                pts.push(a);
+                segs.push((a, b));
+            }
+        }
+        Body { pts, segs, bb, gap: it.gap, mar: it.mar, dx: 0.0, dy: 0.0 }
+    }
+
+    fn shift(&mut self, dx: f64, dy: f64) {
+        for p in self.pts.iter_mut() {
+            *p = (p.0 + dx, p.1 + dy);
+        }
+        for s in self.segs.iter_mut() {
+            *s = ((s.0 .0 + dx, s.0 .1 + dy), (s.1 .0 + dx, s.1 .1 + dy));
+        }
+        self.bb = [self.bb[0] + dx, self.bb[1] + dy, self.bb[2] + dx, self.bb[3] + dy];
+        self.dx += dx;
+        self.dy += dy;
+    }
+
+    /// Par ou ímpar: o ponto está dentro do contorno (furos contam como fora).
+    fn inside(&self, q: Pt) -> bool {
+        let mut c = false;
+        for &(a, b) in &self.segs {
+            if (a.1 > q.1) != (b.1 > q.1) && q.0 < a.0 + (q.1 - a.1) / (b.1 - a.1) * (b.0 - a.0) {
+                c = !c;
+            }
+        }
+        c
+    }
+}
+
+fn seg_point(p: Pt, a: Pt, b: Pt) -> Pt {
+    let d = (b.0 - a.0, b.1 - a.1);
+    let l2 = d.0 * d.0 + d.1 * d.1;
+    let t = if l2 > 0.0 { (((p.0 - a.0) * d.0 + (p.1 - a.1) * d.1) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    (a.0 + t * d.0, a.1 + t * d.1)
+}
+
+/// Quanto o ponto p anda na direção u (unitária) até chegar a g mm do segmento ab de `o`.
+fn ray_seg(p: Pt, u: Pt, a: Pt, b: Pt, g: f64, o: &Body) -> f64 {
+    let c = seg_point(p, a, b);
+    let (ex, ey) = (p.0 - c.0, p.1 - c.1);
+    let dist = (ex * ex + ey * ey).sqrt();
+    if dist < g + 1e-7 {
+        if dist > 1e-7 {
+            // na folga: só para se estiver se aproximando (a distância a um segmento,
+            // ao longo de uma reta, é convexa: afastando, não volta a diminuir)
+            return if u.0 * ex + u.1 * ey < -1e-9 { 0.0 } else { f64::INFINITY };
+        }
+        // encostado (espaço 0): para se o passo seguinte entra na outra peça
+        return if o.inside((p.0 + 1e-3 * u.0, p.1 + 1e-3 * u.1)) { 0.0 } else { f64::INFINITY };
+    }
+    // fora da cápsula (segmento engordado por g): primeira entrada pelos semicírculos
+    // das pontas ou pelas duas retas paralelas ao segmento
+    let mut t = f64::INFINITY;
+    for q in [a, b] {
+        let (dx, dy) = (p.0 - q.0, p.1 - q.1);
+        let bq = u.0 * dx + u.1 * dy;
+        let disc = bq * bq - (dx * dx + dy * dy - g * g);
+        if disc >= 0.0 {
+            let r = -bq - disc.sqrt();
+            if r >= 0.0 {
+                t = t.min(r);
+            }
+        }
+    }
+    let d = (b.0 - a.0, b.1 - a.1);
+    let l2 = d.0 * d.0 + d.1 * d.1;
+    if l2 > 1e-18 {
+        let l = l2.sqrt();
+        let n = (-d.1 / l, d.0 / l);
+        let den = u.0 * n.0 + u.1 * n.1;
+        if den.abs() > 1e-12 {
+            for s in [g, -g] {
+                let r = ((a.0 - p.0) * n.0 + (a.1 - p.1) * n.1 + s) / den;
+                if r >= 0.0 {
+                    let q = (p.0 + r * u.0 - a.0, p.1 + r * u.1 - a.1);
+                    let lam = (q.0 * d.0 + q.1 * d.1) / l2;
+                    if (0.0..=1.0).contains(&lam) {
+                        t = t.min(r);
+                    }
+                }
+            }
+        }
+    }
+    t
+}
+
+/// Quanto os vértices de `a` andam em u até chegar a g mm do contorno de `o`, até `tmax`.
+fn sweep_pts(a: &Body, o: &Body, u: Pt, g: f64, mut t: f64) -> f64 {
+    for &p in &a.pts {
+        let (x0, x1) = (p.0.min(p.0 + u.0 * t) - g, p.0.max(p.0 + u.0 * t) + g);
+        let (y0, y1) = (p.1.min(p.1 + u.1 * t) - g, p.1.max(p.1 + u.1 * t) + g);
+        for &(s0, s1) in &o.segs {
+            if s0.0.max(s1.0) < x0 || s0.0.min(s1.0) > x1 || s0.1.max(s1.1) < y0 || s0.1.min(s1.1) > y1 {
+                continue;
+            }
+            t = t.min(ray_seg(p, u, s0, s1, g, o));
+            if t <= 0.0 {
+                return 0.0;
+            }
+        }
+    }
+    t
+}
+
+/// Quanto a peça i pode deslizar para trás no eixo (0 = x, 1 = y).
+fn slide(b: &[Body], i: usize, axis: usize) -> f64 {
+    let a = &b[i];
+    let u: Pt = if axis == 0 { (-1.0, 0.0) } else { (0.0, -1.0) };
+    let mut t = a.bb[axis] - a.mar;
+    for (j, o) in b.iter().enumerate() {
+        if t <= 1e-6 {
+            return 0.0;
+        }
+        if j == i {
+            continue;
+        }
+        let g = a.gap.max(o.gap);
+        // só quem está no caminho: na faixa da peça (com a folga) e à frente dela
+        if o.bb[1 - axis] - g >= a.bb[3 - axis] || o.bb[3 - axis] + g <= a.bb[1 - axis] {
+            continue;
+        }
+        if o.bb[axis] - g >= a.bb[axis + 2] || o.bb[axis + 2] + g <= a.bb[axis] - t {
+            continue;
+        }
+        t = sweep_pts(a, o, u, g, t);
+        t = sweep_pts(o, a, (-u.0, -u.1), g, t);
+    }
+    (t - 1e-6).max(0.0)
+}
+
+fn body_dist(a: &Body, o: &Body) -> f64 {
+    let mut d = f64::INFINITY;
+    for (p, q) in [(a, o), (o, a)] {
+        for &v in &p.pts {
+            for &(s0, s1) in &q.segs {
+                let c = seg_point(v, s0, s1);
+                d = d.min(((v.0 - c.0).powi(2) + (v.1 - c.1).powi(2)).sqrt());
+            }
+        }
+    }
+    d
+}
+
+/// Folga medida depois da compactação: menor distância entre peças vizinhas, menor
+/// distância até a borda e se todas respeitam o espaço e a margem pedidos.
+struct Gaps {
+    gap: f64,
+    mar: f64,
+    ok: bool,
+}
+
+fn compact(snap: &mut Snapshot, items: &[Item], w: f64, h: f64) -> Gaps {
+    let mut out = Gaps { gap: f64::INFINITY, mar: f64::INFINITY, ok: true };
+    for (si, sheet) in snap.sheets.iter_mut().enumerate() {
+        let mut b: Vec<Body> = sheet.iter().map(|p| Body::new(&items[p.uid], p)).collect();
+        for _ in 0..8 {
+            let mut moved = 0.0;
+            for i in 0..b.len() {
+                for axis in 0..2 {
+                    let d = slide(&b, i, axis);
+                    if d > 1e-6 {
+                        if axis == 0 { b[i].shift(-d, 0.0) } else { b[i].shift(0.0, -d) }
+                        moved += d;
+                    }
+                }
+            }
+            if moved < 0.01 {
+                break;
+            }
+        }
+        for (p, q) in sheet.iter_mut().zip(&b) {
+            p.x += q.dx;
+            p.y += q.dy;
+        }
+        for (i, a) in b.iter().enumerate() {
+            let m = a.bb[0].min(a.bb[1]).min(w - a.bb[2]).min(h - a.bb[3]);
+            out.mar = out.mar.min(m);
+            out.ok &= m >= a.mar - 0.01;
+            for o in &b[i + 1..] {
+                let g = a.gap.max(o.gap);
+                if o.bb[0] - g - 1.0 > a.bb[2] || a.bb[0] - g - 1.0 > o.bb[2] || o.bb[1] - g - 1.0 > a.bb[3] || a.bb[1] - g - 1.0 > o.bb[3] {
+                    continue;
+                }
+                let d = body_dist(a, o);
+                out.gap = out.gap.min(d);
+                out.ok &= d >= g - 0.01;
+            }
+        }
+        if let Some(e) = snap.extent.get_mut(si) {
+            *e = b.iter().map(|q| q.bb[2]).fold(0.0, f64::max).round_ties_even() as i64;
+        }
+    }
+    out
+}
+
 // ---------- entrada e saída ----------
 
 fn ring_of(j: &J) -> Ring {
@@ -1287,12 +1521,17 @@ fn run(text: &str) -> Result<String, String> {
                 hs.into_iter().map(|h| h.join().expect("falha em um núcleo do encaixe")).sum()
             })
         };
-        let st = shared.state.lock().unwrap();
-        let (_, b) = st.best.as_ref().ok_or("grupo sem solução")?;
+        let mut st = shared.state.lock().unwrap();
+        let (_, b) = st.best.as_mut().ok_or("grupo sem solução")?;
+        let gaps = compact(b, &g.items, g.w, g.h);
+        let num_or_null = |v: f64| if v.is_finite() { format!("{:.2}", v) } else { "null".to_string() };
         out.push(format!(
-            "{}:{{{},\"iters\":{},\"workers\":{},\"engine\":\"rust\",\"stopped\":{}}}",
+            "{}:{{{},\"gap_min\":{},\"mar_min\":{},\"gap_ok\":{},\"iters\":{},\"workers\":{},\"engine\":\"rust\",\"stopped\":{}}}",
             json::quote(&g.key),
             snap_json(&g.ids, b),
+            num_or_null(gaps.gap),
+            num_or_null(gaps.mar),
+            gaps.ok,
             iters,
             if workers < 2 { 1 } else { workers },
             stopped()
