@@ -25,7 +25,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 HISTORY_MAX = 5000
 EXPORTS_MAX = 2000
 DETAIL_MAX = 20000  # caracteres do detalhe serializado de um registro
-EDITABLE = ("projects", "products", "plans", "models", "presets", "settings")
+EDITABLE = ("projects", "products", "plans", "models", "presets", "settings", "library")
 DEFAULT_SETTINGS = {"naming": "{projeto}_{material}_{espessura}MM_{seq}"}
 
 
@@ -49,7 +49,7 @@ def now() -> str:
 
 def empty() -> dict:
     return {
-        "version": 1, "rev": 0, "projects": [], "products": [], "plans": [], "models": [], "presets": [],
+        "version": 1, "rev": 0, "projects": [], "products": [], "plans": [], "models": [], "presets": [], "library": [],
         "settings": dict(DEFAULT_SETTINGS),
     }
 
@@ -179,6 +179,12 @@ def save(patch: dict, base_rev: int) -> dict:
             want = dict if key == "settings" else list
             if key in patch and not isinstance(patch[key], want):
                 raise ValueError("Campo '%s' inválido: esperado %s." % (key, "objeto" if want is dict else "lista"))
+        if "library" in patch:
+            for it in patch["library"]:
+                if not isinstance(it, dict):
+                    raise ValueError("Biblioteca inválida: esperado objeto.")
+                check_id(it.get("id"))
+                _text(it.get("name"), "Nome da peça-modelo", 120)
         for key in EDITABLE:
             if key in patch:
                 doc[key] = patch[key]
@@ -223,7 +229,7 @@ def read_history(offset: int = 0, limit: int = 50, bucket: str = "history") -> d
 
 
 # Projetos (área de encaixe) e produtos (base de produtos) têm o mesmo formato de arquivo: <tipo>_<id>.json
-KINDS = ("project", "product", "plan")
+KINDS = ("project", "product", "plan", "part")   # part = peça-modelo da biblioteca do editor
 
 
 def _doc_path(kind: str, pid: str) -> Path:
@@ -253,7 +259,383 @@ def delete_project(pid: str, kind: str = "project") -> str:
             return ""
         dest = path.with_name("%s.excluido-%d" % (path.name, int(time.time())))
         _replace(path, dest)
+        bak = path.with_name(path.name + ".bak")
+        if bak.exists():  # a cópia vai junto: senão a próxima leitura promoveria o .bak e o documento "voltaria"
+            _replace(bak, dest.with_name(dest.name + ".bak"))
         return dest.name
+
+
+# ---------- Editor de Peças: esboço (sketch) da peça e parâmetros do produto (docs/EDITOR-CONTRATO.md §2/§3) ----------
+# Só os campos do contrato são gravados; campo desconhecido é descartado, tipo ou valor errado recusa a gravação.
+SK_ID = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+PARAM_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+SK_MAX = {"ents": 2000, "cons": 4000, "dims": 1000, "feats": 200, "groups": 2000}
+PARAMS_MAX = 200
+NAME_MAX = 60
+EXPR_MAX = 240
+EXPR_DEPTH = 60
+SKETCH_BYTES = 2 * 1024 * 1024
+COORD_MAX = 1e6
+LEN_MAX = 20000.0
+CONS_T = ("coincident", "horizontal", "vertical", "parallel", "perpendicular", "tangent", "concentric", "equal",
+          "symmetric", "midpoint", "collinear", "pointOn", "fix")
+DIMS_T = ("dist", "hdist", "vdist", "len", "radius", "diameter", "angle", "arclen", "arcangle", "slotlen")
+LEN_DIMS = ("dist", "hdist", "vdist", "len", "radius", "diameter", "arclen", "slotlen")
+FEATS_T = ("hole", "holeRow", "holeCirc", "slot", "pocket", "blind", "fillet", "chamfer", "offset", "lpattern",
+           "cpattern", "mirror")
+
+
+def _num(v, what: str, lo: float = -COORD_MAX, hi: float = COORD_MAX) -> float:
+    # bool é int em Python: true não pode virar coordenada 1
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not lo <= v <= hi:
+        raise ValueError("%s inválido: esperado número finito entre %g e %g." % (what, lo, hi))
+    return float(v) if isinstance(v, float) else v
+
+
+def _text(v, what: str, limit: int = NAME_MAX, empty: bool = False) -> str:
+    if not isinstance(v, str) or len(v) > limit or (not empty and not v.strip()) or any(ord(c) < 32 for c in v):
+        raise ValueError("%s inválido: esperado texto de até %d caracteres." % (what, limit))
+    return v
+
+
+RESERVED = {"__proto__", "constructor", "prototype", "pi", "min", "max", "round", "floor", "ceil", "abs", "sqrt",
+            "sin", "cos", "tan", "int", "sgn", "iif"}
+
+
+def _ref_name(v, what: str) -> str:
+    """Nome que aparece em expressão ("D1@Esboço1"): aspas, @ e ; quebrariam a referência."""
+    _text(v, what)
+    if any(c in v for c in '"@;'):
+        raise ValueError('%s inválido: não use " @ ou ;.' % what)
+    return v
+
+
+def check_expr(v, what: str) -> str:
+    """Só forma (tamanho, aninhamento, aspas fechadas): quem avalia é o editor, sem eval."""
+    _text(v, what, EXPR_MAX)
+    depth = top = 0
+    quoted = False
+    for c in v:
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and c == "(":
+            depth += 1
+            top = max(top, depth)
+        elif not quoted and c == ")":
+            depth -= 1
+            if depth < 0:
+                break
+    if quoted or depth != 0:
+        raise ValueError("%s inválido: parênteses ou aspas sem fechar." % what)
+    if top > EXPR_DEPTH:
+        raise ValueError("%s inválido: aninhamento acima de %d níveis." % (what, EXPR_DEPTH))
+    return v
+
+
+def _list(v, what: str, limit: int) -> list:
+    if not isinstance(v, list):
+        raise ValueError("%s inválido: esperado lista." % what)
+    if len(v) > limit:
+        raise ValueError("%s: no máximo %d itens." % (what, limit))
+    return v
+
+
+def _ids(items: list, what: str) -> set:
+    seen = set()
+    for it in items:
+        if not isinstance(it, dict):
+            raise ValueError("%s inválido: esperado objeto." % what)
+        i = it.get("id")
+        if not isinstance(i, str) or not SK_ID.match(i):
+            raise ValueError("%s com identificador inválido." % what)
+        if i in seen:
+            raise ValueError("%s com identificador repetido: %s." % (what, i))
+        seen.add(i)
+    return seen
+
+
+def _refs(v, what: str, known: set, lo: int = 1, hi: int = 4) -> list:
+    if not isinstance(v, list) or not lo <= len(v) <= hi:
+        raise ValueError("%s: lista de %d a %d referências esperada." % (what, lo, hi))
+    for r in v:
+        if not isinstance(r, str) or r not in known:
+            raise ValueError("%s: referência inexistente %s." % (what, json.dumps(r, ensure_ascii=False)[:60]))
+    return list(v)
+
+
+def validate_sketch(sk) -> dict:
+    """Esboço da peça já limpo (só campos do contrato). Levanta ValueError com a causa."""
+    if not isinstance(sk, dict):
+        raise ValueError("Esboço inválido: esperado objeto.")
+    if len(json.dumps(sk, ensure_ascii=False).encode("utf-8")) > SKETCH_BYTES:
+        raise ValueError("Esboço grande demais (máximo 2 MB).")
+    if type(sk.get("v")) is not int or sk["v"] != 1:
+        raise ValueError("Esboço em versão desconhecida.")
+    lists = {k: _list(sk.get(k, []), "Esboço: '%s'" % k, n) for k, n in SK_MAX.items()}
+    ents = lists["ents"]
+    ent_ids = _ids(ents, "Entidade do esboço")
+    pts = {e["id"] for e in ents if e.get("t") == "pt"}
+    group_ids = _ids(lists["groups"], "Grupo")
+    known = ent_ids | group_ids  # restrição e cota podem apontar um grupo (ex.: comprimento do rasgo)
+    out_e = []
+    for e in ents:
+        t, w = e.get("t"), "Entidade %s" % e["id"]
+        o = {"id": e["id"], "t": t}
+        if t == "pt":
+            o["x"], o["y"] = _num(e.get("x"), w + ": x"), _num(e.get("y"), w + ": y")
+        elif t == "line":
+            o["a"], o["b"] = _refs([e.get("a"), e.get("b")], w, pts, 2, 2)
+        elif t == "arc":
+            o["c"], o["a"], o["b"] = _refs([e.get("c"), e.get("a"), e.get("b")], w, pts, 3, 3)
+        elif t == "circle":
+            o["c"] = _refs([e.get("c")], w, pts, 1, 1)[0]
+            o["r"] = _num(e.get("r"), w + ": raio", 1e-9, COORD_MAX)
+        else:
+            raise ValueError("%s: tipo desconhecido." % w)
+        if "aux" in e:
+            if not isinstance(e["aux"], bool):
+                raise ValueError("%s: 'aux' deve ser verdadeiro ou falso." % w)
+            o["aux"] = e["aux"]
+        out_e.append(o)
+    out_c = []
+    _ids(lists["cons"], "Restrição")
+    for c in lists["cons"]:
+        w = "Restrição %s" % c["id"]
+        if c.get("t") not in CONS_T:
+            raise ValueError("%s: tipo desconhecido." % w)
+        out_c.append({"id": c["id"], "t": c["t"], "e": _refs(c.get("e"), w, known)})
+    out_d, dim_names = [], set()
+    _ids(lists["dims"], "Cota")
+    for d in lists["dims"]:
+        w = "Cota %s" % d["id"]
+        if d.get("t") not in DIMS_T:
+            raise ValueError("%s: tipo desconhecido." % w)
+        o = {"id": d["id"], "name": _ref_name(d.get("name"), w + ": nome"), "t": d["t"], "e": _refs(d.get("e"), w, known)}
+        if o["name"].lower() in dim_names:
+            raise ValueError("%s: nome repetido %s." % (w, o["name"]))
+        dim_names.add(o["name"].lower())
+        if "expr" in d:
+            o["expr"] = check_expr(d["expr"], w + ": expressão")
+            try:
+                lit = float(o["expr"].replace(",", "."))
+            except ValueError:
+                lit = None
+            if lit is not None and d["t"] in LEN_DIMS and not 0 < lit <= LEN_MAX:
+                raise ValueError("%s: comprimento fora de (0, 20000] mm." % w)
+            if lit is not None and d["t"] not in LEN_DIMS and not 0 < lit <= 360:
+                raise ValueError("%s: ângulo fora de (0, 360] graus." % w)
+        if "driven" in d:
+            if not isinstance(d["driven"], bool):
+                raise ValueError("%s: 'driven' deve ser verdadeiro ou falso." % w)
+            o["driven"] = d["driven"]
+        if "at" in d:
+            at = d["at"]
+            if not isinstance(at, list) or len(at) != 2:
+                raise ValueError("%s: posição inválida." % w)
+            o["at"] = [_num(at[0], w + ": posição"), _num(at[1], w + ": posição")]
+        if not o.get("driven") and "expr" not in o:
+            raise ValueError("%s: cota que comanda precisa de valor (expr)." % w)
+        out_d.append(o)
+    feat_ids = _ids(lists["feats"], "Recurso")
+    clash = (ent_ids & group_ids) | (ent_ids & feat_ids) | (group_ids & feat_ids)
+    if clash:   # referências (e/ref) apontam para o conjunto: o mesmo id em dois lugares seria ambíguo
+        raise ValueError("Esboço com identificador repetido entre entidades, grupos e recursos: %s." % sorted(clash)[0])
+    out_f = []
+    for f in lists["feats"]:
+        w = "Recurso %s" % f["id"]
+        if f.get("t") not in FEATS_T:
+            raise ValueError("%s: tipo desconhecido." % w)
+        o = {"id": f["id"], "name": _ref_name(f.get("name"), w + ": nome"), "t": f["t"]}
+        if "on" in f:
+            if not isinstance(f["on"], bool):
+                raise ValueError("%s: 'on' deve ser verdadeiro ou falso." % w)
+            o["on"] = f["on"]
+        p = f.get("p", {})
+        if not isinstance(p, dict) or len(p) > 40:
+            raise ValueError("%s: parâmetros inválidos." % w)
+        o["p"] = {}
+        for k, v in p.items():
+            if not PARAM_NAME.match(k) or len(k) > NAME_MAX:
+                raise ValueError("%s: parâmetro com nome inválido." % w)
+            o["p"][k] = check_expr(v, "%s: parâmetro %s" % (w, k))
+        if "names" in f:   # nome de cota de cada parâmetro do recurso ("D1"), usado em "D1@<recurso>"
+            nm = f["names"]
+            if not isinstance(nm, dict) or len(nm) > 40:
+                raise ValueError("%s: nomes de cota inválidos." % w)
+            o["names"] = {}
+            for k, v in nm.items():
+                if k not in o["p"]:
+                    raise ValueError("%s: nome de cota para parâmetro inexistente %s." % (w, k[:60]))
+                _ref_name(v, "%s: nome de cota de %s" % (w, k))
+                if v.lower() in {x.lower() for x in o["names"].values()}:
+                    raise ValueError("%s: nome de cota repetido %s." % (w, v))
+                o["names"][k] = v
+        if "ref" in f:
+            o["ref"] = _refs(f["ref"], w, known | feat_ids, 0, 2000)
+        out_f.append(o)
+    out_g = []
+    for g in lists["groups"]:
+        w = "Grupo %s" % g["id"]
+        out_g.append({"id": g["id"], "t": _text(g.get("t"), w + ": tipo", 30), "e": _refs(g.get("e"), w, ent_ids, 1, 2000)})
+    out = {"v": 1, "name": _text(sk.get("name", "Esboço1"), "Nome do esboço"), "ents": out_e, "cons": out_c,
+           "dims": out_d, "feats": out_f, "groups": out_g}
+    if "guides" in sk:   # linhas-guia: só edição, nunca contorno
+        gs = _list(sk["guides"], "Esboço: 'guides'", 200)
+        _ids(gs, "Guia")
+        out["guides"] = []
+        for g in gs:
+            if g.get("o") not in ("h", "v"):
+                raise ValueError("Guia %s: orientação deve ser h ou v." % g["id"])
+            out["guides"].append({"id": g["id"], "o": g["o"], "at": _num(g.get("at"), "Guia %s: posição" % g["id"], -LEN_MAX, LEN_MAX)})
+    return out
+
+
+def validate_params(params) -> list:
+    """Parâmetros do produto: [{name, expr, desc}] em ordem; nome único sem diferenciar maiúsculas."""
+    seen, out = set(), []
+    for p in _list(params, "Parâmetros", PARAMS_MAX):
+        if not isinstance(p, dict):
+            raise ValueError("Parâmetro inválido: esperado objeto.")
+        name = p.get("name")
+        if not isinstance(name, str) or len(name) > NAME_MAX or not PARAM_NAME.match(name):
+            raise ValueError("Parâmetro com nome inválido: use letras, números e _ (sem começar por número).")
+        if name.lower() in RESERVED:
+            raise ValueError("Parâmetro com nome reservado: %s." % name)
+        if name.lower() in seen:
+            raise ValueError("Parâmetro repetido: %s." % name)
+        seen.add(name.lower())
+        o = {"name": name, "expr": check_expr(p.get("expr"), "Parâmetro %s: expressão" % name)}
+        if "desc" in p:
+            o["desc"] = _text(p["desc"], "Parâmetro %s: descrição" % name, 200, empty=True)
+        out.append(o)
+    return out
+
+
+def validate_variants(variants, params: list) -> list:
+    names = {p["name"].lower() for p in params}
+    ids, out = set(), []
+    for v in _list(variants, "Variantes", PARAMS_MAX):
+        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or not SK_ID.match(v["id"]) or v["id"] in ids:
+            raise ValueError("Variante com identificador inválido ou repetido.")
+        ids.add(v["id"])
+        w = "Variante %s" % v["id"]
+        s = v.get("set", {})
+        if not isinstance(s, dict) or len(s) > PARAMS_MAX:
+            raise ValueError("%s: valores inválidos." % w)
+        for k, e in s.items():
+            if k.lower() not in names:
+                raise ValueError("%s: parâmetro inexistente %s." % (w, k[:60]))
+            check_expr(e, "%s: valor de %s" % (w, k))
+        o = {"id": v["id"], "name": _text(v.get("name"), w + ": nome", 120), "set": dict(s)}
+        if v.get("product") is not None:
+            o["product"] = check_id(v["product"])
+        out.append(o)
+    return out
+
+
+def validate_origin(o) -> dict:
+    if not isinstance(o, dict):
+        raise ValueError("Origem da variante inválida.")
+    rev = o.get("baseRev")
+    if isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+        raise ValueError("Origem da variante: revisão inválida.")
+    return {"base": check_id(o.get("base")), "variant": _text(o.get("variant"), "Origem da variante", 40), "baseRev": rev}
+
+
+def clean_product(payload: dict) -> dict:
+    """Produto com sketch/geo das peças e params/variants/origin conferidos. Produto antigo (sem nada disso) passa igual."""
+    out = dict(payload)
+    for key in ("params", "variants", "origin"):
+        if out.get(key) is None:
+            out.pop(key, None)
+    if "params" in out:
+        out["params"] = validate_params(out["params"])
+    if "variants" in out:
+        out["variants"] = validate_variants(out["variants"], out.get("params", []))
+    if "origin" in out:
+        out["origin"] = validate_origin(out["origin"])
+    if "parts" in out:
+        out["parts"] = [clean_part(part, i) for i, part in enumerate(out["parts"])]
+    return out
+
+
+SRC_MAX = 20000          # entidades de origem por peça
+SRC_KINDS = {"L": 4, "A": 5, "C": 3}   # números depois do tipo; "P" = [closed 0|1, [x, y, bulge, ...]]
+
+
+def validate_src(src) -> list:
+    """Entidades DXF de origem (contrato §3): ["L",x1,y1,x2,y2] ["A",cx,cy,r,a0,a1] ["C",cx,cy,r] ["P",0|1,[x,y,b,...]], camada opcional no fim."""
+    if len(json.dumps(src, ensure_ascii=False).encode("utf-8")) > SKETCH_BYTES:
+        raise ValueError("Entidades de origem grandes demais (máximo 2 MB).")
+    out = []
+    for e in _list(src, "Entidades de origem", SRC_MAX):
+        t = e[0] if isinstance(e, list) and e else None
+        n = 2 if t == "P" else SRC_KINDS.get(t) if isinstance(t, str) else None
+        if n is None or len(e) not in (n + 1, n + 2):
+            raise ValueError("Entidade de origem inválida: tipo ou tamanho errado.")
+        w = "Entidade de origem %s" % t
+        if t == "P":
+            if type(e[1]) is not int or e[1] not in (0, 1):
+                raise ValueError("%s: 'fechada' deve ser 0 ou 1." % w)
+            v = e[2]
+            if not isinstance(v, list) or len(v) % 3 or not 6 <= len(v) <= 3 * SRC_MAX:
+                raise ValueError("%s: vértices inválidos." % w)
+            o = ["P", e[1], [_num(x, w) for x in v]]
+        else:
+            o = [t] + [_num(x, w) for x in e[1:n + 1]]
+            if t in ("A", "C") and not o[3] > 0:
+                raise ValueError("%s: raio inválido." % w)
+        if len(e) == n + 2:
+            o.append(_text(e[-1], w + ": camada", 255))
+        out.append(o)
+    return out
+
+
+def clean_part(part, i: int = 0) -> dict:
+    """Campos do editor numa peça (sketch, geo, src); o resto da peça segue como sempre."""
+    if not isinstance(part, dict):
+        raise ValueError("Peça %d inválida: esperado objeto." % (i + 1))
+    part = dict(part)
+    for key in ("sketch", "geo", "src"):
+        if part.get(key) is None:
+            part.pop(key, None)
+    try:
+        if "sketch" in part:
+            part["sketch"] = validate_sketch(part["sketch"])
+        if "src" in part:
+            part["src"] = validate_src(part["src"])
+        if "geo" in part and not (isinstance(part["geo"], str) and re.fullmatch(r"[0-9a-fA-F]{1,64}", part["geo"])):
+            raise ValueError("hash de geometria inválido.")
+    except ValueError as exc:
+        raise ValueError("Peça %s: %s" % (json.dumps(part.get("name") or i + 1, ensure_ascii=False)[:80], exc))
+    return part
+
+
+LIB_PART = ("rings", "w", "h", "A", "holes", "pk", "sketch", "geo", "src", "name")
+
+
+def clean_library_part(payload: dict) -> dict:
+    """Peça-modelo da biblioteca: {name, part}. Só esses campos; a peça precisa de contorno de verdade."""
+    name = _text(payload.get("name"), "Nome da peça-modelo", 120)
+    part = payload.get("part")
+    if not isinstance(part, dict):
+        raise ValueError("Peça-modelo inválida: esperado objeto.")
+    rings = part.get("rings")
+    if not isinstance(rings, list) or not 1 <= len(rings) <= 10000:
+        raise ValueError("Peça-modelo sem contorno.")
+    for r in rings:
+        if not isinstance(r, list) or not 3 <= len(r) <= 200000:
+            raise ValueError("Peça-modelo: contorno inválido.")
+        for q in r:
+            if not isinstance(q, list) or len(q) != 2:
+                raise ValueError("Peça-modelo: ponto inválido.")
+            _num(q[0], "Peça-modelo: coordenada")
+            _num(q[1], "Peça-modelo: coordenada")
+    part = clean_part({k: part[k] for k in LIB_PART if k in part})
+    out = {"name": name, "part": part}
+    if "rev" in payload:   # save_project confere a rev: 409 com rev velha
+        out["rev"] = payload["rev"]
+    return out
 
 
 def save_project(pid: str, payload: dict, kind: str = "project") -> int:
@@ -264,6 +646,14 @@ def save_project(pid: str, payload: dict, kind: str = "project") -> int:
     for key in ("parts", "files"):
         if key in payload and not isinstance(payload[key], list):
             raise ValueError("Campo '%s' do projeto inválido: esperado lista." % key)
+    if kind == "product":
+        payload = clean_product(payload)  # antes do arquivo: recusa não toca no gravado
+    elif kind == "part":
+        payload = clean_library_part(payload)
+    elif kind == "project" and isinstance(payload.get("parts"), list):
+        # encaixe só usa o contorno: esboço, guias e entidades de origem nunca entram no projeto
+        payload = dict(payload, parts=[{k: v for k, v in q.items() if k not in ("sketch", "src", "guides")} if isinstance(q, dict) else q
+                                       for q in payload["parts"]])
     with LOCK:
         path = _doc_path(kind, pid)
         current = (_read_safe(path) or {}).get("rev", 0)
