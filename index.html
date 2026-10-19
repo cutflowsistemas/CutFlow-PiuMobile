@@ -228,11 +228,6 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 #prodHome,#prodDetail{display:flex;flex-direction:column;gap:var(--s4)}#prodHome[hidden],#prodDetail[hidden]{display:none}
 .prod-title{align-items:center}.prod-title #prodBack{background:transparent;border-color:transparent;color:var(--mu);padding:6px 8px;gap:4px;margin:0}.prod-title #prodBack .ic{transform:rotate(180deg)}
 #gap:read-only,#mar:read-only{opacity:.6;cursor:not-allowed}
-.shbox{width:min(1100px,96vw);max-height:94vh;overflow:auto}.sh-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:var(--s4)}@media(max-width:800px){.sh-grid{grid-template-columns:1fr}}
-.sh-view svg{width:100%;height:auto;max-height:62vh;background:var(--bg);border:1px solid var(--ln);border-radius:var(--r)}
-.sh-view .sh-out{fill:var(--sheet);stroke:var(--tx);stroke-width:1.5;fill-rule:evenodd}.sh-view .sh-v{fill:var(--acc,#3fb8ff)}.sh-view text{fill:var(--tx);font-size:12px}
-.sh-view .sh-cota{cursor:pointer}.sh-view .sh-cota rect{fill:var(--sf);stroke:var(--ln2)}.sh-view .sh-cota:hover rect{stroke:var(--tx)}
-.sh-table{display:flex;flex-direction:column;gap:4px;margin:6px 0}.sh-row{display:flex;gap:6px;align-items:center;font-size:13px}.sh-row span{color:var(--mu);min-width:52px}.sh-row input{width:96px;padding:4px 6px}.sh-row button{padding:2px 8px;margin-left:auto}
 .grp .grp-gm input:read-only{opacity:.6;cursor:not-allowed}.grp .grp-gm-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}.grp .grp-gm-hd span{color:var(--mu);font-size:12px;margin-right:auto}.grp .grp-gm-hd button{padding:4px 10px}
 .grp .grp-sh{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}.grp .grp-sh button{padding:4px 10px}.grp .grp-sh span{color:var(--mu);font-size:12px}
 .xsheets{display:flex;flex-direction:column;gap:8px}.xsh-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.xsh-hd span{color:var(--mu);margin-right:auto}.xsh-hd button{padding:4px 10px}
@@ -730,35 +725,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade .22s var(--ease)}
     <div class="btns"><button type="button" id="impNo">Cancelar</button><button type="button" class="pri" id="impOk">Importar</button></div>
   </div>
 </div>
-<div class="modal" id="shModal" hidden>
-  <div class="box shbox" role="dialog" aria-modal="true" aria-labelledby="shTitle">
-    <div class="modal-hd"><h2 id="shTitle">Chapa desenhada</h2></div>
-    <div class="sh-grid">
-      <div class="sh-view"><svg id="shSvg" xmlns="http://www.w3.org/2000/svg" aria-label="Desenho da chapa com as cotas"></svg><div class="msg" id="shMsg"></div></div>
-      <div class="sh-side">
-        <label class="f">Nome<input id="shName" maxlength="80" autocomplete="off" placeholder="Ex.: Retalho em L"></label>
-        <div class="row"><label class="f">Comprimento (mm)<input id="shW" type="number" min="1" step="1" value="2750"></label><label class="f">Largura (mm)<input id="shH" type="number" min="1" step="1" value="1840"></label></div>
-        <div class="btns"><button type="button" id="shRect">Começar com retângulo</button><button type="button" id="shZero">Começar do zero (0, 0)</button></div>
-        <details open><summary class="sub">Lados e cotas</summary><div class="subbody">
-          <div class="msg">Mudar a medida de um lado move o vértice do fim dele. Clique numa cota do desenho para editar.</div>
-          <div id="shEdges" class="sh-table"></div>
-          <div class="row"><label class="f">Novo lado (mm)<input id="shLen" type="number" min="0.1" step="1"></label><label class="f">Ângulo (°)<input id="shAng" type="number" step="1" value="0" title="0 = para a direita, 90 = para cima"></label></div>
-          <div class="btns"><button type="button" id="shAdd">Acrescentar lado</button></div>
-          <div class="row"><label class="f">Chanfro no vértice<select id="shCv"></select></label><label class="f">Distância (mm)<input id="shCd" type="number" min="0.1" step="1" value="20"></label></div>
-          <div class="btns"><button type="button" id="shCham">Chanfrar</button></div></div></details>
-        <details><summary class="sub">Vértices (X, Y)</summary><div class="subbody"><div id="shVerts" class="sh-table"></div></div></details>
-        <details open><summary class="sub">Recortes e defeitos</summary><div class="subbody">
-          <div id="shHoles" class="sh-table"></div>
-          <div class="row"><label class="f">X<input id="shHx" type="number" step="1" value="100"></label><label class="f">Y<input id="shHy" type="number" step="1" value="100"></label></div>
-          <div class="row"><label class="f">Comprimento<input id="shHw" type="number" min="1" step="1" value="100"></label><label class="f">Largura<input id="shHh" type="number" min="1" step="1" value="100"></label></div>
-          <div class="btns"><button type="button" id="shHadd">Adicionar recorte</button></div></div></details>
-        <div class="btns"><button type="button" id="shImport">Importar contorno (DXF, DWG ou SVG)</button></div>
-        <input id="shFile" type="file" accept=".dxf,.dwg,.svg" hidden>
-      </div>
-    </div>
-    <div class="btns"><button type="button" class="danger" id="shDel">Excluir desenho</button><button type="button" id="shNo">Cancelar</button><button type="button" class="pri" id="shOk">Salvar e usar</button></div>
-  </div>
-</div>
+<input id="shFile" type="file" accept=".dxf,.dwg,.svg" hidden>
 <div id="toast" class="toast" hidden role="status"></div>
 <div class="modal sim" id="simModal" hidden>
   <div class="simbox" role="dialog" aria-modal="true" aria-labelledby="simTitle">

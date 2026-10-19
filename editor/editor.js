@@ -782,7 +782,7 @@ function isOn(id){return ST.tool===id||id==='showdim'&&ST.showDim||id==='dimname
 
 /* ---------- CommandManager ---------- */
 function renderTabs(){const R=ST.R;
-  R.tabs.innerHTML=TABS.map(([id,n])=>`<button type="button" role="tab" aria-selected="${ST.tab===id}" data-tab="${id}">${esc(n)}</button>`).join('')+`<span class="pe-spacer"></span><span class="pe-hint">${esc(KEYHINT)}</span>`;
+  R.tabs.innerHTML=TABS.filter(([id])=>!(ST.sheet&&id==='prod')).map(([id,n])=>`<button type="button" role="tab" aria-selected="${ST.tab===id}" data-tab="${id}">${esc(n)}</button>`).join('')+`<span class="pe-spacer"></span><span class="pe-hint">${esc(KEYHINT)}</span>`;
   const tab=TABS.find(t=>t[0]===ST.tab)[2];
   const btn=(it,mode)=>{const[first,fly]=Array.isArray(it)?it:[it];const id=fly&&ST.face[first]||first,c=CMD[id],on=isOn(id)?' pe-on':'';
     const car=fly?`<button type="button" class="pe-car" data-fly="${esc(fly.join(','))}" data-face="${esc(first)}" aria-label="Mais opções de ${esc(CMD[first][0])}" title="Mais opções">▼</button>`:'';
@@ -823,7 +823,9 @@ const RUN={
   node:()=>setTool('node'),copyc:()=>copySel(),pastec:()=>pasteClip(),exportdxf:()=>exportDXF(),libsave:()=>{ST.ptab='lib';renderPM({force:true});const i=ST.R.pbody.querySelector('[data-libname]');i&&i.focus()},
   toggleRight:()=>{ST.rightOn=!ST.rightOn;ST.R.main.classList.toggle('pe-noright',!ST.rightOn);ST.vb=null;refresh()}
 };
-function runCmd(id){closeFly();const c=CMD[id];if(!c)return;
+/* modo chapa (encaixe): sem produto, variantes, biblioteca nem rebaixo */
+const SHEET_OFF=new Set(['variant','genv','updv','applyall','ptab:cfg','ptab:lib','libsave','f:pocket','f:blind']),cmdOk=id=>!(ST.sheet&&SHEET_OFF.has(id));
+function runCmd(id){closeFly();const c=CMD[id];if(!c||!cmdOk(id))return;
   if(c[2]==='tool')return setTool(id);
   if(id.startsWith('f:'))return newFeature(id.slice(2));
   if(id.startsWith('snap:')){const k=id.slice(5);ST.snap[k]=!ST.snap[k];if(k==='grid')ST.showGrid=ST.snap.grid;ST.snapOn=true;refresh();return toast(`Snap “${c[0]}” ${ST.snap[k]?'ligado':'desligado'}.`)}
@@ -1115,7 +1117,7 @@ function toggleFeat(id){const f=ST.fmap.get(id);if(!f)return;act(()=>{f.on=f.on=
 
 /* ---------- painel esquerdo (PropertyManager) ---------- */
 function renderPM(o={}){const R=ST.R;if(!R)return;const b=R.pbody;
-  R.ptabs.innerHTML=[['tree','Árvore de recursos'],['pm','Propriedades'],['cfg','Configurações (variantes)'],['lib','Biblioteca de peças-modelo']].map(([i,t])=>`<button type="button" role="tab" aria-selected="${ST.ptab===i}" data-ptab="${i}" title="${t}" aria-label="${t}">${ic(i,18)}</button>`).join('');
+  R.ptabs.innerHTML=[['tree','Árvore de recursos'],['pm','Propriedades'],['cfg','Configurações (variantes)'],['lib','Biblioteca de peças-modelo']].filter(([i])=>cmdOk('ptab:'+i)).map(([i,t])=>`<button type="button" role="tab" aria-selected="${ST.ptab===i}" data-ptab="${i}" title="${t}" aria-label="${t}">${ic(i,18)}</button>`).join('');
   if(!o.force&&b.contains(document.activeElement)&&isField(document.activeElement))return;
   if(ST.ptab==='tree')return renderTree(b);if(ST.ptab==='cfg')return renderCfg(b);if(ST.ptab==='lib')return renderLib(b);
   if(ST.featEdit)return renderFeatPM(b);
@@ -1251,13 +1253,13 @@ function renderRight(o={}){const R=ST.R;if(!R||!ST.rightOn)return;const r=R.righ
    <div class="pe-sec"><h4>Estado do esboço</h4><div class="pe-state pe-${st.c}">${stateDot(st.c)}<b>${esc(st.t)}</b></div><div class="pe-note">${esc(st.d)}</div>
      ${ST.chk&&!ST.chk.ok?`<div class="pe-bad-box">${(ST.chk.errs||[]).map(e=>esc(e.msg)).join('<br>')||'Contorno inválido'}</div>`:''}</div>
    <div class="pe-sec"><h4>Variáveis globais <span><button type="button" class="pe-btn pe-bsm" data-c="eq">Σ Equações</button></span></h4>
-     <div class="pe-selrow"><span class="pe-note">Variante</span><select data-rvar aria-label="Variante ativa"><option value="">Base</option>${ST.variants.map(v=>`<option value="${esc(v.id)}"${ST.variant===v.id?' selected':''}>${esc(v.name)}</option>`).join('')}</select></div>
+     ${ST.sheet?'':`<div class="pe-selrow"><span class="pe-note">Variante</span><select data-rvar aria-label="Variante ativa"><option value="">Base</option>${ST.variants.map(v=>`<option value="${esc(v.id)}"${ST.variant===v.id?' selected':''}>${esc(v.name)}</option>`).join('')}</select></div>`}
      <table class="pe-ptab">${ST.params.map(g=>{const lit=isLit(g.expr),e=gerr(g.name);return `<tr><td>${esc(g.name)}</td><td>${lit&&!ST.variant?`<input data-g="${esc(g.name)}" value="${esc(inum(litVal(g.expr)))}" aria-label="${esc(g.name)}">`:e?`<span class="pe-e" title="${esc(e)}">erro</span>`:`<span class="pe-xv" title="= ${esc(g.expr)}">${lit?'':'= '}${fmt(gv(g.name),2)}</span>`}</td><td class="pe-d">${esc(g.desc||'')}</td></tr>`}).join('')||'<tr><td colspan="3" class="pe-note">Nenhuma. Crie em Equações.</td></tr>'}</table>
-     <div class="pe-note">${nErr?`<span class="pe-overt">${nErr} item(ns) com erro</span> · `:''}${nUse?`Usadas em ${nUse} outra(s) peça(s) do produto.`:'Variáveis do produto: valem para todas as peças.'}</div>
-     <div class="pe-btnrow"><button type="button" class="pe-btn pe-bsm" data-c="applyall" title="Reconstrói as outras peças do produto com estes valores e grava tudo">Aplicar a todas as peças</button></div></div>
-   <div class="pe-sec"><h4>Peça</h4><div class="pe-kv"><span>Material</span><span>${esc(p.mat||'—')}</span><span>Espessura</span><span>${esc(p.th??'—')} mm</span><span>Quantidade</span><span>${esc(p.qty??1)}</span><span>Giro</span><span>${esc(p.rot??'auto')}</span><span>Espelho</span><span>${p.mirror?'sim':'não'}</span><span>Espaço entre peças</span><span>${p.gap==null?'global':esc(p.gap)+' mm'}</span><span>Margem da chapa</span><span>${p.mar==null?'global':esc(p.mar)+' mm'}</span></div></div>
-   <div class="pe-sec"><h4>Saída para o encaixe</h4><div class="pe-kv"><span>w × h</span><span>${pr?fmt(pr.w)+' × '+fmt(pr.h):'—'}</span><span>Área</span><span>${pr?fmt(pr.A/1e6,4)+' m²':'—'}</span><span>Recortes internos</span><span>${pr?fmt(pr.holes,0):'—'}</span><span>Rebaixos / furos cegos</span><span>${ST.out?ST.out.pk.length:0}</span><span>Erro de corda</span><span>≤ ${fmt(G.TOL??0.05)} mm</span></div>
-     ${nestHTML()}</div></div>`}
+     <div class="pe-note">${nErr?`<span class="pe-overt">${nErr} item(ns) com erro</span> · `:''}${ST.sheet?'Variáveis desta chapa.':nUse?`Usadas em ${nUse} outra(s) peça(s) do produto.`:'Variáveis do produto: valem para todas as peças.'}</div>
+     ${ST.sheet?'':'<div class="pe-btnrow"><button type="button" class="pe-btn pe-bsm" data-c="applyall" title="Reconstrói as outras peças do produto com estes valores e grava tudo">Aplicar a todas as peças</button></div>'}</div>
+   ${ST.sheet?'':`<div class="pe-sec"><h4>Peça</h4><div class="pe-kv"><span>Material</span><span>${esc(p.mat||'—')}</span><span>Espessura</span><span>${esc(p.th??'—')} mm</span><span>Quantidade</span><span>${esc(p.qty??1)}</span><span>Giro</span><span>${esc(p.rot??'auto')}</span><span>Espelho</span><span>${p.mirror?'sim':'não'}</span><span>Espaço entre peças</span><span>${p.gap==null?'global':esc(p.gap)+' mm'}</span><span>Margem da chapa</span><span>${p.mar==null?'global':esc(p.mar)+' mm'}</span></div></div>
+`}<div class="pe-sec"><h4>${ST.sheet?'Chapa':'Saída para o encaixe'}</h4><div class="pe-kv"><span>w × h</span><span>${pr?fmt(pr.w)+' × '+fmt(pr.h):'—'}</span><span>Área</span><span>${pr?fmt(pr.A/1e6,4)+' m²':'—'}</span><span>Recortes internos</span><span>${pr?fmt(pr.holes,0):'—'}</span><span>Rebaixos / furos cegos</span><span>${ST.out?ST.out.pk.length:0}</span><span>Erro de corda</span><span>≤ ${fmt(G.TOL??0.05)} mm</span></div>
+     ${ST.sheet?'':nestHTML()}</div></div>`}
 function nestHTML(){const ni=ST.opts&&Array.isArray(ST.opts.nestInfo)?ST.opts.nestInfo:null;
   if(!ni)return '<div class="pe-note">O app não informou os encaixes deste produto.</div>';
   if(!ni.length)return '<div class="pe-note">Nenhum encaixe ou planejamento usa este produto: salvar não afeta encaixes.</div>';
@@ -1361,7 +1363,7 @@ async function save(o={}){
   if(rev!=null)ST.product.rev=rev;
   if(o.rebuilt)for(const q of o.rebuilt){const p=(ST.product.parts||[]).find(x=>String(x.id)===String(q.id));if(p)Object.assign(p,clone(q))}
   ST.product.params=clone(ST.params);refresh();const ni=Array.isArray(ST.opts.nestInfo)?ST.opts.nestInfo.length:-1;
-  toast((rev!=null?`Peça salva (rev ${rev})`:'Peça salva')+' · área e furação recalculadas'+(o.rebuilt?` · ${o.rebuilt.length} outra(s) peça(s) reconstruída(s)`+(o.bad&&o.bad.length?` · fora (erro): ${o.bad.map(x=>x[0]).join(', ')}`:''):'')+(ni>0?` · ${ni} encaixe(s) marcados para reencaixe.`:'.'));return true}
+  toast((ST.sheet?'Chapa salva':'Peça salva')+(rev!=null?` (rev ${rev})`:'')+' · área e furação recalculadas'+(o.rebuilt?` · ${o.rebuilt.length} outra(s) peça(s) reconstruída(s)`+(o.bad&&o.bad.length?` · fora (erro): ${o.bad.map(x=>x[0]).join(', ')}`:''):'')+(ni>0?` · ${ni} encaixe(s) marcados para reencaixe.`:'.'));return true}
 async function exitSketch(){const pr=problems();if(pr.length){ST.ptab='pm';clearSel();ST.pmMode='repair';refresh({force:true});return toast('Não é possível sair: '+pr[0])}
   if(!dirty())return closeEditor();if(await save())closeEditor()}
 function discard(){if(snap()===ST.base)return toast('Nada para descartar');const b=snap();if(ST.modKey){ST.R.modify.hidden=true;ST.modKey=null}ST.featEdit=null;
@@ -1400,7 +1402,7 @@ function bindAll(){const R=ST.R,root=R.root;
   root.addEventListener('click',e=>{const t=e.target;
     if(ST.fly&&!ST.fly.contains(t)&&!t.closest('[data-menu],.pe-car'))closeFly();
     const car=t.closest('.pe-car');if(car){const r=car.getBoundingClientRect(),face=car.dataset.face;openFly(r.left-20,r.bottom+2,car.dataset.fly.split(',').map(id=>({...cmdItem(id),run:()=>{if(!id.startsWith('snap:'))ST.face[face]=id;runCmd(id)}})),{back:car,focus:e.detail===0});return}
-    const mb=t.closest('[data-menu]');if(mb){const r=mb.getBoundingClientRect();openFly(r.left,r.bottom+2,MENUS[+mb.dataset.menu][1].map(cmdItem),{back:mb,focus:e.detail===0});return}
+    const mb=t.closest('[data-menu]');if(mb){const r=mb.getBoundingClientRect();openFly(r.left,r.bottom+2,MENUS[+mb.dataset.menu][1].filter(cmdOk).map(cmdItem),{back:mb,focus:e.detail===0});return}
     const tb=t.closest('[data-tab]');if(tb){ST.tab=tb.dataset.tab;renderTabs();return}
     const pt=t.closest('[data-ptab]');if(pt){ST.ptab=pt.dataset.ptab;if(ST.ptab==='lib')loadLib();renderPM({force:true});return}
     const li=t.closest('[data-libins]');if(li){libInsert(li.dataset.libins);return}
@@ -1675,7 +1677,7 @@ async function open(o){
   const product=clone(o.product),part=product.parts.find(p=>String(p.id)===String(o.partId));if(!part)throw Error('Peça não encontrada no produto');
   let sk;if(part.sketch)sk=normSketch(clone(part.sketch));else{try{sk=normSketch(G.fromRings(part.rings||[],part.pk||[]))}catch(e){throw Error('Não foi possível converter a peça em esboço: '+errMsg(e))}}
   if(o.calc)lastCalc=o.calc;
-  Object.assign(ST,{opts:o,product,part,params:clone(product.params||[]),variants:clone(product.variants||[]),variant:null,sk,ang:'deg',meas:{},lastV:{},sol:null,solveErr:'',hist:[],fut:[],hmode:'scale',hdrag:null,hprev:null,
+  Object.assign(ST,{sheet:!!o.sheet,opts:o,product,part,params:clone(product.params||[]),variants:clone(product.variants||[]),variant:null,sk,ang:'deg',meas:{},lastV:{},sol:null,solveErr:'',hist:[],fut:[],hmode:'scale',hdrag:null,hprev:null,
     sel:new Set(),selDim:null,selCons:null,modKey:null,featEdit:null,tool:'select',prevTool:null,draw:{pts:[]},ptab:'pm',pmMode:null,tab:'esboco',view:'eq',
     showRel:true,showDim:true,showNames:false,showGrid:false,snapOn:true,snap:{end:true,mid:true,center:true,inter:true,tan:true,grid:false,guide:true},grid:10,step:1,
     tp:{r:'10',cd:'5',off:'10',n:'3',dx:'100',dy:'0',cn:'4',ang:'360',rot:'90',k:'2'},nudge:1,lib:null,libErr:'',libBusy:false,stroke:null,gdrag:null,eqForce:new Set(),face:{},vb:null,marks:[],idn:{},rightOn:true,anch:{},press:null,box:null,pan:null,mouse:null,inf:[],fly:null,ta:null,askCb:null});

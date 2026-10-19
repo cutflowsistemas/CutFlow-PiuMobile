@@ -898,7 +898,7 @@ function renderCore(){
   $('#groups').innerHTML=Object.keys(G).map(k=>{const g=S.groups[k],q=G[k].reduce((s,p)=>s+p.qty,0),a=G[k].reduce((s,p)=>s+p.A*p.qty,0)/1e6;
    return`<div class="grp" data-k="${esc(k)}"><div class="t">${esc(k)} <span>${q} un · ${a.toFixed(2)} m²</span></div><label class="f">Chapa padrão<select data-preset>${sheetOptions(k,g)}</select></label><div class="row3"><label class="f">Comprimento<input type="number" data-g="w" value="${esc(g.w)}"${g.shape?' readonly':''} aria-label="Comprimento da chapa ${esc(k)}"></label><label class="f">Largura<input type="number" data-g="h" value="${esc(g.h)}"${g.shape?' readonly':''} aria-label="Largura da chapa ${esc(k)}"></label></div>
      ${gmCard(k)}
-     <div class="grp-sh">${g.shape?`<span>Desenhada: ${esc(g.shape.name)} · ${esc(nfmt(sheetArea(g)/1e6,2))} m² úteis</span><button type="button" data-sh-edit>Editar desenho</button>`:''}<button type="button" data-sh-new>Desenhar chapa…</button></div></div>`}).join('')||'<div class="msg">Sem grupos ainda.</div>';
+     <div class="grp-sh">${g.shape?`<span>Desenhada: ${esc(g.shape.name)} · ${esc(nfmt(sheetArea(g)/1e6,2))} m² úteis</span><button type="button" data-sh-edit>Editar desenho</button>${sheetModels().some(x=>x.id===g.shape.id)?'<button type="button" data-sh-del>Excluir desenho</button>':''}`:''}${MODS.editor?'<button type="button" data-sh-new>Desenhar chapa…</button><button type="button" data-sh-imp>Importar contorno…</button>':''}</div></div>`}).join('')||'<div class="msg">Sem grupos ainda.</div>';
   renderLegend();updateColorButtons();
   const R=S.res,tabs=R?Object.keys(R):[];if(R&&!R[S.tab])S.tab=tabs[0];
   $('#tabs').innerHTML=tabs.map(k=>`<button type="button" class="tab ${k===S.tab?'on':''}" data-t="${esc(k)}">${esc(k)}</button>`).join('');
@@ -978,77 +978,34 @@ const ringArea=r=>r.reduce((a,p,i)=>{const q=r[(i+1)%r.length];return a+p[0]*q[1
 /* área útil para o aproveitamento: o contorno desenhado menos os recortes */
 const sheetArea=g=>g.shape?Math.abs(ringArea(g.shape.outline))-(g.shape.holes||[]).reduce((a,h)=>a+Math.abs(ringArea(h)),0):g.w*g.h;
 const shapeOf=m=>{const xs=m.outline.map(p=>p[0]),ys=m.outline.map(p=>p[1]);return{w:Math.max(...xs),h:Math.max(...ys),shape:{id:m.id,name:m.name,outline:m.outline.map(p=>[+p[0],+p[1]]),holes:(m.holes||[]).map(r=>r.map(p=>[+p[0],+p[1]]))}}};
-const SH={k:null,id:null,pts:[],holes:[]};
-const segX=(a,b,c,d)=>{const o=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return o(a,b,c)*o(a,b,d)<-1e-9&&o(c,d,a)*o(c,d,b)<-1e-9};
-const ptIn=(q,r)=>{let c=false;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];if((a[1]>q[1])!==(b[1]>q[1])&&q[0]<a[0]+(q[1]-a[1])/(b[1]-a[1])*(b[0]-a[0]))c=!c}return c};
-function shProblem(){const P=SH.pts,n=P.length;if(n<3)return 'O contorno precisa de pelo menos 3 vértices.';
-  if(Math.abs(ringArea(P))<1)return 'O contorno não tem área.';
-  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){if(Math.abs(i-j)<=1||(i===0&&j===n-1))continue;if(segX(P[i],P[(i+1)%n],P[j],P[(j+1)%n]))return 'O contorno se cruza entre os lados '+(i+1)+' e '+(j+1)+'.'}
-  for(const[hi,h]of SH.holes.entries()){if(!h.every(p=>ptIn(p,P)))return 'O recorte '+(hi+1)+' sai do contorno.';
-    for(let i=0;i<h.length;i++)for(let j=0;j<n;j++)if(segX(h[i],h[(i+1)%h.length],P[j],P[(j+1)%n]))return 'O recorte '+(hi+1)+' cruza o contorno.'}
-  return ''}
-function openSheetEditor(k,id){const own=S.groups[k]&&S.groups[k].shape,m=id?sheetModels().find(x=>x.id===id)||(own&&own.id===id?own:null):null;SH.k=k;SH.id=m?m.id:null;
-  const g=S.groups[k]||{w:2750,h:1840};$('#shName').value=m?m.name:'Chapa '+(sheetModels().length+1);$('#shW').value=g.w;$('#shH').value=g.h;
-  SH.pts=m?m.outline.map(p=>[+p[0],+p[1]]):[[0,0],[g.w,0],[g.w,g.h],[0,g.h]];SH.holes=m?(m.holes||[]).map(r=>r.map(p=>[+p[0],+p[1]])):[];
-  $('#shDel').hidden=!(m&&sheetModels().includes(m));renderSheetEditor();showModal('shModal','#shName')}
-const r1=v=>Math.round(v*10)/10;
-function renderSheetEditor(){const P=SH.pts,n=P.length;
-  $('#shEdges').innerHTML=P.map((p,i)=>{if(n<2)return '';const q=P[(i+1)%n];if(i===n-1&&n<3)return '';const L=Math.hypot(q[0]-p[0],q[1]-p[1]),a=Math.atan2(q[1]-p[1],q[0]-p[0])*180/Math.PI;
-    return `<div class="sh-row"><span>Lado ${i+1}</span><input type="number" min="0.1" step="0.1" data-shl="${i}" value="${esc(r1(L))}" aria-label="Medida do lado ${i+1} (mm)"><span>${esc(r1((a+360)%360))}°</span></div>`}).join('');
-  $('#shVerts').innerHTML=P.map((p,i)=>`<div class="sh-row"><span>V${i+1}</span><input type="number" step="0.1" data-shx="${i}" value="${esc(r1(p[0]))}" aria-label="X do vértice ${i+1}"><input type="number" step="0.1" data-shy="${i}" value="${esc(r1(p[1]))}" aria-label="Y do vértice ${i+1}"><button type="button" data-shvdel="${i}" aria-label="Apagar vértice ${i+1}">×</button></div>`).join('');
-  $('#shHoles').innerHTML=SH.holes.map((h,i)=>{const xs=h.map(p=>p[0]),ys=h.map(p=>p[1]);return `<div class="sh-row"><span>Recorte ${i+1}</span>${esc(r1(Math.max(...xs)-Math.min(...xs)))}×${esc(r1(Math.max(...ys)-Math.min(...ys)))} mm em (${esc(r1(Math.min(...xs)))}, ${esc(r1(Math.min(...ys)))})<button type="button" data-shhdel="${i}" aria-label="Apagar recorte ${i+1}">×</button></div>`}).join('')||'<div class="msg">Nenhum recorte.</div>';
-  $('#shCv').innerHTML=P.map((_,i)=>`<option value="${i}">V${i+1}</option>`).join('');
-  // desenho com cotas
-  const all=P.concat(...SH.holes),xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),x0=Math.min(0,...xs),y0=Math.min(0,...ys),x1=Math.max(1,...xs),y1=Math.max(1,...ys),sz=Math.max(x1-x0,y1-y0),m=sz*.12,fs=sz/45;
-  const ccw=ringArea(P)>0,cot=P.map((p,i)=>{if(n<2||(i===n-1&&n<3))return '';const q=P[(i+1)%n],L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(L<1e-9)return '';
-    const nx=(q[1]-p[1])/L*(ccw?1:-1),ny=-(q[0]-p[0])/L*(ccw?1:-1),cx=(p[0]+q[0])/2+nx*fs*2.2,cy=(p[1]+q[1])/2+ny*fs*2.2,t=esc(r1(L)),tw=fs*(String(r1(L)).length*.62+.8);
-    return `<g class="sh-cota" data-shc="${i}"><rect x="${cx-tw/2}" y="${-cy-fs*.8}" width="${tw}" height="${fs*1.6}" rx="${fs*.3}"/><text x="${cx}" y="${-cy+fs*.45}" text-anchor="middle" font-size="${fs}">${t}</text></g>`}).join('');
-  $('#shSvg').setAttribute('viewBox',`${x0-m} ${-y1-m} ${x1-x0+2*m} ${y1-y0+2*m}`);
-  $('#shSvg').innerHTML=(n>=2?`<path class="sh-out" d="${path([P,...SH.holes])}" vector-effect="non-scaling-stroke"/>`:'')+
-    P.map((p,i)=>`<circle class="sh-v" cx="${p[0]}" cy="${-p[1]}" r="${fs*.35}"/><text x="${p[0]+fs*.5}" y="${-p[1]-fs*.5}" font-size="${fs*.9}">V${i+1}</text>`).join('')+cot;
-  const bad=shProblem();$('#shMsg').className='msg'+(bad?' w':'');$('#shMsg').textContent=bad||('Área útil '+nfmt(sheetArea({shape:{outline:P,holes:SH.holes}})/1e6,3)+' m² · '+r1(x1-Math.min(...xs))+' × '+r1(y1-Math.min(...ys))+' mm');
-  $('#shOk').disabled=!!bad}
 function gmCard(k){const m=gmOf(k),ro=m.locked?' readonly':'',p=m.preset;
   return `<div class="grp-gm-hd"><span>${p?(m.locked?'Espaço e margem do preset "'+esc(p.name)+'"':'Editado neste encaixe (preset: '+esc(+p.gap)+' / '+esc(+p.mar)+' mm)'):'Sem preset para este material: valores deste encaixe'}</span>${p?`<button type="button" data-gm-edit>${m.locked?'Editar':'Voltar ao preset'}</button>`:''}</div>
     <div class="row3 grp-gm"><label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-gm="gap" value="${esc(m.gap)}"${ro} aria-label="Espaço entre peças em ${esc(k)}"></label><label class="f">Margem da chapa (mm)<input type="number" min="0" step="1" data-gm="mar" value="${esc(m.mar)}"${ro} aria-label="Margem da chapa em ${esc(k)}"></label></div>`}
-$('#groups').addEventListener('click',e=>{const ed=e.target.closest('[data-gm-edit]'),gc=ed&&ed.closest('.grp');
+$('#groups').addEventListener('click',async e=>{const ed=e.target.closest('[data-gm-edit]'),gc=ed&&ed.closest('.grp');
   if(gc){const k=gc.dataset.k,g=S.groups[k],m=gmOf(k);if(m.locked){g.edit=true;g.gap=m.gap;g.mar=m.mar}else{delete g.edit;delete g.gap;delete g.mar}
-    S.res=null;S.snap=null;S.pdf=null;render();if(g.edit){const el=gc.isConnected?gc:document.querySelector(`#groups .grp[data-k="${CSS.escape(k)}"]`);const i=el&&el.querySelector('[data-gm="gap"]');if(i){i.focus();i.select()}}return}const b=e.target.closest('[data-sh-new],[data-sh-edit]'),gr=b&&b.closest('.grp');if(!gr)return;
-  const k=gr.dataset.k,g=S.groups[k];openSheetEditor(k,b.hasAttribute('data-sh-edit')&&g&&g.shape?g.shape.id:null)});
-$('#shRect').onclick=()=>{const w=+$('#shW').value,h=+$('#shH').value;if(!(w>0&&h>0))return toast('Informe comprimento e largura.','bad');SH.pts=[[0,0],[w,0],[w,h],[0,h]];renderSheetEditor()};
-$('#shZero').onclick=()=>{SH.pts=[[0,0]];SH.holes=[];renderSheetEditor();$('#shLen').focus()};
-$('#shAdd').onclick=()=>{const L=+$('#shLen').value,a=(+$('#shAng').value||0)*Math.PI/180;if(!(L>0))return toast('Informe a medida do lado.','bad');
-  const p=SH.pts[SH.pts.length-1]||[0,0];SH.pts.push([r1(p[0]+L*Math.cos(a))+0,r1(p[1]+L*Math.sin(a))+0]);renderSheetEditor();$('#shLen').select()};
-$('#shCham').onclick=()=>{const i=+$('#shCv').value,d=+$('#shCd').value,P=SH.pts,n=P.length;if(n<3||!(d>0))return;
-  const v=P[i],a=P[(i-1+n)%n],b=P[(i+1)%n],la=Math.hypot(a[0]-v[0],a[1]-v[1]),lb=Math.hypot(b[0]-v[0],b[1]-v[1]);if(d>=la||d>=lb)return toast('O chanfro é maior que um dos lados do vértice.','bad');
-  P.splice(i,1,[v[0]+(a[0]-v[0])*d/la,v[1]+(a[1]-v[1])*d/la],[v[0]+(b[0]-v[0])*d/lb,v[1]+(b[1]-v[1])*d/lb]);renderSheetEditor()};
-$('#shHadd').onclick=()=>{const x=+$('#shHx').value,y=+$('#shHy').value,w=+$('#shHw').value,h=+$('#shHh').value;if(!(w>0&&h>0))return toast('Informe a medida do recorte.','bad');
-  SH.holes.push([[x,y],[x+w,y],[x+w,y+h],[x,y+h]]);renderSheetEditor()};
-$('#shModal').addEventListener('change',e=>{const t=e.target,v=+t.value;if(!Number.isFinite(v))return;
-  if(t.dataset.shl!=null){const i=+t.dataset.shl,P=SH.pts,n=P.length,p=P[i],j=(i+1)%n,q=P[j],L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(!(v>0)||L<1e-9)return renderSheetEditor();
-    P[j]=[r1(p[0]+(q[0]-p[0])*v/L)+0,r1(p[1]+(q[1]-p[1])*v/L)+0];renderSheetEditor();return}
-  if(t.dataset.shx!=null){SH.pts[+t.dataset.shx][0]=v;renderSheetEditor();return}
-  if(t.dataset.shy!=null){SH.pts[+t.dataset.shy][1]=v;renderSheetEditor()}});
-$('#shModal').addEventListener('click',e=>{const t=e.target.closest('[data-shvdel],[data-shhdel],[data-shc]');if(!t)return;
-  if(t.dataset.shvdel!=null){SH.pts.splice(+t.dataset.shvdel,1);renderSheetEditor()}
-  else if(t.dataset.shhdel!=null){SH.holes.splice(+t.dataset.shhdel,1);renderSheetEditor()}
-  else{const d=$('#shModal details');d.open=true;const el=$(`[data-shl="${t.dataset.shc}"]`);if(el){el.focus();el.select()}}});
-$('#shImport').onclick=()=>$('#shFile').click();
-$('#shFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const row=await analyze(f);
+    S.res=null;S.snap=null;S.pdf=null;render();if(g.edit){const el=gc.isConnected?gc:document.querySelector(`#groups .grp[data-k="${CSS.escape(k)}"]`);const i=el&&el.querySelector('[data-gm="gap"]');if(i){i.focus();i.select()}}return}const b=e.target.closest('[data-sh-new],[data-sh-edit],[data-sh-imp],[data-sh-del]'),gr=b&&b.closest('.grp');if(!gr)return;
+  const k=gr.dataset.k,g=S.groups[k];
+  if(b.hasAttribute('data-sh-imp')){$('#shFile').dataset.k=k;$('#shFile').click();return}
+  if(b.hasAttribute('data-sh-del')){const m=g&&g.shape&&sheetModels().find(x=>x.id===g.shape.id);if(!m)return;
+    if(!await ask('Excluir o desenho "'+m.name+'"? As chapas que já usam este desenho continuam com ele até trocar.','Excluir',true))return;
+    S.store.settings.sheets=sheetModels().filter(x=>x!==m);render();return}
+  openSheetEditor(k,b.hasAttribute('data-sh-edit')&&g&&g.shape?g.shape.id:null)});
+/* chapa no editor de peças em modo chapa: sem produto nem variantes; o esboço fica no modelo da chapa */
+function openSheetEditor(k,id,rings,name){const E=window.PartEditor;if(!MODS.editor||!E)return toast('O editor de peças não está disponível.','bad');
+  const own=S.groups[k]&&S.groups[k].shape,m=id?sheetModels().find(x=>x.id===id)||(own&&own.id===id?own:null):null,g=S.groups[k]||{w:2750,h:1840};
+  const sk=!rings&&m&&m.sketch,sid=m?m.id:nid('sh');let rev=0;
+  const part={...makeParts(rings||(m?[m.outline,...(m.holes||[])]:[[[0,0],[g.w,0],[g.w,g.h],[0,g.h]]]),'chapa')[0],id:1,
+    name:name||(m?m.name:'Chapa '+(sheetModels().length+1)),qty:1,mat:k,th:1,rot:'auto',mirror:false,...(sk?{sketch:m.sketch}:{})};
+  part.sig=partSig(part);
+  E.open({sheet:true,product:{name:'Chapa desenhada',params:sk&&m.params||[],parts:[part],rev},partId:1,calc:{makeParts,partSig},
+    onSave:async({part:p,params})=>{const o=p.rings[0].map(q=>[+q[0],+q[1]]);
+      const md={id:sid,name:part.name,outline:ringArea(o)<0?o.reverse():o,holes:p.rings.slice(1).map(r=>r.map(q=>[+q[0],+q[1]])),sketch:p.sketch,params:params||[]};
+      const L=sheetModels(),i=L.findIndex(x=>x.id===sid);if(i>=0)L[i]=md;else L.push(md);
+      S.groups[k]={...shapeOf(md),...keepGm(S.groups[k])};S.sheetMemory[k]=S.groups[k];S.res=null;S.snap=null;S.pdf=null;
+      hist('sheet.save',{id:sid,name:md.name});render();return{rev:++rev}}}).catch(e=>toast(e.message,'bad'))}
+$('#shFile').onchange=async e=>{const f=e.target.files[0],k=e.target.dataset.k;e.target.value='';if(!f)return;const row=await analyze(f);
   if(row.err||!row.parts.length)return toast('Não deu para ler o contorno: '+(row.err||'nenhum contorno fechado'),'bad');
-  const p=row.parts.reduce((a,b)=>b.A>a.A?b:a);SH.pts=p.rings[0].map(q=>[r1(q[0])+0,r1(q[1])+0]);SH.holes=p.rings.slice(1).map(r=>r.map(q=>[r1(q[0])+0,r1(q[1])+0]));
-  if(!$('#shName').value.trim()||/^Chapa \d+$/.test($('#shName').value))$('#shName').value=f.name.replace(/\.\w+$/,'');renderSheetEditor()};
-$('#shNo').onclick=()=>hideModal('shModal');
-$('#shDel').onclick=async()=>{const m=sheetModels().find(x=>x.id===SH.id);if(!m)return;
-  if(!await ask('Excluir o desenho "'+m.name+'"? As chapas que já usam este desenho continuam com ele até trocar.','Excluir',true))return;
-  S.store.settings.sheets=sheetModels().filter(x=>x!==m);hideModal('shModal');render()};
-$('#shOk').onclick=()=>{const bad=shProblem();if(bad)return toast(bad,'bad');const name=$('#shName').value.trim()||'Chapa desenhada';
-  // canto inferior esquerdo em (0, 0); sentido anti-horário
-  const x0=Math.min(...SH.pts.map(p=>p[0])),y0=Math.min(...SH.pts.map(p=>p[1])),mv=r=>r.map(p=>[r1(p[0]-x0)+0,r1(p[1]-y0)+0]);
-  let outline=mv(SH.pts);if(ringArea(outline)<0)outline=outline.reverse();
-  const m={id:SH.id||nid('sh'),name,outline,holes:SH.holes.map(mv)},L=sheetModels(),i=L.findIndex(x=>x.id===m.id);if(i>=0)L[i]=m;else L.push(m);
-  if(SH.k){S.groups[SH.k]={...shapeOf(m),...keepGm(S.groups[SH.k])};S.sheetMemory[SH.k]=S.groups[SH.k];S.res=null;S.snap=null;S.pdf=null}
-  hist('sheet.save',{id:m.id,name});hideModal('shModal');render();toast('Chapa "'+name+'" salva'+(SH.k?' e usada em '+SH.k:'')+'.','ok')};
+  openSheetEditor(k,null,row.parts.reduce((a,b)=>b.A>a.A?b:a).rings,f.name.replace(/\.\w+$/,''))};
 /* obstáculos da chapa desenhada (encaixe manual): fora do contorno e cada recorte; a distância deles é a margem da peça */
 function shapeBodies(g){if(!g.shape)return[];const far=1000,mk=rings=>{const pts=[],segs=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
     for(const r of rings)for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];pts.push(a);segs.push([a,b]);bb[0]=Math.min(bb[0],a[0]);bb[1]=Math.min(bb[1],a[1]);bb[2]=Math.max(bb[2],a[0]);bb[3]=Math.max(bb[3],a[1])}
@@ -2186,7 +2143,7 @@ async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
   MODS=m;if(m.editor&&!window.PartEditor&&!$('script[src="/editor/editor.js"]')){   // ES module: define window.PartEditor ao carregar
     const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
     const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';sc.onload=()=>{if(PR.doc)renderProduct()};document.head.appendChild(sc)}
-  if(PR.doc)renderProduct();
+  if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
   $('#lblCard').hidden=!m.etiquetas;if(m.etiquetas&&typeof labelsPdf!=='function'){const sc=document.createElement('script');sc.src='/etiquetas.js';document.body.appendChild(sc)}
   const on=!!m.cnc;document.querySelectorAll('.nav[data-view="cnc"]').forEach(b=>{b.hidden=!on});
   if(!on){if(mainEl.dataset.view==='cnc')showView('produtos');return}
