@@ -170,7 +170,7 @@ function outline(C=ST){
   try{const f=G.applyFeatures(C.sk,null,fvals(C))||{};
     C.out={rings:Array.isArray(f.rings)?f.rings:[],pk:Array.isArray(f.pk)?f.pk:[],open:Array.isArray(f.open)?f.open:[]};
     const fe=(f.errs||[]).filter(e=>e&&e.id),ce=(f.errs||[]).filter(e=>e&&!e.id),ck=G.checkContour(C.out.rings)||{ok:true,errs:[]};C.ferr=fe;
-    C.chk={ok:!!ck.ok&&!ce.length&&!fe.length,errs:[...ce,...(ck.errs||[]).filter(e=>!ce.some(x=>x.msg===e.msg)),...fe.map(e=>({msg:`${featName(C)(e.id)||e.id}: ${e.msg}`,id:e.id}))]};
+    C.chk={ok:!!ck.ok&&!ce.length&&!fe.length,errs:[...ce,...(ck.errs||[]).filter(e=>!ce.some(x=>x.msg===e.msg)),...fe.map(e=>{const n=featName(C)(e.id)||e.id,m=String(e.msg);return{msg:m.startsWith(n+':')?m:`${n}: ${m}`,id:e.id}})]};
     C.props=C.out.rings.length?G.props(C.out.rings,C.out.pk):null;
   }catch(e){C.chk={ok:false,errs:[{msg:'Falha ao gerar o contorno: '+errMsg(e)}]}}
 }
@@ -186,6 +186,7 @@ function rebuild(C=ST,o={}){
 function ctxFrom(params,sk,o={}){const C={th:o.th,params:clone(params||[]),sk:normSketch(clone(sk)),variants:o.variants||[],variant:o.variant||null,ang:o.ang||'deg',meas:{},lastV:{},ev:{params:{},dims:{},order:[]},sol:null};rebuild(C);return C}
 function problems(C=ST){const out=[];
   if(!ST.ready)out.push('Solver não carregado'+(ST.initErr?': '+ST.initErr:''));
+  for(const g of C.params||[])if(gerr(g.name,C))out.push(`Variável ${g.name}: ${gerr(g.name,C)}`);
   for(const x of C.dl||[])if(activeKey(x)&&!x.driven&&derr(x.key,C))out.push(`${x.name}: ${derr(x.key,C)}`);
   if(C.solveErr)out.push(C.solveErr);
   else if(C.sol&&(C.sol.state==='over'||C.sol.cc.size||C.sol.cd.size))out.push('Esboço sobredefinido');
@@ -584,7 +585,7 @@ function tangentAt(sn){if(!sn.id||!ent(sn.id)||ent(sn.id).t!=='pt')return null;
   const l=ST.sk.ents.find(e=>(e.t==='line'||e.t==='arc')&&!e.aux&&(e.a===sn.id||e.b===sn.id));return l?l.id:null}
 function nid(p){const all=new Set();for(const k of['ents','cons','dims','feats','groups','guides'])for(const x of ST.sk[k])all.add(x.id);
   ST.idn=ST.idn||{};let i=ST.idn[p]||1;while(all.has(p+i))i++;ST.idn[p]=i+1;return p+i}
-function commitDraw(t,clicks){
+function commitDraw(t,clicks){settle();
   const f=G.ops&&G.ops.draw;if(typeof f!=='function'){toast('Desenho: ops.draw indisponível no módulo de geometria.');return null}
   let r;try{r=f(ST.sk,drawArgs(t,clicks))}catch(e){r={err:errMsg(e)}}
   if(!r||r.err||!r.sketch){toast(r&&r.err||'Não foi possível desenhar.');return null}
@@ -641,7 +642,7 @@ function updInfer(){ST.inf=[];const t=ST.tool,D=ST.draw;if(!['line','cline'].inc
 /* ---------- operações da geometria (sketch.js ops) ---------- */
 const OPN={smartTrim:'Aparar inteligente',draw:'Desenho',trim:'Aparar',extend:'Estender',offset:'Offset',fillet:'Filete',chamfer:'Chanfro',mirror:'Espelhar',lpattern:'Padrão linear',cpattern:'Padrão circular',
   move:'Mover',copy:'Copiar',rotate:'Girar',scale:'Escalar',stretch:'Esticar',convert:'Converter entidades',split:'Dividir',insertNode:'Inserir nó',deleteNode:'Excluir nó',lineToArc:'Linha em arco',arcToLine:'Arco em linha'};
-function runOp(name,args,okMsg){
+function runOp(name,args,okMsg){settle();
   const f=G.ops&&G.ops[name];if(typeof f!=='function'){toast(`${OPN[name]||name}: operação indisponível no módulo de geometria.`);return false}
   let r;try{r=f(clone(ST.sk),args)}catch(e){r={err:errMsg(e)}}
   if(!r||r.err||!r.sketch){toast(`${OPN[name]||name}: ${r&&r.err||'não foi possível aplicar'}`);return false}
@@ -733,7 +734,10 @@ function addDim(spec,at){
 const snap=()=>JSON.stringify({p:ST.params,s:ST.sk,v:ST.variants,a:ST.variant});
 function restore(s){const o=JSON.parse(s);ST.params=o.p;ST.sk=normSketch(o.s);ST.variants=o.v;ST.variant=o.a;reindex();ST.dl=dimList()}
 function commit(before){if(before===snap())return false;ST.hist.push(before);if(ST.hist.length>200)ST.hist.shift();ST.fut=[];return true}
-function act(fn){const b=snap();const r=fn();rebuild();commit(b);refresh();return r}
+function settle(){if(ST.noSettle)return;
+  if(ST.modKey){commitModify(true);if(ST.modKey)closeModify(false)}
+  if(ST.featEdit&&!featOk())featCancel()}
+function act(fn){settle();const b=snap();const r=fn();rebuild();commit(b);refresh();return r}
 function afterHist(){if(ST.modKey&&!dlBy(ST.modKey)){ST.R.modify.hidden=true;ST.modKey=null}
   if(ST.selDim&&!dlBy(ST.selDim))ST.selDim=null;if(ST.selCons&&!consBy(ST.selCons))ST.selCons=null;
   ST.sel=new Set([...ST.sel].filter(id=>ent(id)||ST.fmap.get(id)));ST.featEdit=null;
@@ -865,7 +869,7 @@ function onMove(e){
     if(!pr.drag&&Math.hypot(e.clientX-pr.x,e.clientY-pr.y)>4){
       if(pr.kind==='ent'&&(ST.tool==='select'||ST.tool==='node')){const en=ent(pr.id);if(!en)return;
         if(!isFree(en)){setPrompt(`${TN[en.t]} ${en.id} está totalmente definida: nenhum grau de liberdade para arrastar. Torne uma cota acionada para liberar.`);ST.press=null;return}
-        pr.ref=refPt(pr.id);pr.b=snap();pr.drag=true;ST.R.cv.classList.add('pe-dragging')}
+        settle();pr.ref=refPt(pr.id);pr.b=snap();pr.drag=true;ST.R.cv.classList.add('pe-dragging')}
       else if(pr.kind==='dim'&&dlBy(pr.key)&&dlBy(pr.key).src==='dim'){pr.b=snap();pr.drag=true}
       else return}
     if(pr.drag&&pr.kind==='ent'){ST.dragQ={id:pr.id,x:pr.ref[0]+m[0]-pr.p[0],y:pr.ref[1]+m[1]-pr.p[1]};if(!ST.raf)ST.raf=requestAnimationFrame(dragFrame)}
@@ -878,7 +882,7 @@ function dragFrame(){ST.raf=0;const q=ST.dragQ;if(!q||!ST.open)return;rebuild(ST
   const e=ent(q.id);if(e)setPrompt(`Arrastando ${TN[e.t]} ${e.id}: só os graus de liberdade livres (azul) se movem.`)}
 function onUp(e){
   if(ST.pan){ST.pan=null;return}
-  if(ST.hdrag){const hd=ST.hdrag;ST.hdrag=null;ST.hprev=null;if(!hd.m||V.dist(hd.m,hd.start)<2*pxmm()){render();return}
+  if(ST.hdrag){settle();const hd=ST.hdrag;ST.hdrag=null;ST.hprev=null;if(!hd.m||V.dist(hd.m,hd.start)<2*pxmm()){render();return}
     const x=handleOps(hd);if(!x||!x.list.length){render();return}const r=runChain(x.list);if(r.err){toast(r.err);render();return}
     ST.sk=normSketch(r.sketch);rebuild();commit(hd.b);refresh();toast(x.label);return}
   if(ST.stroke){const s0=ST.stroke;ST.stroke=null;const L=s0.pts.reduce((a,q,i)=>i?a+V.dist(q,s0.pts[i-1]):0,0);
@@ -1233,10 +1237,10 @@ function renderCfg(b){const P=ST.params,lits=P.filter(g=>isLit(g.expr)||ST.varia
       <div class="pe-btnrow"><button type="button" class="pe-btn" data-c="vadd">Nova variante</button></div><div class="pe-note">Vazio = valor da base. Aceita número ou fórmula.</div>`,true)}
     <div class="pe-btnrow"><button type="button" class="pe-btn" data-c="genv">Gerar variantes</button><button type="button" class="pe-btn" data-c="updv">Atualizar variantes</button></div></div>`}
 function setVariant(id){act(()=>{ST.variant=id||null});fit();render();const v=ST.variants.find(x=>x.id===id);toast(v?`Variante ${v.name} ativa · cotas com equação recalculadas`:'Base ativa')}
-async function genVariants(upd){const fn=ST.opts&&ST.opts.onGenerateVariants;if(typeof fn!=='function')return toast('O app não permite gerar variantes aqui.');
+async function genVariants(upd){{const pe=paramErrs();if(pe.length)return toast(`Corrija as variáveis com erro antes: ${pe.join('; ')}.`)}const fn=ST.opts&&ST.opts.onGenerateVariants;if(typeof fn!=='function')return toast('O app não permite gerar variantes aqui.');
   if(!ST.variants.length){ST.ptab='cfg';renderPM({force:true});return toast('Crie variantes na tabela primeiro.')}
   for(const v of ST.variants)for(const[k,x]of Object.entries(v.set||{})){const c=checkExpr(x);if(!c.ok)return toast(`${v.name}, ${k}: ${c.err}`)}
-  const go=async()=>{try{const r=await fn(clone(ST.variants.map(({id,name,set})=>({id,name,set:set||{}}))));toast(Array.isArray(r)&&r.length?`${upd?'Atualizadas':'Geradas'}: ${r.length} variante(s).`:'Nenhuma variante gravada.')}catch(e){toast((upd?'Atualizar':'Gerar')+' variantes: '+errMsg(e))}};
+  const go=async()=>{try{const r=await fn(clone(ST.variants.map(({id,name,set})=>({id,name,set:set||{}}))));if(r&&Number.isInteger(r.rev)){ST.product.rev=r.rev;renderTitle();renderTree&&ST.ptab==='tree'&&renderPM({force:true})}toast(Array.isArray(r)&&r.length?`${upd?'Atualizadas':'Geradas'}: ${r.length} variante(s).`:'Nenhuma variante gravada.')}catch(e){toast((upd?'Atualizar':'Gerar')+' variantes: '+errMsg(e))}};
   if(dirty())askDialog({title:'Salvar antes?',text:'As variantes são geradas a partir da peça gravada. Salvar as alterações desta peça antes?',buttons:[['Salvar e continuar',true,async()=>{if(await save())go()}],['Cancelar',false]]});else go()}
 
 /* ---------- painel direito ---------- */
@@ -1279,7 +1283,9 @@ function openEq(){if(ST.modKey)commitModify(true);if(ST.modKey)return;if(ST.feat
   setTimeout(()=>{const i=ST.R.eqTable.querySelector('input[data-f="expr"]');i&&i.focus()},0)}
 function closeEq(){ST.R.eqModal.hidden=true;closeTA()}
 function eqCancel(){restore(eqSnap);rebuild();closeEq();refresh({force:true})}
-function eqOk(){rebuild();commit(eqSnap);closeEq();refresh({force:true});toast('Equações aplicadas · modelo reconstruído')}
+function eqOk(){rebuild();commit(eqSnap);closeEq();refresh({force:true});const pe=paramErrs();
+  toast(pe.length?`Equações aplicadas, mas com erro em: ${pe.join('; ')}. Salvar fica bloqueado até corrigir.`:'Equações aplicadas · modelo reconstruído')}
+const paramErrs=()=>ST.params.filter(g=>gerr(g.name)).map(g=>`${g.name} (${gerr(g.name)})`);
 const evTxt=(v,u)=>!Number.isFinite(v)?'—':u==='un'?fmt(v,3):u==='deg'?fmt(v,3)+'°':fmt(v,3)+' mm';
 const isEqRow=x=>!x.driven&&(!isLit(x.expr)||ST.eqForce.has(x.key));
 function renderEq(){const R=ST.R,f=R.eqFilter.value.trim().toLowerCase(),ok=n=>!f||n.toLowerCase().includes(f),ord=ST.view==='ord',cols=ord?6:5;
@@ -1348,11 +1354,14 @@ async function save(o={}){
   const np=partFrom(C,ST.part,ST.opts.calc);if(np.err){toast('Não foi possível salvar: '+np.err);return false}
   if(ST.ang==='rad')toast('Atenção: a unidade angular em radianos vale só nesta sessão; variantes são recalculadas em graus.');
   const fn=ST.opts.onSave;if(typeof fn!=='function'){toast('O app não informou onSave.');return false}
-  ST.saving=true;try{await fn({part:np,params:clone(ST.params),variants:clone(ST.variants),...(o.rebuilt?{rebuilt:clone(o.rebuilt)}:{})})}catch(e){ST.saving=false;toast('Falha ao salvar: '+errMsg(e));return false}
+  let res;ST.saving=true;try{res=await fn({part:np,params:clone(ST.params),variants:clone(ST.variants),...(o.rebuilt?{rebuilt:clone(o.rebuilt)}:{})})}catch(e){ST.saving=false;toast('Falha ao salvar: '+errMsg(e));return false}
+  const rev0=ST.product.rev,rev=res&&Number.isInteger(res.rev)?res.rev:null;
   ST.saving=false;if(!ST.open)return true;ST.part=np;ST.saved=snap();
+  if(rev!=null&&Number.isInteger(rev0)&&rev===rev0){refresh();toast('Nada mudou desde a última gravação: nada foi gravado.');return true}
+  if(rev!=null)ST.product.rev=rev;
   if(o.rebuilt)for(const q of o.rebuilt){const p=(ST.product.parts||[]).find(x=>String(x.id)===String(q.id));if(p)Object.assign(p,clone(q))}
   ST.product.params=clone(ST.params);refresh();const ni=Array.isArray(ST.opts.nestInfo)?ST.opts.nestInfo.length:-1;
-  toast('Peça salva · área e furação recalculadas'+(o.rebuilt?` · ${o.rebuilt.length} outra(s) peça(s) reconstruída(s)`+(o.bad&&o.bad.length?` · fora (erro): ${o.bad.map(x=>x[0]).join(', ')}`:''):'')+(ni>0?` · ${ni} encaixe(s) marcados para reencaixe.`:'.'));return true}
+  toast((rev!=null?`Peça salva (rev ${rev})`:'Peça salva')+' · área e furação recalculadas'+(o.rebuilt?` · ${o.rebuilt.length} outra(s) peça(s) reconstruída(s)`+(o.bad&&o.bad.length?` · fora (erro): ${o.bad.map(x=>x[0]).join(', ')}`:''):'')+(ni>0?` · ${ni} encaixe(s) marcados para reencaixe.`:'.'));return true}
 async function exitSketch(){const pr=problems();if(pr.length){ST.ptab='pm';clearSel();ST.pmMode='repair';refresh({force:true});return toast('Não é possível sair: '+pr[0])}
   if(!dirty())return closeEditor();if(await save())closeEditor()}
 function discard(){if(snap()===ST.base)return toast('Nada para descartar');const b=snap();if(ST.modKey){ST.R.modify.hidden=true;ST.modKey=null}ST.featEdit=null;
@@ -1379,7 +1388,7 @@ function onKey(e){if(!ST.open)return;const tg=e.target,R=ST.R;
   const F={f4:'fit',f10:'node'}[k];if(F){e.preventDefault();runCmd(F);return}
   const L={f:'fit',d:'dim',l:'line'}[k];if(L&&!e.shiftKey){e.preventDefault();runCmd(L)}}
 /* setas: uma entidade = arrasto pelo solver (respeita restrições); várias = ops.move */
-function nudge(dx,dy){const ids=selEnts();if(ids.length===1){const e=ent(ids[0]);if(!isFree(e))return toast(`${TN[e.t]} ${e.id} está totalmente definida: nada a mover.`);
+function nudge(dx,dy){settle();const ids=selEnts();if(ids.length===1){const e=ent(ids[0]);if(!isFree(e))return toast(`${TN[e.t]} ${e.id} está totalmente definida: nada a mover.`);
     const r=refPt(e.id),b=snap();rebuild(ST,{drag:{id:e.id,x:r[0]+dx,y:r[1]+dy}});rebuild();commit(b);refresh();return}
   runOp('move',{ids,dx,dy},`Seleção movida ${fmt(dx)} ; ${fmt(dy)} mm.`)}
 function onKeyUp(e){if(!ST.open)return;if(e.key===' '&&ST.space){ST.space=false;if(!ST.spaceUsed&&!isField(e.target)){setTool(ST.tool==='select'?(ST.prevTool||'select'):'select')}}}
@@ -1464,7 +1473,7 @@ function bindAll(){const R=ST.R,root=R.root;
   mi.addEventListener('wheel',e=>{if(document.activeElement!==mi)return;e.preventDefault();spin(e.deltaY<0?1:-1,e.shiftKey?10:1)},{passive:false});
   R.spinUp.onclick=()=>spin(1,1);R.spinDn.onclick=()=>spin(-1,1);R.modOk.onclick=()=>commitModify(true);R.modRebuild.onclick=()=>commitModify(false);
   R.modCancel.onclick=()=>closeModify(false);R.modClose.onclick=()=>closeModify(false);R.modEq.onclick=()=>{commitModify(true);if(!ST.modKey)openEq()};
-  R.modRef.onclick=()=>{const k=ST.modKey,x=dlBy(k);if(!x||x.src!=='dim')return;restore(ST.modSnap);rebuild();setDriven(k,!x.driven);ST.modSnap=snap();fillModify();render()};
+  R.modRef.onclick=()=>{const k=ST.modKey,x=dlBy(k);if(!x||x.src!=='dim')return;restore(ST.modSnap);rebuild();ST.noSettle=true;try{setDriven(k,!x.driven)}finally{ST.noSettle=false}ST.modSnap=snap();fillModify();render()};
   R.modName.addEventListener('change',e=>{const er=renameDim(ST.modKey,e.target.value);if(er){toast(er);fillModify()}else{ST.modSnap=snap();fillModify();toast('Cota renomeada; equações que a usavam foram atualizadas.')}});
   R.modName.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur()}});
   R.modHead.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const md=R.modify,sx=e.clientX-md.offsetLeft,sy=e.clientY-md.offsetTop;
@@ -1544,7 +1553,7 @@ function propBar(ids,one){const b=selBox(ids);if(!b)return '';
   if(one&&one.t==='circle')h+=row('r','Raio',+one.r);
   if(one&&one.t==='arc'){const g=arcG(one);h+=row('r','Raio',g.r)+row('sweep','Abertura',g.sw*180/Math.PI,'°')}
   return h+'<div class="pe-note">Aceita número ou fórmula (ex.: L / 2). Comprimento, raio e abertura viram cota (com a fórmula); posição, tamanho e ângulo aplicam a operação.</div>'}
-function applyProp(k,raw){const ids=selEnts(),txt=String(raw).trim().replace(/^=\s*/,'');if(!txt||!ids.length)return renderPM({force:true});
+function applyProp(k,raw){settle();const ids=selEnts(),txt=String(raw).trim().replace(/^=\s*/,'');if(!txt||!ids.length)return renderPM({force:true});
   const c=checkExpr(txt);if(!c.ok){toast(c.err||'Valor inválido');return renderPM({force:true})}const isEq=(c.ids||[]).length>0;
   let v;try{v=evalNum(txt)}catch(e){toast(errMsg(e));return renderPM({force:true})}
   const one=ids.length===1?ent(ids[0]):null;
@@ -1567,7 +1576,7 @@ function applyProp(k,raw){const ids=selEnts(),txt=String(raw).trim().replace(/^=
   const bb=snap();ST.sk=normSketch(r.sketch);rebuild();commit(bb);refresh({force:true})}
 
 /* ---------- 3) aplicar a todas as peças ---------- */
-function applyAll(){const others=(ST.product.parts||[]).filter(p=>String(p.id)!==String(ST.part.id)&&p.sketch);
+function applyAll(){{const pe=paramErrs();if(pe.length)return toast(`Corrija as variáveis com erro antes: ${pe.join('; ')}.`)}const others=(ST.product.parts||[]).filter(p=>String(p.id)!==String(ST.part.id)&&p.sketch);
   if(!others.length)return toast('Nenhuma outra peça paramétrica (com esboço) neste produto.');
   const prod={...ST.product,params:clone(ST.params)},ok=[],bad=[];
   for(const p of others){let r;try{r=rebuildPart(prod,p,null)}catch(e){r={err:errMsg(e)}}

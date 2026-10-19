@@ -2119,7 +2119,7 @@ async function sendPlan(){const pl=curPlan();if(!pl)return;const L=planItems(pl)
     for(const p0 of d.parts||[]){const{sketch,src,...p}=normPart(p0);   // esboço fica no produto: encaixe e arquivos de corte só levam o contorno
       parts.push({...p,prodRev:Number.isInteger(d.rev)?d.rev:0,prodPart:p0.id,geo:geoOf(p0),id:++uid,qty:p.qty*r.qty,on:true,mirror:!!p0.mirror,rot:PROD_ROT.some(x=>x[0]===p0.rot)?p0.rot:'auto',gap:p0.gap==null?null:Math.max(0,num(p0.gap,0)),mar:p0.mar==null?null:Math.max(0,num(p0.mar,0)),
         name:pn+' · '+p.name,groupId:'',color:r.color,pick:false,fileId:'',projectId:S.projectId,product:r.id,rank})}}
-  S.parts=parts;S.uid=uid;S.files=[];S.links=[];S.res=null;S.snap=null;S.pdf=null;S.savedNest=null;S.prodStale=[];
+  S.parts=parts;S.uid=uid;S.files=[];S.links=[];S.res=null;S.snap=null;S.pdf=null;S.savedNest=null;S.prodStale=[];$('#staleMsg').hidden=true;
   pl.sentAt=new Date().toISOString();const mesa=curProj();if(mesa){mesa.product=pl.name;mesa.plan=pl.id;mesa.seq=pl.seq!==false;mesa.near=pl.near!==false;mesa.prodRules=prodRules(pl)}   // nome no relatório/exportação; Salvar encaixe grava neste planejamento
   hist('plan.send',{id:pl.id,name:pl.name,products:L.map(r=>({id:r.id,name:(prodIdx().find(p=>p.id===r.id)||{}).name,qty:r.qty})),parts:n});
   render();autosave();showView('encaixe');toast(n+' peça(s) de '+pl.name+' no encaixe. Confira a configuração e clique em Encaixar.','ok')}
@@ -2297,7 +2297,7 @@ async function genVariants(pid,list){
   const rows=list.map(v=>{const o=old.find(x=>x.id===String(v.id)&&x.product);return{id:String(v.id),name:String(v.name||v.id).slice(0,120),set:{...(v.set||{})},product:o?o.product:nid('pr'),upd:!!o,same:!!o&&JSON.stringify(o.set||{})===JSON.stringify(v.set||{})}});
   const docs=new Map();for(const r of rows)if(r.upd){const d=await prodGet(r.product);if(d)docs.set(r.id,d);else{r.upd=false;r.same=false;r.product=nid('pr')}}   // produto da variante apagado: vira variante nova
   const todo=rows.filter(r=>!r.upd||!r.same||((docs.get(r.id)||{}).origin||{}).baseRev!==PR.rev);
-  if(!todo.length){toast('As variantes já estão atualizadas com a base.','ok');return rows.map(r=>({id:r.id,product:r.product}))}
+  if(!todo.length){toast('As variantes já estão atualizadas com a base.','ok');return Object.assign(rows.map(r=>({id:r.id,product:r.product})),{rev:PR.rev})}
   const built=todo.map(r=>{const set={};for(const[k,v]of Object.entries(r.set))set[k.toLowerCase()]=String(v);
     const parts=base.parts.map(p=>{if(!p.sketch)return p;const q=PartEditor.rebuildPart(base,p,r.set);
       if(!q||q.err||!Array.isArray(q.rings))throw Error('Variante '+r.name+', peça '+p.name+': '+(q&&q.err||'não foi possível recalcular'));return withGeo(p,q)});
@@ -2318,7 +2318,7 @@ async function genVariants(pid,list){
   for(const{r,parts}of built){const ix=prodIdx().find(x=>x.id===r.product),info={name:r.name,parts:parts.length,units:parts.reduce((a,p)=>a+p.qty,0),updatedAt:now};
     if(ix)Object.assign(ix,info);else prodIdx().push({id:r.product,createdAt:now,...info})}
   prodSyncIdx();hist('product.variants',{id:pid,name:base.name,baseRev,variants:built.map(b=>({id:b.r.id,name:b.r.name,product:b.r.product}))});
-  toast(built.length+' variante(s) gravada(s) como produto.','ok');return rows.map(r=>({id:r.id,product:r.product}))}
+  toast(built.length+' variante(s) gravada(s) como produto.','ok');return Object.assign(rows.map(r=>({id:r.id,product:r.product})),{rev:PR.rev})}
 
 /* Encaixe × produto: a peça enviada guarda prodRev/prodPart/geo. Produto com outra rev e geometria diferente (ou peça
    excluída) = encaixe desatualizado: aviso e exportação bloqueada. Só nome/quantidade mudados não contam. */
@@ -2333,7 +2333,9 @@ async function checkProdStale(){const L=S.parts.filter(p=>p.product&&Number.isIn
     if(d.rev===p.prodRev)continue;
     const src=(Array.isArray(d.parts)?d.parts:[]).find(x=>x&&x.id===p.prodPart);if(!src||geoOf(src)!==p.geo)bad.add(String(d.name||(prodIdx().find(x=>x.id===p.product)||{}).name||p.product))}
   const was=S.prodStale.join('|');S.prodStale=[...bad];
-  if(S.prodStale.length&&S.prodStale.join('|')!==was)status(STALE_MSG+': '+S.prodStale.join(', ')+'. Envie o planejamento de novo e encaixe.',true);
+  const msg=STALE_MSG+': '+S.prodStale.join(', ')+'. Envie o planejamento de novo e encaixe.',el=$('#staleMsg');
+  el.hidden=!S.prodStale.length;el.textContent=S.prodStale.length?msg:'';   // fica visível até resolver, separado do status do encaixe
+  if(S.prodStale.length&&S.prodStale.join('|')!==was)status(msg,true);
   return S.prodStale}
 async function staleBlock(){if(!(await checkProdStale()).length)return false;toast(STALE_MSG+' antes de exportar ('+S.prodStale.join(', ')+').','bad');return true}
 

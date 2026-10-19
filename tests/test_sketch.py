@@ -347,6 +347,21 @@ class ReviewFixTests(unittest.TestCase):
         parts = store.load_project("p1")["parts"]
         self.assertEqual(parts[0], {"id": 1, "rings": [], "qty": 2})
 
+    def test_params_unknown_and_cycles(self):
+        cases = [([{"name": "a", "expr": "b + 1"}, {"name": "b", "expr": "a * 2"}], "circular a → b → a"),
+                 ([{"name": "a", "expr": "naoexiste * 2"}], "desconhecido naoexiste"),
+                 ([{"name": "a", "expr": "a + 1"}], "circular a → a"),
+                 ([{"name": "a", "expr": "1"}, {"name": "b", "expr": "c"}, {"name": "c", "expr": "max(b; a)"}], "circular b → c → b")]
+        for ps, frag in cases:
+            self.bad(product(params=ps), frag)
+        ok = [{"name": "L", "expr": "600"}, {"name": "W", "expr": "max(l; 2) + \"D1@Esboço1\" * pi + 1e3 + 2,5"},
+              {"name": "n", "expr": "floor((L - 74) / 32) + 1 + min(W, 3)"}]
+        store.save_project("pr1", product(params=ok), "product")   # funções, pi, cotas entre aspas e números não são nomes
+        os.remove(self.d / "product_pr1.json")
+        self.bad(product(params=ok, variants=[{"id": "P", "name": "P", "set": {"L": "n * 2"}}]), "Variante P: referência circular")
+        self.bad(product(params=ok, variants=[{"id": "P", "name": "P", "set": {"L": "zz"}}]), "desconhecido zz")
+        self.bad(product(params=[{"name": "a", "expr": "min"}]), "desconhecido min")   # função sem ( é nome
+
     def test_deleted_doc_does_not_come_back_from_bak(self):
         store.save_project("pr1", product(), "product")
         store.save_project("pr1", product(name="B"), "product")   # agora há .bak

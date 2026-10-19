@@ -490,6 +490,47 @@ def validate_sketch(sk) -> dict:
     return out
 
 
+EXPR_FUNCS = {"min", "max", "round", "floor", "ceil", "abs", "sqrt", "sin", "cos", "tan", "int", "sgn", "iif"}
+EXPR_TOKEN = re.compile(r'"[^"]*"|\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?|([A-Za-z_][A-Za-z0-9_]*)(\s*\()?')
+
+
+def expr_names(expr: str) -> set:
+    """Parâmetros que a expressão usa, só pela sintaxe (sem avaliar): fora de aspas (cotas), sem funções e sem pi."""
+    out = set()
+    for m in EXPR_TOKEN.finditer(expr):
+        name, call = m.group(1), m.group(2)
+        if name and not (call and name.lower() in EXPR_FUNCS) and name.lower() != "pi":
+            out.add(name.lower())
+    return out
+
+
+def check_param_graph(exprs: dict, what: str = "Parâmetros") -> None:
+    """exprs: {nome original: expr}. Recusa nome inexistente e referência circular, com o nome na mensagem."""
+    by = {k.lower(): k for k in exprs}
+    deps = {}
+    for k, e in exprs.items():
+        d = expr_names(e)
+        for n in sorted(d):
+            if n not in by:
+                raise ValueError("%s: %s usa o nome desconhecido %s." % (what, k, n))
+        deps[k.lower()] = d
+    state = {}
+
+    def visit(n, path):
+        state[n] = 1
+        for m in sorted(deps[n]):
+            if state.get(m) == 1:
+                loop = path[path.index(m):] + [m]
+                raise ValueError("%s: referência circular %s." % (what, " → ".join(by[x] for x in loop)))
+            if not state.get(m):
+                visit(m, path + [m])
+        state[n] = 2
+
+    for n in deps:
+        if not state.get(n):
+            visit(n, [n])
+
+
 def validate_params(params) -> list:
     """Parâmetros do produto: [{name, expr, desc}] em ordem; nome único sem diferenciar maiúsculas."""
     seen, out = set(), []
@@ -508,6 +549,7 @@ def validate_params(params) -> list:
         if "desc" in p:
             o["desc"] = _text(p["desc"], "Parâmetro %s: descrição" % name, 200, empty=True)
         out.append(o)
+    check_param_graph({o["name"]: o["expr"] for o in out})
     return out
 
 
@@ -526,6 +568,9 @@ def validate_variants(variants, params: list) -> list:
             if k.lower() not in names:
                 raise ValueError("%s: parâmetro inexistente %s." % (w, k[:60]))
             check_expr(e, "%s: valor de %s" % (w, k))
+        # o valor da variante troca a expressão do parâmetro: pode criar nome desconhecido ou ciclo
+        over = {k.lower(): e for k, e in s.items()}
+        check_param_graph({p["name"]: over.get(p["name"].lower(), p["expr"]) for p in params}, w)
         o = {"id": v["id"], "name": _text(v.get("name"), w + ": nome", 120), "set": dict(s)}
         if v.get("product") is not None:
             o["product"] = check_id(v["product"])

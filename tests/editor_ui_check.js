@@ -357,5 +357,44 @@ function product(){
   const coords=q=>[...q.rings.flat(),...(q.pk||[]).flatMap(k=>k.r)].flat();
   const clean=v=>v===Math.round(v*1e6)/1e6&&!Object.is(v,-0)&&!(v!==0&&Math.abs(v)<1e-6);
   const allC=[...coords(chg),...coords(saved[0].part),...saved2[0].rebuilt.flatMap(coords)];ok(allC.length>8&&allC.every(clean),`rings/pk arredondados a 1e-6 mm (${allC.length} coordenadas, 1º ponto ${JSON.stringify(saved[0].part.rings[0][0])})`);
+  /* ---- rodada 6: achados do navegador ---- */
+  let revS=7;const saved3=[],gen3=[];
+  const o3=()=>({product:product(),partId:1,calc:{makeParts,partSig},library,onExport,nestInfo:[],onClose:()=>{},
+    onSave:async x=>{saved3.push(x);return{rev:revS}},onGenerateVariants:async v=>{gen3.push(v);return Object.assign(v.map(z=>({id:z.id,product:'n'})),{rev:9})}});
+  await library.add({name:'Modelo R6',part:product().parts[0]});
+  await PE.open(o3());const T3=()=>$('[data-r=toast]').textContent,ed=()=>$('[data-r=editing]').textContent;
+  /* 1) Modificar aberto + Inserir da biblioteca + Esc: a inserção fica (não é apagada pelo retrato do Modificar) */
+  ev(dimEl('d2'),'dblclick');ok(!$('[data-r=modify]').hidden,'Modificar aberto');
+  $('[data-ptab=lib]').click();await sleep(30);const ne0=ST().sk.ents.length;$('[data-libins]').click();
+  key(d.body,'Escape');ok(ST().sk.ents.length===ne0*2&&/alterado/.test(ed())&&$('[data-r=modify]').hidden,`inserir modelo com Modificar aberto vira ação real (${ne0} → ${ST().sk.ents.length}; ${ed()})`);
+  /* 2) dois contornos externos: salvar recusa com mensagem clara */
+  key(d.body,'s',{ctrlKey:true});await sleep(20);ok(!saved3.length&&/uma só|peças separadas/.test(T3()),'dois contornos externos: salvar recusa: '+T3());
+  key(d.body,'z',{ctrlKey:true});ok(ST().sk.ents.length===ne0,'desfazer remove a inserção');
+  PE.close();await PE.open({...o3(),calc:{makeParts:r=>[...makeParts(r),...makeParts(r)],partSig}});
+  key(d.body,'s',{ctrlKey:true});await sleep(20);ok(!saved3.length&&/2 peças separadas/.test(T3()),'makeParts com 2 peças: recusa (não pega a 1ª em silêncio): '+T3());
+  PE.close();await PE.open(o3());
+  /* 1b/6) "Peça salva" só se gravou; rev exibida acompanha */
+  const gP=$('[data-r=right] input[data-g="P"]');gP.value='470';gP.dispatchEvent(new w.Event('change',{bubbles:true}));
+  revS=8;key(d.body,'s',{ctrlKey:true});await sleep(20);ok(saved3.length===1&&/Peça salva \(rev 8\)/.test(T3())&&/rev 8/.test($('[data-r=title]').textContent),'salvar mostra a rev nova e o título acompanha: '+T3());
+  key(d.body,'s',{ctrlKey:true});await sleep(20);ok(/Nada mudou/.test(T3())&&!/Peça salva/.test(T3()),'app não gravou (rev igual): não diz "Peça salva": '+T3());
+  /* 3) variável em erro: OK avisa; salvar, gerar variantes e aplicar a todas recusam listando */
+  $('[data-cmd="eq"]').click();const ng3=$('[data-r=eqTable] input[data-kind=newg]');ng3.value='q';ng3.dispatchEvent(new w.Event('change',{bubbles:true}));
+  const qi=$$('[data-r=eqTable] input[data-kind=g][data-f=expr]').find(i=>i.dataset.id==='q');qi.value='q * 2';qi.dispatchEvent(new w.Event('input',{bubbles:true}));
+  $('[data-r=eqOk]').click();ok(/com erro em: q/.test(T3()),'OK das Equações avisa a variável em erro: '+T3());
+  const n3=saved3.length;key(d.body,'s',{ctrlKey:true});await sleep(20);ok(saved3.length===n3&&/Variável q/.test(T3()),'salvar recusa com variável em erro: '+T3());
+  ST().variants.push({id:'V1',name:'V1',set:{L:'500'}});$('[data-ptab=cfg]').click();$('[data-r=pbody] [data-c=genv]').click();await sleep(20);ok(!gen3.length&&/variáveis com erro/.test(T3()),'gerar variantes recusa: '+T3());
+  $('[data-r=right] [data-c=applyall]').click();ok($('[data-r=ask]').hidden&&/variáveis com erro/.test(T3()),'aplicar a todas recusa: '+T3());
+  $('[data-cmd="eq"]').click();$(`[data-r=eqTable] [data-delg="q"]`).click();$('[data-r=eqOk]').click();
+  /* 6b) rev devolvida por Gerar variantes */
+  $('[data-ptab=cfg]').click();$('[data-r=pbody] [data-c=genv]').click();await sleep(30);
+  if(!$('[data-r=ask]').hidden)$('[data-r=ask] [data-ask="0"]').click();await sleep(40);ok(gen3.length===1&&/rev 9/.test($('[data-r=title]').textContent),'rev exibida após Gerar variantes: '+$('[data-r=title]').textContent);
+  /* 4) Reparar: cota que contradiz = "em conflito", não "redundante" */
+  ST().sk.dims.push({id:'d9',name:'D9',t:'len',e:['l1'],expr:'500',driven:false,at:[300,-120]});$('[data-r=qa] [data-cmd="rebuild"]').click();$('[data-r=stchip]').click();
+  const rpt=$('[data-r=pbody]').textContent;ok(/D9@Esboço1 em conflito/.test(rpt)&&!/D9@Esboço1 redundante/.test(rpt),'Reparar rotula conflito como conflito');
+  ST().sk.dims.pop();$('[data-r=qa] [data-cmd="rebuild"]').click();
+  /* 5) mensagem de recurso sem nome repetido */
+  $('[data-tab="marc"]').click();$('[data-cmd="f:hole"]').click();const fx=$('[data-r=pbody] [data-fp=x]');fx.value='5000';fx.dispatchEvent(new w.Event('input',{bubbles:true}));$('[data-r=pbody] [data-pm=ok]').click();
+  key(d.body,'s',{ctrlKey:true});await sleep(20);ok(/Furo\d+/.test(T3())&&!/(Furo\d+): \1:/.test(T3()),'mensagem de recurso sem nome duplicado: '+T3());
+  PE.close();
   console.log(`\n${pass} ok, ${fail} falha(s)`);
 })().catch(e=>{console.error(e);process.exitCode=1});

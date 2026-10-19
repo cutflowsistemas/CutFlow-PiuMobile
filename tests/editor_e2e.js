@@ -107,7 +107,7 @@ const readBlob=(w,b)=>new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>
     const revB=d.rev,files0=fs.readdirSync(data).filter(f=>/^product_.*\.json$/.test(f)).length;
     err=null;try{await o2.onGenerateVariants([{id:'Q',name:'Q',set:{L:'500'}},{id:'R',name:'R',set:{L:'bad'}}])}catch(e){err=e}
     d=await api('/api/product/'+pid);
-    ok(err&&/repetido/.test(err.message)&&d.rev===revB&&d.variants.length===1&&PR.doc.variants.length===1&&fs.readdirSync(data).filter(f=>/^product_.*\.json$/.test(f)).length===files0&&!w.eval('prodIdx')().some(x=>x.name==='Q'),'falha numa variante: a já gravada é desfeita e a base fica como estava');
+    ok(err&&/repetido|desconhecido/.test(err.message)&&d.rev===revB&&d.variants.length===1&&PR.doc.variants.length===1&&fs.readdirSync(data).filter(f=>/^product_.*\.json$/.test(f)).length===files0&&!w.eval('prodIdx')().some(x=>x.name==='Q'),'falha numa variante: a já gravada é desfeita e a base fica como estava');
     // erro na gravação da base: variantes desfeitas
     const realSave=w.eval('prodSave');w.eval('prodSave=async()=>{throw Error("base recusada")}');
     err=null;try{await o2.onGenerateVariants([{id:'S',name:'S',set:{L:'510'}}])}catch(e){err=e}
@@ -136,6 +136,8 @@ const readBlob=(w,b)=>new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>
     await w.openProduct(pid);PR.edit=true;w.renderProduct();$('[data-pp="1"] [data-pedit]').click();await sleep(200);
     await calls[calls.length-1].onSave({part:{...w.makeParts([rect(650,400)])[0],id:1,sketch:SK}});await sleep(300);
     ok(S.prodStale.length===1&&/Peças alteradas desde o encaixe — reencaixar/.test($('#nmsg').textContent),'peça editada depois do envio: aviso "'+$('#nmsg').textContent+'"');
+    w.status('Pronto: encaixe calculado.',false);   // o que o encaixe escreve na linha de status
+    ok(!$('#staleMsg').hidden&&/reencaixar: Poltrona/.test($('#staleMsg').textContent)&&/Pronto/.test($('#nmsg').textContent),'aviso fixo continua visível depois do status do encaixe');
     const n1=(w.__dl||[]).length;await w.exportAs('dxf','each');await w.exportAs('eps','each');await sleep(500);
     ok((w.__dl||[]).length===n1&&/reencaixar/.test($('#toast').textContent),'exportação bloqueada com o encaixe desatualizado: '+$('#toast').textContent);
     // Fase 3: entidades de origem (src) no referencial da peça, em mm
