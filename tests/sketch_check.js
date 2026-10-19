@@ -121,6 +121,9 @@ const hole = d => Math.PI * d * d / 4;
   r = F(sq, [{ id: 'f1', t: 'chamfer', p: { d: 10, d2: 20 }, ref: ['p3'] }]); near(A(r), 120000 - 100, 1e-6, 'chanfro 10 × 20');
   r = F(sq, [{ id: 'f1', t: 'offset', p: { d: 5 } }]); near(A(r), 410 * 310, 1e-6, 'offset +5');
   r = F(sq, [{ id: 'f1', t: 'offset', p: { d: -200 } }]); assert.ok(!r.ok, 'offset que colapsa é recusado');
+  r = F(sq, [{ id: 'f1', t: 'offset', p: { d: -160 } }]); assert.match(r.errs[0].msg, /desaparecer/, 'retângulo invertido (sem cruzar) é recusado');
+  const vn = fromRings([[[0, 0], [100, 0], [100, 100], [60, 100], [50, 10], [40, 100], [0, 100]]]);   // entalhe em V de 12,7°: por dentro vale a esquadria
+  r = F(vn, [{ id: 'f1', t: 'offset', p: { d: 3 } }]); assert.ok(r.ok, J(r.errs)); assert.strictEqual(r.rings[0].length, 7, 'canto côncavo agudo sem chanfro falso');
 }
 
 // ---- operações
@@ -207,6 +210,12 @@ const hole = d => Math.PI * d * d / 4;
   near(Math.abs(ringArea(t.rings[0])), 610 * 470 - (45 * 45 - Math.PI * 45 * 45 / 4), 5, 'offset com arco concêntrico');
   assert.ok(r.sketch.ents.some(e => e.t === 'arc' && e.c === 'p5' && e.id !== 'a1'), 'arco novo concêntrico (mesmo centro)');
   assert.ok(ops.offset(b, { ids: ['a1'], d: 50 }).err, 'raio negativo recusado');
+  // distância exata: linhas a d da original, arco com r ± d e o mesmo centro
+  for (const d of [5, -5]) { r = ok(ops.offset(b, { ids: ['l1', 'l2', 'a1', 'l3', 'l4'], d })); const S = r.created.filter(id => !/^p/.test(id)).map(id => shape(r.sketch, null, id));
+    near(S[0].a[1], -d, 1e-9, 'l1 a d'); near(S[1].a[0], 600 + d, 1e-9, 'l2 a d'); assert.deepStrictEqual(S[2].c, [560, 420]); near(S[2].r, 40 + d, 1e-9, 'arco r±d'); near(S[4].a[0], -d, 1e-9, 'l4 a d'); }
+  r = ok(ops.offset(b, { ids: ['l1', 'l2'], d: 7 })); near(shape(r.sketch, null, r.created.find(id => /^l/.test(id))).a[1], 7, 1e-9, 'cadeia aberta à esquerda');
+  assert.match(ops.offset(sq, { ids, d: -30 }).err, /grande demais/, 'retângulo que inverteria é recusado');
+  assert.match(ops.offset(b, { ids: ['l1', 'l2'], d: 700 }).err, /grande demais/, 'cadeia aberta que inverteria é recusada');
   const c = ok(ops.draw(newSketch(), { shape: 'circle', pts: [[0, 0], [10, 0]] })).sketch; r = ok(run('offset', c, { ids: ['c1'], d: 3 })); assert.strictEqual(r.sketch.ents.find(e => e.id === r.created[0]).r, 13);
 }
 { // filete e chanfro de esboço
@@ -325,6 +334,34 @@ function segArea(half, h) { const R = (half * half + h * h) / (2 * h), th = 2 * 
   const d2 = G.drawingDXF(fz, null, { vals: { f1: { n: 3 }, th: 18 } }), p2 = parseDXF(d2, 'auto'), m2 = makeParts([...chain(p2.segs, 0.01).loops, ...p2.closed], 'x');
   assert.strictEqual(m2.length, 1); assert.strictEqual(m2[0].holes, 5); near(m2[0].A, A(applyFeatures(fz, null, { f1: { n: 3 }, th: 18 })), 1e-3, 'contorno com filete (coordenadas a 1e-6)');
   console.log('  DXF de desenho: ' + Object.entries(cnt).map(([k, v]) => k + ' ' + v).join(', '));
+}
+{ // ajuste de arco, cadeia, reduzir nós
+  const ring = [[0, 0], [200, 0], [200, 60]]; for (let k = 1; k < 12; k++) { const t = k / 12 * Math.PI / 2; ring.push([160 + 40 * Math.cos(t), 60 + 40 * Math.sin(t)]); } ring.push([160, 100], [0, 100]);
+  const sk = fromRings([ring]), L = sk.ents.filter(e => e.t === 'line').map(e => e.id), arcL = L.slice(2, 14);
+  sk.dims = [{ id: 'd1', t: 'len', e: [L[0]], expr: '200', driven: false }]; sk.cons = [{ id: 'k1', t: 'horizontal', e: [L[0]] }];
+  assert.deepStrictEqual(G.chainOf(sk, null, L[7], { tangent: true }).sort(), arcL.slice().sort(), 'cadeia tangente para nos cantos e não escorre para as retas');
+  assert.strictEqual(G.chainOf(sk, null, L[7]).length, L.length, 'cadeia inteira');
+  let r = ok(run('fitArc', sk, { ids: arcL })), arc = r.sketch.ents.find(e => e.t === 'arc'), s = shape(r.sketch, null, arc.id);
+  near(s.c[0], 160, 0.05, 'centro x'); near(s.c[1], 60, 0.05, 'centro y'); near(s.r, 40, 0.05, 'raio'); near(s.sw, Math.PI / 2, 1e-6, 'varredura 90°');
+  assert.strictEqual(r.sketch.ents.filter(e => e.t === 'line').length, 4, '12 segmentos viram 1 arco');
+  assert.strictEqual(r.sketch.cons.filter(k => k.t === 'tangent').length, 2, 'tangente às duas vizinhas');
+  assert.ok(r.sketch.dims.some(d => d.id === 'd1') && r.sketch.cons.some(k => k.id === 'k1'), 'cota e relação que continuam valendo ficam');
+  const noisy = fromRings([ring.map((p, i) => i === 8 ? [p[0] + 0.3, p[1] + 0.3] : p)]);
+  assert.match(ops.fitArc(noisy, { ids: arcL }).err, /passa da tolerância de 0,1/, 'desvio acima da tolerância recusado'); ok(ops.fitArc(noisy, { ids: arcL, tol: 0.5 }));
+  assert.match(ops.fitArc(sk, { ids: [arcL[0], arcL[1], arcL[3]] }).err, /cadeia contínua/, 'segmentos soltos recusados');
+  assert.match(ops.fitArc(sk, { ids: [L[0], L[1]] }).err, /três segmentos/, 'canto reto de 2 linhas não vira arco');
+  assert.match(ops.fitArc(sk, { ids: L.slice(0, 3) }).err, /Canto de 90°/, 'canto vivo dentro da cadeia não vira arco');
+  { const r6 = [[0, 0], [600, 0], [600, 400]]; for (let k = 1; k < 12; k++) { const t = k / 12 * Math.PI / 2; r6.push([540 + 60 * Math.cos(t), 400 + 60 * Math.sin(t)]); } r6.push([540, 460], [0, 460]);
+    const s6 = fromRings([r6]), a6 = ok(ops.fitArc(s6, { ids: s6.ents.filter(e => e.t === 'line').slice(2, 14).map(e => e.id) })), sh = shape(a6.sketch, null, a6.created[0]);
+    near(sh.r, 60, 0.05, 'R60 em 12 segmentos (flecha 0,128 > tol) converte com tol padrão'); near(sh.c[0], 540, 0.05); near(sh.c[1], 400, 0.05); }
+  const circ = []; for (let k = 0; k < 360; k++) { const t = k / 360 * 2 * Math.PI; circ.push([50 * Math.cos(t), 50 * Math.sin(t)]); }
+  const dense = fromRings([circ]); dense.cons = [{ id: 'k1', t: 'fix', e: ['p100'] }];
+  r = ok(run('reduceNodes', dense, { tol: 0.1 })); const np = r.sketch.ents.filter(e => e.t === 'pt').length;
+  assert.ok(np < 80 && np > 40, `360 nós -> ${np}`); assert.ok(r.sketch.ents.some(e => e.id === 'p100'), 'nó com restrição fica');
+  near(Math.abs(ringArea(tessellate(r.sketch).rings[0])), Math.PI * 2500, 30, 'forma preservada');
+  r = ok(ops.reduceNodes(sk, { tol: 0.1 })); assert.strictEqual(r.sketch.ents.length, sk.ents.length, 'arredondado com flecha > tol fica');
+  r = ok(ops.reduceNodes(sk, { ids: arcL, tol: 2 })); assert.ok(r.sketch.ents.some(e => e.t === 'pt' && e.x === 200 && e.y === 60) && r.sketch.ents.filter(e => e.t === 'line').length < 16, 'pontas da seleção ficam');
+  console.log(`  ajuste de arco r ${s.r.toFixed(4)}; reduzir nós 360 -> ${np}`);
 }
 const missing = Object.keys(ops).filter(k => !frozen.includes(k)); assert.deepStrictEqual(missing, [], 'toda op testada');
 console.log(`sketch_check ok (${Object.keys(ops).length} ops, entrada nunca mutada)`);

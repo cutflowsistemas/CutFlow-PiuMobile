@@ -307,6 +307,7 @@ const CMD={
   slpattern:['Padrão linear de esboço','lpattern','tool'],scpattern:['Padrão circular de esboço','cpattern','tool'],
   move:['Mover entidades','move','tool'],copy:['Copiar entidades','move','tool'],rotate:['Girar entidades','move','tool'],scale:['Escalar entidades','move','tool'],stretch:['Esticar entidades','move','tool'],
   split:['Dividir entidade','trim','tool'],insnode:['Inserir nó','point','tool'],delnode:['Excluir nó','point','tool'],l2a:['Converter linha em arco','arc3','tool'],a2l:['Converter arco em linha','line','tool'],
+  sfitarc:['Converter em arco (ajuste)','arc3','tool'],sreduce:['Reduzir nós','point','tool'],chainsel:['Selecionar cadeia','select'],chaintan:['Selecionar cadeia tangente','select'],
   rel:['Exibir/excluir relações','rel'],addrel:['Adicionar relação','addrel'],repair:['Reparar esboço','repair'],fully:['Definir totalmente','fully'],eq:['Equações','eq'],
   snap:['Snaps rápidos','snap'],'snap:end':['Ponto final e ponto de esboço','snap'],'snap:mid':['Ponto médio','snap'],'snap:center':['Centro','snap'],'snap:inter':['Interseção','snap'],'snap:tan':['Tangente','snap'],'snap:grid':['Grade','grid'],
   showdim:['Exibir cotas','showdim'],dimname:['Exibir nomes de cotas','dimname'],showrel:['Exibir relações','showrel'],grid:['Grade / snaps','grid'],
@@ -324,7 +325,7 @@ const TABS=[
  ['esboco','Esboço',[
    {big:['exit','dim']},
    {grid:[['line',['line','cline','midline']],['rect',['rect','rectc','rect3','parallelogram']],['slot',['slot','slotc','slota']],['circle',['circle','circlep']],['arc3',['arcc','arct','arc3']],['point'],['cline'],['sfillet',['sfillet','schamfer']],['construct']]},
-   {list:[['trim',['trim','trimn','extend']],['convert'],['soffset']]},
+   {list:[['trim',['trim','trimn','extend']],['convert'],['soffset',['soffset','sfitarc','sreduce']]]},
    {list:[['smirror'],['slpattern',['slpattern','scpattern']],['move',['move','copy','rotate','scale','stretch']]]},
    {list:[['rel'],['repair'],['snap',['snap:end','snap:mid','snap:center','snap:inter','snap:tan','snap:grid','snap:guide']]]},
    {big:['fully','eq']}]],
@@ -340,7 +341,7 @@ const MENUS=[
  ['Editar',['undo','redo','copyc','pastec','delete','selall','dup','construct','rebuild']],
  ['Exibir',['fit','normal','zoomin','zoomout','zoomsel','zoomarea','pan','showrel','showdim','dimname','grid']],
  ['Inserir',['line','cline','midline','rect','rectc','rect3','parallelogram','slot','slotc','slota','circle','circlep','arcc','arct','arc3','point','dim','f:hole','f:holeRow','f:holeCirc','f:slot','f:pocket','f:blind','f:fillet','f:chamfer','f:offset','f:lpattern','f:cpattern','f:mirror']],
- ['Ferramentas',['node','dim','hdim','vdim','arcdim','addrel','rel','fully','repair','trim','trimn','extend','sfillet','schamfer','soffset','smirror','slpattern','scpattern','move','copy','rotate','scale','stretch','split','insnode','delnode','l2a','a2l','convert','recognize','measure','area','check','eq','options']],
+ ['Ferramentas',['node','dim','hdim','vdim','arcdim','addrel','rel','fully','repair','trim','trimn','extend','sfillet','schamfer','soffset','smirror','slpattern','scpattern','move','copy','rotate','scale','stretch','split','insnode','delnode','l2a','a2l','sfitarc','sreduce','chainsel','chaintan','convert','recognize','measure','area','check','eq','options']],
  ['Janela',['ptab:tree','ptab:pm','ptab:cfg','ptab:lib','toggleRight','variant']]
 ];
 const KEYHINT='D cota · L linha · F/F4 enquadrar · F10 nó · setas 1 mm (Shift 10) · Ctrl+D duplicar · Ctrl+M espelhar · Ctrl+C/V · Del excluir · Esc seleção · Ctrl+Z / Ctrl+Y · Ctrl+B · Ctrl+S';
@@ -356,16 +357,19 @@ const PROMPT={
   soffset:'Offset: selecione as entidades, informe a distância e clique Aplicar.',smirror:'Espelhar: selecione as entidades e clique na linha de espelho.',
   slpattern:'Padrão linear: selecione as entidades, informe quantidade e passo e clique Aplicar.',scpattern:'Padrão circular: selecione as entidades e clique no centro.',
   move:'Mover: selecione as entidades, clique o ponto base e o destino.',copy:'Copiar: selecione, clique o ponto base e o destino.',rotate:'Girar: selecione e clique o centro; ângulo no painel.',scale:'Escalar: selecione e clique o centro; fator no painel.',stretch:'Esticar: selecione, clique o ponto base e o destino.',
-  split:'Dividir: clique na entidade onde dividir.',insnode:'Inserir nó: clique na entidade.',delnode:'Excluir nó: clique no ponto.',l2a:'Linha em arco: clique na linha.',a2l:'Arco em linha: clique no arco.',
+  split:'Dividir: clique na entidade onde dividir.',insnode:'Inserir nó: clique na entidade.',delnode:'Excluir nó: clique no ponto.',l2a:'Linha em arco: clique na linha.',
+  sfitarc:'Converter em arco: selecione os segmentos encadeados (botão direito › Selecionar cadeia tangente; Alt + duplo clique), informe o desvio máximo e clique Aplicar.',
+  sreduce:'Reduzir nós: selecione as linhas encadeadas (nenhuma = peça toda), informe a tolerância e clique Aplicar.',a2l:'Arco em linha: clique no arco.',
   dim:'Cota inteligente: clique uma ou duas entidades e depois onde pôr o texto. Se a geometria já estiver definida, a cota pode entrar como acionada.',
   hdim:'Cota horizontal: clique dois pontos (ou uma linha) e depois a posição.',vdim:'Cota vertical: clique dois pontos (ou uma linha) e depois a posição.',arcdim:'Cota de comprimento de arco: clique o arco e depois a posição.',
   measure:'Medir: selecione uma ou duas entidades.',pan:'Mão: arraste para mover a vista.',node:'Ferramenta Nó: arraste nós livres; duplo clique numa linha/arco insere nó; Del exclui o nó selecionado.',zoomarea:'Zoom por área: arraste um retângulo.'
 };
 const IDLE='Selecione entidades ou cotas. Duplo clique numa cota abre Modificar: digite um número ou “=” e uma equação.';
-const TOOLPM={sfillet:[['r','Raio','mm']],schamfer:[['cd','Distância','mm']],soffset:[['off','Distância (+ fora, − dentro)','mm']],
+const TOOLPM={sfillet:[['r','Raio','mm']],schamfer:[['cd','Distância','mm']],soffset:[['off','Distância (+ fora, − dentro)','mm']],sfitarc:[['ftol','Desvio máximo','mm']],sreduce:[['rtol','Tolerância','mm']],
   slpattern:[['n','Quantidade','un'],['dx','Passo X','mm'],['dy','Passo Y','mm']],scpattern:[['cn','Quantidade','un'],['ang','Ângulo total','graus']],
   rotate:[['rot','Ângulo','graus']],scale:[['k','Fator','×']],copy:[],move:[],stretch:[],smirror:[]};
-const SELTOOLS=['soffset','smirror','slpattern','scpattern','move','copy','rotate','scale','stretch'];
+const APPLY=['soffset','slpattern','sfitarc','sreduce'];   // ferramentas de seleção que terminam com o botão Aplicar
+const SELTOOLS=['sfitarc','sreduce','soffset','smirror','slpattern','scpattern','move','copy','rotate','scale','stretch'];
 
 /* ---------- esqueleto da tela ---------- */
 function skeleton(){return `<div id="pe" class="pe-app">
@@ -454,7 +458,7 @@ function setView(b,pad=0.12){const s=cvSize();let w=Math.max(b.x1-b.x0,10),h=Mat
   let vb={x:b.x0-px,y:-(b.y1+py),w:w+2*px,h:h+2*py};const ar=s.w/s.h;
   if(vb.w/vb.h<ar){const nw=vb.h*ar;vb.x-=(nw-vb.w)/2;vb.w=nw}else{const nh=vb.w/ar;vb.y-=(nh-vb.h)/2;vb.h=nh}ST.vb=vb;ST.cvs=[s.w,s.h]}
 function fit(){setView(bounds()||{x0:0,y0:0,x1:300,y1:200})}
-function zoomBy(f,cx,cy){const vb=ST.vb,s=cvSize(),fx=cx==null?.5:(cx-s.l)/s.w,fy=cy==null?.5:(cy-s.t)/s.h,nw=vb.w*f,nh=vb.h*f;vb.x+=(vb.w-nw)*fx;vb.y+=(vb.h-nh)*fy;vb.w=nw;vb.h=nh;render()}
+function zoomBy(f,cx,cy){const vb=ST.vb,s=cvSize(),fx=cx==null?.5:(cx-s.l)/s.w,fy=cy==null?.5:(cy-s.t)/s.h,nw=vb.w*f,nh=vb.h*f;if(nw<0.5||nw>2e5)return;vb.x+=(vb.w-nw)*fx;vb.y+=(vb.h-nh)*fy;vb.w=nw;vb.h=nh;render()}
 function zoomSel(){const ids=new Set();for(const id of ST.sel){const e=ent(id);if(e){ids.add(id);entPts(e).forEach(p=>ids.add(p))}}const b=ids.size&&bounds(ids);if(!b)return toast('Selecione entidades para o zoom.');setView(b,.4);render()}
 
 /* ---------- desenho do canvas ---------- */
@@ -641,11 +645,12 @@ function updInfer(){ST.inf=[];const t=ST.tool,D=ST.draw;if(!['line','cline'].inc
 
 /* ---------- operações da geometria (sketch.js ops) ---------- */
 const OPN={smartTrim:'Aparar inteligente',draw:'Desenho',trim:'Aparar',extend:'Estender',offset:'Offset',fillet:'Filete',chamfer:'Chanfro',mirror:'Espelhar',lpattern:'Padrão linear',cpattern:'Padrão circular',
-  move:'Mover',copy:'Copiar',rotate:'Girar',scale:'Escalar',stretch:'Esticar',convert:'Converter entidades',split:'Dividir',insertNode:'Inserir nó',deleteNode:'Excluir nó',lineToArc:'Linha em arco',arcToLine:'Arco em linha'};
+  move:'Mover',copy:'Copiar',rotate:'Girar',scale:'Escalar',stretch:'Esticar',convert:'Converter entidades',split:'Dividir',insertNode:'Inserir nó',deleteNode:'Excluir nó',lineToArc:'Linha em arco',fitArc:'Converter em arco',reduceNodes:'Reduzir nós',arcToLine:'Arco em linha'};
 function runOp(name,args,okMsg){settle();
   const f=G.ops&&G.ops[name];if(typeof f!=='function'){toast(`${OPN[name]||name}: operação indisponível no módulo de geometria.`);return false}
   let r;try{r=f(clone(ST.sk),args)}catch(e){r={err:errMsg(e)}}
   if(!r||r.err||!r.sketch){toast(`${OPN[name]||name}: ${r&&r.err||'não foi possível aplicar'}`);return false}
+  if(typeof okMsg==='function')okMsg=okMsg(r);
   const dr=r.dropped||{},nd=(dr.cons||[]).length+(dr.dims||[]).length;if(nd||(dr.feats||[]).length)okMsg=(okMsg||`${OPN[name]||name} aplicado.`)+(nd?` ${nd} relação(ões)/cota(s) deixaram de valer e saíram.`:'')+((dr.feats||[]).length?` Recursos a revisar: ${dr.feats.join(', ')}.`:'');
   const n=normSketch(r.sketch);if(n.ents.length>LIM.ents||n.cons.length>LIM.cons){toast('A operação passaria dos limites do esboço.');return false}
   const b=snap();ST.sk=n;ST.sel=new Set([...ST.sel].filter(id=>n.ents.some(e=>e.id===id)));rebuild();commit(b);refresh();toast(okMsg||`${OPN[name]||name} aplicado.`);return true}
@@ -812,7 +817,7 @@ const RUN={
   snap:()=>{ST.snapOn=!ST.snapOn;refresh();toast(ST.snapOn?'Snaps ligados.':'Snaps desligados.')},
   fit:()=>{fit();render()},normal:()=>{fit();render()},zoomin:()=>zoomBy(1/1.25),zoomout:()=>zoomBy(1.25),zoomsel:()=>zoomSel(),
   convert:()=>{const p=ST.part||{};runOp('convert',{rings:p.rings||[]},'Entidades da peça convertidas para o esboço.')},
-  recognize:()=>recognize(),
+  recognize:()=>recognize(),chainsel:()=>selChain(false),chaintan:()=>selChain(true),
   area:()=>{ST.ptab='pm';clearSel();ST.pmMode='props';refresh({force:true})},
   check:()=>checkContour(),
   variant:()=>{ST.ptab='cfg';renderPM({force:true})},genv:()=>genVariants(false),updv:()=>genVariants(true),
@@ -844,6 +849,10 @@ function onDown(e){
   if(e.button===1||(e.button===0&&(ST.space||ST.tool==='pan'))){e.preventDefault();ST.pan={x:e.clientX,y:e.clientY,vx:ST.vb.x,vy:ST.vb.y};ST.spaceUsed=true;return}
   if(e.button!==0)return;
   const tgt={entEl:t.closest&&t.closest('[data-ent]'),dimEl:t.closest&&t.closest('[data-dim]'),conEl:t.closest&&t.closest('[data-con]'),featEl:t.closest&&t.closest('[data-feat]')};
+  /* Alt + duplo clique = cadeia tangente; detectado aqui porque o SVG refeito no 1º clique engole o dblclick nativo */
+  if(e.altKey&&tgt.entEl&&['select','node'].includes(ST.tool)){const now=Date.now(),lc=lastClick;
+    if(lc.k==='alt'&&now-lc.t<450&&Math.hypot(e.clientX-lc.x,e.clientY-lc.y)<8){lastClick={};e.preventDefault();selChain(true,tgt.entEl.dataset.ent,p);return}
+    lastClick={k:'alt',t:now,x:e.clientX,y:e.clientY}}
   try{ST.R.cv.setPointerCapture&&e.pointerId!=null&&ST.R.cv.setPointerCapture(e.pointerId)}catch(x){}
   if(ST.tool==='zoomarea'){ST.box={a:p,b:p,zoom:true};return}
   if(ST.tool==='trim'){ST.stroke={pts:[p],ent:tgt.entEl?tgt.entEl.dataset.ent:null};return}
@@ -920,14 +929,17 @@ function clickDim(k){
 function onDbl(e){const t=e.target,d=t.closest&&t.closest('[data-dim]'),f=t.closest&&t.closest('[data-feat]');
   if(d){e.preventDefault();openModify(d.dataset.dim);return}
   if(f){editFeature(f.dataset.feat);return}
-  const en=t.closest&&t.closest('[data-ent]');if(ST.tool==='node'&&en&&ent(en.dataset.ent)&&ent(en.dataset.ent).t!=='pt'){runOp('insertNode',{id:en.dataset.ent,at:toModel(e.clientX,e.clientY)},'Nó inserido.');return}
+  const en=t.closest&&t.closest('[data-ent]');if(e.altKey&&en&&ent(en.dataset.ent)){e.preventDefault();selChain(true,en.dataset.ent,toModel(e.clientX,e.clientY));return}
+  if(ST.tool==='node'&&en&&ent(en.dataset.ent)&&ent(en.dataset.ent).t!=='pt'){runOp('insertNode',{id:en.dataset.ent,at:toModel(e.clientX,e.clientY)},'Nó inserido.');return}
   if(ST.tool==='line')endChain()}
 function onCtx(e){e.preventDefault();const t=e.target;
   if(ST.draw.pts.length){endChain();return}
   const r=ST.R.root.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,d=t.closest&&t.closest('[data-dim]'),en=t.closest&&t.closest('[data-ent]');
   if(d){const k=d.dataset.dim,xx=dlBy(k);if(!xx)return;clickDim(k);
     openFly(x,y,[{label:'Modificar…',icon:'dim',run:()=>openModify(k)},...(xx.src==='dim'?[{label:xx.driven?'Tornar acionadora':'Tornar acionada (referência)',icon:'dim',run:()=>setDriven(k,!xx.driven)},{label:'Excluir cota',icon:'del',run:()=>deleteDim(k)}]:[]),{label:'Equações…',icon:'eq',run:openEq}]);return}
-  if(en){const id=en.dataset.ent,o=ent(id);if(!o)return;if(!ST.sel.has(id)){ST.sel=new Set([id]);ST.selDim=null;ST.selCons=null;refresh({force:true})}
+  if(en){const id=en.dataset.ent,o=ent(id);if(!o)return;
+    const inSel=ST.sel.has(id)||o.t==='pt'&&ST.sk.ents.some(c=>ST.sel.has(c.id)&&(c.a===id||c.b===id));   // dentro da seleção: mantém e mostra o menu dela
+    if(!inSel){ST.sel=new Set([id]);ST.selDim=null;ST.selCons=null;refresh({force:true})}
     const ids=selEnts(),items=relOptions(ids).map(t=>({label:RN[t],icon:RI[t],run:()=>addRel(t)}));
     items.push('-',{label:'Cota inteligente',icon:'dim',run:()=>{setTool('dim');ST.draw.picks=ids.slice(0,2);ST.sel=new Set(ST.draw.picks);setPrompt('Clique onde pôr a cota.');render()}});
     if(o.t!=='pt')items.push({label:o.aux?'Geometria normal':'Geometria de construção',icon:'construct',run:()=>toggleAux(ids)});
@@ -935,6 +947,9 @@ function onCtx(e){e.preventDefault();const t=e.target;
     if(o.t==='pt')items.push({label:'Excluir nó',icon:'point',run:()=>runOp('deleteNode',{pt:id})});
     if(o.t==='line')items.push({label:'Converter em arco',icon:'arc3',run:()=>runOp('lineToArc',{id,h:V.dist(pos(o.a),pos(o.b))*0.15})});
     if(o.t==='arc')items.push({label:'Converter em linha',icon:'line',run:()=>runOp('arcToLine',{id})});
+    const at=toModel(e.clientX,e.clientY);if(curveAt(id,at))items.push('-',{label:'Selecionar cadeia',icon:'select',run:()=>selChain(false,id,at)},{label:'Selecionar cadeia tangente',icon:'select',key:'Alt+duplo clique',run:()=>selChain(true,id,at)});
+    const nl=ids.filter(x=>(ent(x)||{}).t==='line').length;
+    if(nl>=2)items.push({label:'Converter em arco (ajuste)',icon:'arc3',run:()=>fitArc(ids)},{label:'Reduzir nós',icon:'point',run:()=>reduceNodes(ids)});
     items.push('-',{label:'Zoom na seleção',icon:'zoomA',run:zoomSel},{label:'Excluir',icon:'del',key:'Del',run:delSel});openFly(x,y,items);return}
   openFly(x,y,['select','fit','zoomarea','selall','dim','line','rect','circle','eq','rebuild'].map(cmdItem))}
 
@@ -1190,10 +1205,28 @@ function renderToolPM(b){const t=ST.tool,f=TOOLPM[t]||[],D=ST.draw,n=selEnts().l
   b.innerHTML=head(CMD[t][1],CMD[t][0],'x')+`<div class="pe-rb"><div class="pe-note">${esc(PROMPT[t]||'')}</div>
     ${f.map(([k,l,u])=>`<div class="pe-pv"><label for="pe-tp-${k}">${esc(l)}</label><div class="pe-row"><input id="pe-tp-${k}" data-tp="${k}" value="${esc(ST.tp[k])}" spellcheck="false" maxlength="240"><span class="pe-suf">${esc(u)}</span></div></div>`).join('')}
     ${sel?`<div class="pe-info">${n} entidade(s) selecionada(s)${D.step==='sel'?' · clique entidades para selecionar':''}</div>
-      <div class="pe-btnrow">${D.step==='sel'&&!['soffset','slpattern'].includes(t)?'<button type="button" class="pe-btn pe-pri" data-c="toolnext">Próximo (Enter)</button>':''}${['soffset','slpattern'].includes(t)?'<button type="button" class="pe-btn pe-pri" data-c="toolapply">Aplicar</button>':''}</div>`:''}</div>`}
-function toolApply(){const t=ST.tool,ents=selEnts();if(!ents.length)return toast('Selecione as entidades primeiro.');
+      <div class="pe-btnrow">${D.step==='sel'&&!APPLY.includes(t)?'<button type="button" class="pe-btn pe-pri" data-c="toolnext">Próximo (Enter)</button>':''}${APPLY.includes(t)?'<button type="button" class="pe-btn pe-pri" data-c="toolapply">Aplicar</button>':''}</div>`:''}</div>`}
+function toolApply(){const t=ST.tool,ents=selEnts();
+  if(t==='sreduce')return reduceNodes(ents);
+  if(!ents.length)return toast('Selecione as entidades primeiro.');
+  if(t==='sfitarc')return fitArc(ents);
   if(t==='soffset'){const d=tp('off');if(Number.isFinite(d)&&d!==0&&runOp('offset',{ids:ents,d}))setTool('select')}
   if(t==='slpattern'){const n=tp('n'),dx=tp('dx'),dy=tp('dy');if(!(n>=2))return toast('Quantidade mínima 2.');if(runOp('lpattern',{ids:ents,n:Math.round(n),dx,dy}))setTool('select')}}
+/* cadeia (SolidWorks “Selecionar cadeia”), ajuste de arco e reduzir nós (CorelDRAW) */
+/* nó: a linha/arco ligado a ele mais perto do cursor (nos segmentos curtos o nó cobre a linha) */
+function curveAt(id,p){const e=ent(id);if(!e||e.t!=='pt')return id;p=p||pos(id);let best=null,bd=Infinity;
+  for(const c of ST.sk.ents){if((c.t!=='line'&&c.t!=='arc')||(c.a!==id&&c.b!==id))continue;const A=pos(c.a),B=pos(c.b);if(!A||!B)continue;let d;
+    if(c.t==='line'){const dx=B[0]-A[0],dy=B[1]-A[1],t=Math.max(0,Math.min(1,((p[0]-A[0])*dx+(p[1]-A[1])*dy)/(dx*dx+dy*dy||1)));d=Math.hypot(p[0]-A[0]-dx*t,p[1]-A[1]-dy*t)}
+    else{const C=pos(c.c);d=C?Math.abs(Math.hypot(p[0]-C[0],p[1]-C[1])-Math.hypot(A[0]-C[0],A[1]-C[1])):Infinity}
+    if(d<bd){bd=d;best=c.id}}return best}
+function selChain(tan,id,p){id=id?curveAt(id,p):selEnts().map(x=>curveAt(x)).find(Boolean);if(!id)return toast('Selecione uma linha, arco ou nó ligado a eles.');
+  let ids;try{ids=G.chainOf(ST.sk,null,id,{tangent:tan})}catch(e){return toast('Cadeia: '+errMsg(e))}
+  ST.sel=new Set(ids);ST.selDim=null;ST.selCons=null;refresh({force:true});toast(`${ids.length} entidade(s) na cadeia${tan?' tangente':''}.`)}
+function fitArc(ids){const tol=tp('ftol');if(!(tol>0))return toast('Informe o desvio máximo (mm).');
+  if(runOp('fitArc',{ids,tol},r=>`Segmentos convertidos em arco R ${fmt(G.shape(r.sketch,null,r.created[0]).r)} mm.`)&&ST.tool==='sfitarc')setTool('select')}
+function reduceNodes(ids){const tol=tp('rtol');if(!(tol>0))return toast('Informe a tolerância (mm).');const np=sk=>sk.ents.filter(e=>e.t==='pt').length;
+  const ls=ids.filter(x=>(ent(x)||{}).t==='line');
+  if(runOp('reduceNodes',{ids:ls,tol},r=>`Reduzir nós: ${np(ST.sk)-np(r.sketch)} nó(s) removido(s)${ls.length?'':' (peça toda)'}.`)&&ST.tool==='sreduce')setTool('select')}
 function renderMeasure(b){const ids=selEnts().slice(0,2);let res='';
   if(ids.length){let m=null;try{const sh=id=>G.shape(ST.sk,null,id);m=G.measure(sh(ids[0]),ids[1]?sh(ids[1]):undefined)}catch(e){m={err:errMsg(e)}}
     if(typeof m==='number')res=`<div class="pe-kv"><span>Distância</span><span>${fmt(m,3)} mm</span></div>`;
@@ -1395,7 +1428,7 @@ function nudge(dx,dy){settle();const ids=selEnts();if(ids.length===1){const e=en
   runOp('move',{ids,dx,dy},`Seleção movida ${fmt(dx)} ; ${fmt(dy)} mm.`)}
 function onKeyUp(e){if(!ST.open)return;if(e.key===' '&&ST.space){ST.space=false;if(!ST.spaceUsed&&!isField(e.target)){setTool(ST.tool==='select'?(ST.prevTool||'select'):'select')}}}
 function toolNext(){if(!selEnts().length)return toast('Selecione as entidades primeiro.');ST.draw.step='base';
-  setPrompt(['soffset','slpattern'].includes(ST.tool)?'Informe os valores e clique Aplicar.':ST.tool==='smirror'?'Clique na linha de espelho.':['rotate','scale','scpattern'].includes(ST.tool)?'Clique o centro.':'Clique o ponto base.');renderPM({force:true})}
+  setPrompt(APPLY.includes(ST.tool)?'Informe os valores e clique Aplicar.':ST.tool==='smirror'?'Clique na linha de espelho.':['rotate','scale','scpattern'].includes(ST.tool)?'Clique o centro.':'Clique o ponto base.');renderPM({force:true})}
 
 /* ---------- ligações ---------- */
 function bindAll(){const R=ST.R,root=R.root;
@@ -1464,7 +1497,7 @@ function bindAll(){const R=ST.R,root=R.root;
     if(t.dataset.g&&e.key==='Enter'){e.preventDefault();t.dispatchEvent(new Event('change',{bubbles:true}))}});
   root.addEventListener('focusout',()=>setTimeout(()=>{if(ST.taFor&&document.activeElement!==ST.taFor)closeTA()},150));
   /* canvas */
-  const cv=R.cv;cv.addEventListener('wheel',e=>{e.preventDefault();zoomBy(e.deltaY>0?1.12:1/1.12,e.clientX,e.clientY)},{passive:false});
+  const cv=R.cv;cv.addEventListener('wheel',e=>{e.preventDefault();const dy=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);zoomBy(Math.min(4,Math.max(.25,Math.pow(1.0025,dy))),e.clientX,e.clientY)},{passive:false});
   cv.addEventListener('pointerdown',onDown);
   for(const r of[R.rulx,R.ruly])r.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();const m=toModel(e.clientX,e.clientY),o=r.dataset.rul;ST.gdrag={isNew:true,o,at:r2(o==='h'?m[1]:m[0]),b:snap()};render()});cv.addEventListener('dblclick',onDbl);cv.addEventListener('contextmenu',onCtx);
   cv.addEventListener('pointerleave',()=>{if(ST.mouse&&!ST.press){ST.mouse=null;render()}});
@@ -1680,7 +1713,7 @@ async function open(o){
   Object.assign(ST,{sheet:!!o.sheet,opts:o,product,part,params:clone(product.params||[]),variants:clone(product.variants||[]),variant:null,sk,ang:'deg',meas:{},lastV:{},sol:null,solveErr:'',hist:[],fut:[],hmode:'scale',hdrag:null,hprev:null,
     sel:new Set(),selDim:null,selCons:null,modKey:null,featEdit:null,tool:'select',prevTool:null,draw:{pts:[]},ptab:'pm',pmMode:null,tab:'esboco',view:'eq',
     showRel:true,showDim:true,showNames:false,showGrid:false,snapOn:true,snap:{end:true,mid:true,center:true,inter:true,tan:true,grid:false,guide:true},grid:10,step:1,
-    tp:{r:'10',cd:'5',off:'10',n:'3',dx:'100',dy:'0',cn:'4',ang:'360',rot:'90',k:'2'},nudge:1,lib:null,libErr:'',libBusy:false,stroke:null,gdrag:null,eqForce:new Set(),face:{},vb:null,marks:[],idn:{},rightOn:true,anch:{},press:null,box:null,pan:null,mouse:null,inf:[],fly:null,ta:null,askCb:null});
+    tp:{ftol:'0.1',rtol:'0.1',r:'10',cd:'5',off:'10',n:'3',dx:'100',dy:'0',cn:'4',ang:'360',rot:'90',k:'2'},nudge:1,lib:null,libErr:'',libBusy:false,stroke:null,gdrag:null,eqForce:new Set(),face:{},vb:null,marks:[],idn:{},rightOn:true,anch:{},press:null,box:null,pan:null,mouse:null,inf:[],fly:null,ta:null,askCb:null});
   ST.th=+part.th||0;rebuild();ST.base=ST.saved=snap();ST.paramUse=paramUse();
   let host=document.getElementById('partEditor');if(!host){host=document.createElement('div');host.id='partEditor';host.className='part-editor';document.body.appendChild(host)}
   ST.host=host;ST.prevFocus=document.activeElement;host.innerHTML=skeleton();host.hidden=false;

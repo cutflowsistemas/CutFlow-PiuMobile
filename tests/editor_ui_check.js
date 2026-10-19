@@ -253,6 +253,38 @@ function product(){
   /* ---- menu de contexto ---- */
   ev($('[data-ent="l1"] .pe-hit'),'contextmenu',{button:2,clientX:100,clientY:100});ok(!!$('.pe-fly')&&/Excluir/.test($('.pe-fly').textContent),'botão direito abre menu de contexto da entidade');key(d.body,'Escape');
 
+  /* ---- cadeia, converter em arco e reduzir nós (canto r 40 tessellado em 12 segmentos) ---- */
+  {const ring=[[0,0],[600,0],[600,420]];for(let k=1;k<12;k++){const t=k/12*Math.PI/2;ring.push([560+40*Math.cos(t),420+40*Math.sin(t)])}ring.push([560,460],[0,460]);
+    ST().sk=G.fromRings([ring]);ST().sel=new Set();$('[data-r=qa] [data-cmd="rebuild"]').click();
+    const lines=()=>ST().sk.ents.filter(e=>e.t==='line').length,nArc=()=>ST().sk.ents.filter(e=>e.t==='arc').length,L8=ST().sk.ents.filter(e=>e.t==='line')[7].id,toastT=()=>$('[data-r=toast]').textContent;
+    ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});$$('.pe-fly button').find(b=>/Selecionar cadeia tangente/.test(b.textContent)).click();
+    ok(ST().sel.size===12,'Selecionar cadeia tangente pega só os 12 segmentos do arredondado: '+ST().sel.size);
+    const P7=ST().sk.ents.find(x=>x.id===L8).a;ST().sel=new Set();const cvE=$('[data-r=cv]'),o7={altKey:true,clientX:200,clientY:200};
+    const el1=$(`[data-ent="${P7}"] .pe-hitf`);ev(el1,'pointerdown',o7);ev(cvE,'pointerup',o7);const el2=$(`[data-ent="${P7}"] .pe-hitf`);
+    ok(el1!==el2&&!el1.isConnected,'1º clique redesenha o SVG (o dblclick nativo se perde)');ev(el2,'pointerdown',o7);ev(cvE,'pointerup',o7);
+    ok(ST().sel.size===12,'Alt + duplo clique (dois pointerdown) num nó do arredondado = cadeia tangente: '+ST().sel.size);
+    ev($(`[data-ent="${P7}"] .pe-hitf`),'contextmenu',{button:2,clientX:100,clientY:100});ok(ST().sel.size===12&&/Converter em arco/.test($('.pe-fly').textContent),'botão direito num nó da seleção mantém a seleção e oferece Converter em arco');key(d.body,'Escape');
+    ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});ok(ST().sel.size===12&&/Reduzir nós/.test($('.pe-fly').textContent),'botão direito numa linha da seleção mantém a seleção');key(d.body,'Escape');
+    ST().sel=new Set();
+    ev($(`[data-ent="${P7}"] .pe-hitf`),'contextmenu',{button:2,clientX:100,clientY:100});ok(/Selecionar cadeia tangente/.test($('.pe-fly').textContent),'menu de contexto do nó tem Selecionar cadeia');key(d.body,'Escape');
+    {const w0=ST().vb.w;for(let i=0;i<10;i++)$('[data-r=cv]').dispatchEvent(new w.WheelEvent('wheel',{deltaY:-100,bubbles:true,cancelable:true,clientX:300,clientY:300}));ok(w0/ST().vb.w>10,'10 cliques de roda aproximam > 10×: '+(w0/ST().vb.w).toFixed(1));$('[data-r=qa] [data-cmd="rebuild"]').click()}
+    ST().sel=new Set();ev($(`[data-ent="${L8}"] .pe-hit`),'dblclick',{altKey:true});ok(ST().sel.size===12,'Alt + duplo clique = cadeia tangente');
+    ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});$$('.pe-fly button').find(b=>/^Selecionar cadeia$/.test(b.textContent.trim())).click();ok(ST().sel.size===lines(),'Selecionar cadeia pega o contorno inteiro');
+    ST().sel=new Set(G.chainOf(ST().sk,null,L8,{tangent:true}));ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});
+    $$('.pe-fly button').find(b=>/Converter em arco \(ajuste\)/.test(b.textContent)).click();
+    ok(nArc()===1&&lines()===4&&/arco R 40/.test(toastT()),'Converter em arco (menu de contexto): '+toastT());
+    key(d.body,'z',{ctrlKey:true});ok(nArc()===0&&lines()===16,'desfazer volta os 12 segmentos em 1 passo');
+    ST().sel=new Set(G.chainOf(ST().sk,null,L8,{tangent:true}));$('[data-tab="esboco"]').click();$('[data-r=ribbon] .pe-car[data-fly="soffset,sfitarc,sreduce"]').click();$$('.pe-fly button')[1].click();
+    ok(ST().tool==='sfitarc'&&!!$('[data-r=pbody] [data-tp=ftol]'),'ferramenta Converter em arco com desvio no painel');
+    {const q=ST().sk.ents.find(x=>x.t==='pt'&&Math.abs(x.x-575.31)<0.1);q.x+=0.03;q.y+=0.03}   // nó fora do círculo: desvio ~0,04 mm
+    const ft=$('[data-r=pbody] [data-tp=ftol]');ft.value='0.01';ft.dispatchEvent(new w.Event('input',{bubbles:true}));ft.dispatchEvent(new w.Event('change',{bubbles:true}));
+    $('[data-r=pbody] [data-c=toolapply]').click();ok(nArc()===0&&/tolerância de 0,01/.test(toastT()),'desvio acima do editado recusa: '+toastT());
+    key(d.body,'Escape');ST().sel=new Set();$('[data-r=ribbon] .pe-car[data-fly="soffset,sfitarc,sreduce"]').click();$$('.pe-fly button')[2].click();ok(ST().tool==='sreduce','ferramenta Reduzir nós');
+    const rt=$('[data-r=pbody] [data-tp=rtol]');rt.value='2';rt.dispatchEvent(new w.Event('input',{bubbles:true}));rt.dispatchEvent(new w.Event('change',{bubbles:true}));
+    const n0=lines();$('[data-r=pbody] [data-c=toolapply]').click();ok(lines()<n0&&/\d+ nó\(s\) removido\(s\) \(peça toda\)/.test(toastT()),'Reduzir nós na peça toda: '+toastT());
+    key(d.body,'z',{ctrlKey:true});ok(lines()===n0,'desfazer Reduzir nós em 1 passo');key(d.body,'Escape')}
+
+
   /* ---- fechar: pergunta se há alterações, devolve o foco ---- */
   PE.close();$('#opener').focus();await PE.open(opts);const c0=closed;
   ST().sel=new Set(['l1','l2','l3','l4']);key(d.body,'c',{ctrlKey:true});ok(/Copiado: 4 entidade/.test($('[data-r=toast]').textContent),'Ctrl+C copia: '+$('[data-r=toast]').textContent);
