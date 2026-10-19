@@ -306,8 +306,8 @@
 #pe .pe-cv .pe-mk.pe-msel rect{stroke:var(--pe-hl);stroke-width:2}
 #pe .pe-cv .pe-infmk{opacity:.8;pointer-events:none}
 #pe .pe-cv .pe-ic .k{stroke:var(--pe-ink);stroke-width:1.7;fill:none} #pe .pe-cv .pe-ic .pt{fill:var(--pe-ib)} #pe .pe-cv .pe-ic .d{stroke:var(--pe-ink);stroke-dasharray:3 2.4;fill:none}
-#pe .pe-cv .pe-ori{stroke:var(--pe-ir);stroke-width:1.6;vector-effect:non-scaling-stroke;fill:none}
-#pe .pe-cv .pe-orif{fill:var(--pe-ir)}
+#pe .pe-cv .pe-ori{stroke:var(--pe-ir);stroke-width:1.6;vector-effect:non-scaling-stroke;fill:none;pointer-events:none}
+#pe .pe-cv .pe-orif{fill:var(--pe-ir);pointer-events:none}
 #pe .pe-cv .pe-inf{stroke:#e2861a;stroke-dasharray:4 3;stroke-width:1;vector-effect:non-scaling-stroke;fill:none;pointer-events:none}
 #pe .pe-cv .pe-prev{stroke:var(--pe-hl);stroke-width:1.4;vector-effect:non-scaling-stroke;fill:none;pointer-events:none}
 #pe .pe-cv .pe-prev.pe-aux{stroke-dasharray:6 4}
