@@ -36,7 +36,7 @@ HOST = "127.0.0.1"
 PORT = 8080
 MAX_BODY = 100 * 1024 * 1024  # maior corpo de POST aceito (DWG grande cabe folgado)
 CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 )
 WORKERS = max(1, int(os.environ.get("NEST_WORKERS", "0") or 0) or (os.cpu_count() or 1))
@@ -65,6 +65,16 @@ def labels_available() -> bool:
 
 def cnc_available() -> bool:
     return cam is not None and (ROOT / "sim.js").is_file()
+
+
+# Editor de Peças (pasta editor/): opcional, fica fora do instalador. Só estes arquivos saem da pasta.
+EDITOR_FILES = ("/editor/editor.js", "/editor/editor.css", "/editor/sketch.js", "/editor/esboco.js", "/editor/esboco_bg.wasm")
+# tipo fixo: o registro do Windows às vezes diz text/plain para .js, e módulo ES com nosniff exige tipo de script
+STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".wasm": "application/wasm"}
+
+
+def editor_available() -> bool:
+    return (ROOT / "editor" / "editor.js").is_file()
 
 
 def _net_path() -> Path:
@@ -140,7 +150,7 @@ def session_ok(cookie_header: str | None) -> bool:
 
 # Túnel da Cloudflare (cloudflared): chega de 127.0.0.1, mas é internet. O cabeçalho Cf-Connecting-Ip
 # marca o pedido como remoto (PIN obrigatório); só domínios *.trycloudflare.com, que não apontam para cá.
-DOC = re.compile(r"^/api/(project|product|plan)/([^/]+)(/delete)?$")   # arquivo de projeto ou de produto
+DOC = re.compile(r"^/api/(project|product|plan|part)/([^/]+)(/delete)?$")   # arquivo de projeto ou de produto
 TUNNEL_HOST = re.compile(r"^[a-z0-9-]+\.trycloudflare\.com$")
 
 
@@ -349,8 +359,13 @@ class Handler(SimpleHTTPRequestHandler):
             return True
         if path in ("/app.js", "/sim.js", "/etiquetas.js"):  # os scripts da página; nada mais sai da pasta
             return True
+        if path in EDITOR_FILES and editor_available():
+            return True
         self.send_error(404)
         return False
+
+    def guess_type(self, path):
+        return STATIC_TYPES.get(Path(path).suffix.lower()) or super().guess_type(path)
 
     def do_HEAD(self):
         if self._host_ok() and self._auth_ok() and self._static():
@@ -372,7 +387,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         path = self.path.split("?", 1)[0]
         if path == "/api/modules":
-            return self._json({"cnc": cnc_available(), "etiquetas": labels_available()})
+            return self._json({"cnc": cnc_available(), "etiquetas": labels_available(), "editor": editor_available()})
         if path == "/api/rede":
             if self._remote():
                 return self._fail(403, "Só no computador principal.")
@@ -525,6 +540,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self._json(dict(ok=True, rev=rev) if isinstance(rev, int) else {"ok": True})
             except store.Conflict as exc:
                 self._fail(409, str(exc))
+            except RecursionError:
+                self._fail(400, "Falha ao gravar o projeto: dados aninhados demais.")
             except Exception as exc:
                 self._fail(400, "Falha ao gravar o projeto: %s" % exc)
             return

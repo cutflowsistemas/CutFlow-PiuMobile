@@ -197,8 +197,8 @@ def orient(payload: dict):
 # ---------- corte comum ----------
 #
 # Peças iguais viram blocos antes do motor: a peça (deitada pelo lado maior, se gira) e, quando
-# a cópia girada 180° fecha melhor, o par; o par se repete em linhas e colunas encostadas a
-# `d` mm (0 no laser ou faca, o diâmetro da fresa). O bloco entra no motor como uma peça só e
+# a cópia girada 180° fecha melhor, o par; sem par, duas peças encostadas pelo lado maior. Dentro
+# do bloco a distância é `d` mm (0 no laser ou faca, o diâmetro da fresa). O bloco entra no motor como uma peça só e
 # sai desmontado em peças, cada uma marcada com "blk" para a exportação cortar a divisa uma vez.
 
 def _slide_dist(a_rings, b_rings, u, g, lim=1e6):
@@ -273,11 +273,20 @@ def blocks(payload: dict):
             cols = max(1, int((Wu - uw) // sx) + 1) if sx > 0 else 1
             rows = max(1, int((Hu - uh) // sy) + 1) if sy > 0 else 1
             per = len(unit)
+            # Bloco de 2 peças no máximo (o par, ou duas encostadas): bloco maior fica rígido e o motor
+            # não consegue intercalar outras peças nele (medido: a última chapa ia de 205 para 1555 mm).
+            if per > 1:
+                k, c = 1, 1
+            elif rows >= 2 and (uw >= uh or cols < 2):
+                k, c = 2, 1   # uma sobre a outra: a divisa é o lado deitado, o maior
+            elif cols >= 2:
+                k, c = 2, 2
+            else:
+                items += lst
+                continue
             n_units, rest = divmod(len(lst), per)
             nb = 0
-            while n_units >= 2 or (n_units == 1 and per > 1):
-                k = min(n_units, cols * rows)
-                c = min(cols, k)
+            while n_units >= k:
                 mem = []
                 for u in range(k):
                     ox, oy = (u % c) * sx, (u // c) * sy

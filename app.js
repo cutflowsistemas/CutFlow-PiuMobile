@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s);
 const PALETTE=['#ff6a1a','#4cc9f0','#7dce4a','#f7d154','#c792ea','#ff5d8f','#2dd4bf','#60a5fa','#fb923c','#f472b6','#a3e635','#e879f9'];
 const STORE='nest-presets-v1';
-const S={xOff:new Set(),parts:[],groups:{},res:null,tab:null,file:'peças',uid:0,sets:[],forbid:[],presetId:null,activePreset:null,snap:null,pdf:null,sheetMemory:{}};
+const S={xOff:new Set(),parts:[],groups:{},res:null,tab:null,file:'peças',uid:0,sets:[],forbid:[],presetId:null,activePreset:null,snap:null,pdf:null,sheetMemory:{},prodStale:[]};
 
 /* ---------- geometria ---------- */
 const area=p=>{let a=0;for(let i=0,n=p.length;i<n;i++){const q=p[(i+1)%n];a+=p[i][0]*q[1]-q[0]*p[i][1]}return a/2};
@@ -33,21 +33,24 @@ function parseDXF(txt,unitSel){
   let scale=1,u=null;for(let i=0;i<G.length;i++)if(G[i][1]==='$INSUNITS'){u=+G[i+1][1];break}
   const UN={1:25.4,2:304.8,4:1,5:10,6:1000,3:1609344},unitKnown=unitSel!=='auto'||!!UN[u];scale=unitSel!=='auto'?+unitSel:(UN[u]||1);
   let i=G.findIndex((g,k)=>g[0]===2&&g[1]==='ENTITIES');if(i<0)i=0;
-  const segs=[],closed=[],lay={},geo={};let skipped=0;
+  const segs=[],closed=[],lay={},geo={},src=[];let skipped=0;
+  // entidade de origem (Fase 3, formato em docs/EDITOR-CONTRATO.md §3): unidades do arquivo aqui, mm e referencial da peça em makeParts
+  const keep=(e,pts,ly)=>{if(ly&&ly!=='0')e.push(ly);src.push({e,pts})};
   while(i<G.length){
     if(G[i][0]!==0){i++;continue}
     const t=G[i][1];if(t==='ENDSEC'||t==='EOF')break;let j=i+1;const e=[];while(j<G.length&&G[j][0]!==0)e.push(G[j++]);i=j;
     const g=(c,d=0)=>{const f=e.find(x=>x[0]===c);return f?+f[1]:d},lay_=(e.find(x=>x[0]===8)||[0,'0'])[1];
     const sg=(a,b)=>{const q=[a,b];q.lay=lay_;segs.push(q)},add=(pts)=>{lay[lay_]=(lay[lay_]||0)+1;for(let k=0;k<pts.length-1;k++)sg(pts[k],pts[k+1])};
-    if(t==='LINE'){lay[lay_]=(lay[lay_]||0)+1;sg([g(10),g(20)],[g(11),g(21)])}
-    else if(t==='ARC'){add(arcPts(g(10),g(20),g(40),g(50),g(51)))}
-    else if(t==='CIRCLE'){const p=arcPts(g(10),g(20),g(40),0,360);p.pop();p.lay=lay_;lay[lay_]=(lay[lay_]||0)+1;closed.push(p)}
+    if(t==='LINE'){lay[lay_]=(lay[lay_]||0)+1;sg([g(10),g(20)],[g(11),g(21)]);keep(['L',g(10),g(20),g(11),g(21)],[[g(10),g(20)],[g(11),g(21)]],lay_)}
+    else if(t==='ARC'){const p=arcPts(g(10),g(20),g(40),g(50),g(51));add(p);keep(['A',g(10),g(20),g(40),g(50),g(51)],p,lay_)}
+    else if(t==='CIRCLE'){const p=arcPts(g(10),g(20),g(40),0,360);p.pop();p.lay=lay_;lay[lay_]=(lay[lay_]||0)+1;closed.push(p);keep(['C',g(10),g(20),g(40)],p,lay_)}
     else if(t==='LWPOLYLINE'){const v=[];let cur=null;for(const[c,val]of e){if(c===10){cur={p:[+val,0],b:0};v.push(cur)}else if(c===20&&cur)cur.p[1]=+val;else if(c===42&&cur)cur.b=+val}
       const cl=(g(70)&1)===1,pts=[];const n=v.length;for(let k=0;k<(cl?n:n-1);k++){const s=bulgePts(v[k].p,v[(k+1)%n].p,v[k].b);pts.push(...(k?s.slice(1):s))}
-      if(!cl&&!pts.length)continue;lay[lay_]=(lay[lay_]||0)+1;if(cl){pts.pop();pts.lay=lay_;closed.push(pts)}else for(let k=0;k<pts.length-1;k++)sg(pts[k],pts[k+1])}
+      if(!cl&&!pts.length)continue;keep(['P',cl?1:0,v.flatMap(q=>[q.p[0],q.p[1],q.b])],pts.slice(),lay_);lay[lay_]=(lay[lay_]||0)+1;if(cl){pts.pop();pts.lay=lay_;closed.push(pts)}else for(let k=0;k<pts.length-1;k++)sg(pts[k],pts[k+1])}
     else if(t==='SPLINE'||t==='ELLIPSE'){const pts=t==='SPLINE'?splinePts(e):ellipsePts(g);
       if(pts.length<2){geo[t]=(geo[t]||0)+1;continue}lay[lay_]=(lay[lay_]||0)+1;
       const end=pts[pts.length-1],cl=(t==='SPLINE'&&(g(70)&1)===1)||Math.hypot(pts[0][0]-end[0],pts[0][1]-end[1])<1e-6;
+      keep(['P',cl?1:0,pts.flatMap(q=>[q[0],q[1],0])],pts,lay_);   // SPLINE/ELLIPSE ficam como polilinha
       if(cl){if(Math.hypot(pts[0][0]-end[0],pts[0][1]-end[1])<1e-6)pts.pop();pts.lay=lay_;closed.push(pts)}else for(let k=0;k<pts.length-1;k++)sg(pts[k],pts[k+1])}
     else if(t==='POLYLINE'){const fl=g(70),v=[];   // polilinha antiga: vértices em entidades VERTEX até o SEQEND
       while(i<G.length&&G[i][0]===0&&G[i][1]==='VERTEX'){let j=i+1,x=0,y=0,b=0,vf=0;
@@ -56,12 +59,15 @@ function parseDXF(txt,unitSel){
       if(i<G.length&&G[i][0]===0&&G[i][1]==='SEQEND'){i++;while(i<G.length&&G[i][0]!==0)i++}
       if(fl&(16|64)||v.length<2){geo[t]=(geo[t]||0)+1;continue}   // malha 3D/poliface: fora
       const cl=(fl&1)===1,pts=[],n=v.length;for(let k=0;k<(cl?n:n-1);k++){const sg2=bulgePts(v[k].p,v[(k+1)%n].p,v[k].b);pts.push(...(k?sg2.slice(1):sg2))}
+      keep(['P',cl?1:0,v.flatMap(q=>[q.p[0],q.p[1],q.b])],pts.slice(),lay_);
       lay[lay_]=(lay[lay_]||0)+1;if(cl){pts.pop();pts.lay=lay_;closed.push(pts)}else for(let k=0;k<pts.length-1;k++)sg(pts[k],pts[k+1])}
     else if(t==='INSERT')geo[t]=(geo[t]||0)+1;
     else if(['TEXT','MTEXT','DIMENSION','HATCH','POINT'].includes(t))skipped++;
   }
   const sc=r=>Object.assign(r.map(p=>[p[0]*scale,p[1]*scale]),{lay:r.lay});
-  return{segs:segs.map(sc),closed:closed.map(sc),skipped,geo,scale,lay,unitKnown}}
+  const sx=e=>{const o=e.slice(),k=o[0]==='P'?0:o[0]==='C'?3:o[0]==='A'?3:4;for(let i=1;i<=k;i++)o[i]*=scale;   // ângulo e bulge não mudam com a escala
+    if(o[0]==='P')o[2]=o[2].map((v,i)=>i%3===2?v:v*scale);return o};
+  return{segs:segs.map(sc),closed:closed.map(sc),skipped,geo,scale,lay,unitKnown,src:src.map(x=>({e:sx(x.e),bb:bbox([sc(x.pts)])}))}}
 function parseSVG(txt){const d=new DOMParser().parseFromString(txt,'image/svg+xml'),closed=[];
   d.querySelectorAll('path,polygon,polyline,rect,circle').forEach(el=>{const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');sv.style.cssText='position:absolute;visibility:hidden';document.body.appendChild(sv);
     let p=el.cloneNode();sv.appendChild(p);if(!p.getTotalLength){sv.remove();return}
@@ -79,7 +85,13 @@ function chain(segs,tol){
   return{loops,open}}
 /* Camadas do CAD no padrão Aspire/Alphacam: REBAIXO_5 (ou POCKET_5) = rebaixo de 5 mm; FURO_10 = furo cego de 10 mm. */
 const PK_LAYER=/^(REBAIXO|POCKET|FURO)[_\- ]?(\d+(?:[.,]\d+)?)/i;
-function makeParts(rings,name){
+/* Fase 3: cada entidade de origem vai para a peça de menor caixa que contém a caixa dela, no mesmo referencial dos rings (origem 0,0). */
+const SRC_MAX=20000;
+function srcMove(e,dx,dy){const r=v=>+v.toFixed(4),o=e.slice();
+  if(o[0]==='P')o[2]=o[2].map((v,i)=>r(i%3===0?v-dx:i%3===1?v-dy:v));
+  else{o[1]=r(o[1]-dx);o[2]=r(o[2]-dy);if(o[0]==='L'){o[3]=r(o[3]-dx);o[4]=r(o[4]-dy)}else{o[3]=r(o[3]);if(o[0]==='A'){o[4]=r(o[4]);o[5]=r(o[5])}}}
+  return o}
+function makeParts(rings,name,src){
   const pk=[];
   rings=rings.filter(r=>{const m=PK_LAYER.exec(r.lay||'');if(m&&r.length>2){pk.push({r,d:+m[2].replace(',','.'),k:/^furo/i.test(m[1])?'furo':'rebaixo'});return false}return true});
   rings=rings.filter(r=>r.length>2&&Math.abs(area(r))>1e-3).sort((a,b)=>Math.abs(area(b))-Math.abs(area(a)));
@@ -87,12 +99,16 @@ function makeParts(rings,name){
   const out=[];
   rings.forEach((r,i)=>{if(depth[i]%2===0)out.push({rings:[r],o:i});else{let best=-1;for(let j=i-1;j>=0;j--)if(depth[j]===depth[i]-1&&pip([(r[0][0]+r[1][0])/2,(r[0][1]+r[1][1])/2],rings[j])){best=j;break}
     const p=out.find(x=>x.o===best);if(p)p.rings.push(r)}});
-  return out.map(p=>{const b=bbox([p.rings[0]]),mv=r=>r.map(q=>[q[0]-b.x0,q[1]-b.y0]),rs=p.rings.map(mv);
+  const boxes=out.map(p=>bbox([p.rings[0]])),own=out.map(()=>[]),T=0.5;
+  for(const x of src||[]){let best=-1;boxes.forEach((b,k)=>{if(x.bb.x0>=b.x0-T&&x.bb.y0>=b.y0-T&&x.bb.x1<=b.x1+T&&x.bb.y1<=b.y1+T&&(best<0||b.w*b.h<boxes[best].w*boxes[best].h))best=k});if(best>=0)own[best].push(x.e)}
+  return out.map((p,pi)=>{const b=bbox([p.rings[0]]),mv=r=>r.map(q=>[q[0]-b.x0,q[1]-b.y0]),rs=p.rings.map(mv),se=own[pi].length<=SRC_MAX?own[pi].map(e=>srcMove(e,b.x0,b.y0)):[];
     const mine=pk.filter(x=>!x.used&&pip(x.r[0],p.rings[0])&&!p.rings.slice(1).some(h=>pip(x.r[0],h)));mine.forEach(x=>{x.used=1});
     const A=Math.abs(area(rs[0]))-rs.slice(1).reduce((s,r)=>s+Math.abs(area(r)),0);
-    return{rings:rs,w:b.w,h:b.h,A,holes:rs.length-1,...(mine.length?{pk:mine.map(x=>({r:mv(x.r),d:x.d,k:x.k}))}:{})}})}
+    return{rings:rs,w:b.w,h:b.h,A,holes:rs.length-1,...(mine.length?{pk:mine.map(x=>({r:mv(x.r),d:x.d,k:x.k}))}:{}),...(se.length?{src:se}:{})}})}
+/* Assinatura de peças iguais (agrupa repetidas na importação): área/4, lado maior, lado menor, furos. Não detecta mudança de geometria. */
+const partSig=p=>[Math.round(p.A/4),Math.round(Math.max(p.w,p.h)),Math.round(Math.min(p.w,p.h)),p.holes].join('|');
 function addParts(list,mat,th,merge,x={}){
-  for(const p of list){const sig=[Math.round(p.A/4),Math.round(Math.max(p.w,p.h)),Math.round(Math.min(p.w,p.h)),p.holes].join('|');
+  for(const{src,...p}of list){const sig=partSig(p);
     const ex=merge&&S.parts.find(q=>q.sig===sig&&q.mat===mat&&q.th===th&&q.fileId===x.fileId);if(ex){ex.qty++;continue}
     const nth=S.parts.filter(q=>q.fileId===x.fileId).length+1;
     S.parts.push({...p,id:++S.uid,sig,qty:1,on:true,mirror:false,rot:'auto',mat,th,name:(x.stem||'Peça')+' '+nth,groupId:x.groupId||'',color:'',pick:false,fileId:x.fileId||'',thSrc:x.thSrc||'',matSrc:x.matSrc||'',projectId:S.projectId||''})}}
@@ -107,7 +123,7 @@ const OFF='O servidor local está desligado. Abra o iniciar.bat (ou rode python 
 async function sfetch(url,opt){try{return await fetch(url,opt)}catch(e){setSaved('servidor desligado','bad');throw Error(OFF)}}
 async function api(path,body){const r=await sfetch(path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)});if(!r.ok){const e=Error(await r.text());e.status=r.status;throw e}return r.json()}
 function hist(kind,detail){api('/api/history',{kind,detail,project:S.projectId||''}).catch(()=>{})}
-const metaPatch=()=>({projects:S.store.projects,products:S.store.products||[],plans:S.store.plans||[],models:S.sets,presets:S.store.presets,settings:{...S.store.settings,forbid:S.forbid,mix:$('#mix').checked}});
+const metaPatch=()=>({projects:S.store.projects,products:S.store.products||[],plans:S.store.plans||[],library:S.store.library||[],models:S.sets,presets:S.store.presets,settings:{...S.store.settings,forbid:S.forbid,mix:$('#mix').checked}});
 const projPayload=()=>({uid:S.uid,seq:S.seq,files:S.files,groups:S.groups,setQty:S.setQty,nest:S.savedNest,...(S.links.length?{links:S.links}:{}),parts:S.parts.filter(p=>!p.guest).map(({pick,guest,...p})=>p)});
 function autosave(){if(!S.ready)return;clearTimeout(saveT);saveT=setTimeout(()=>flush(),700);setSaved('gravando…')}
 /* Uma gravação por vez: quem chega durante uma espera por ela e grava de novo se ainda houver diferença (senão o rev do servidor dá 409). */
@@ -165,7 +181,7 @@ async function analyze(f){
       r=parseDXF(txt,$('#unit').value)}
     else throw Error('formato não suportado');
     const c=chain(r.segs,+$('#tol').value||.05);
-    row.parts=makeParts([...r.closed,...c.loops],f.name);row.contours=r.closed.length+c.loops.length;row.unitKnown=r.unitKnown!==false;
+    row.parts=makeParts([...r.closed,...c.loops],f.name,r.src);row.contours=r.closed.length+c.loops.length;row.unitKnown=r.unitKnown!==false;
     if(c.open)row.warn.push(c.open+' cadeia(s) aberta(s) ignorada(s)');
     row.geo=Object.entries(r.geo||{}).map(([t,n])=>n+' '+t).join(', ');
     if(r.skipped)row.warn.push(r.skipped+' texto(s)/cota(s) ignorado(s)');
@@ -934,20 +950,21 @@ function remnantOf(key,sh){const c=remCfg(),g=S.groups[key];if(!c.mode||!sh||!sh
   const back=([X,Y])=>rows?[sx?g.w-Y:Y,sy?g.h-X:X]:[sx?g.w-X:X,sy?g.h-Y:Y];
   const B=sh.placed.map(q=>{const a=toF(q.x,q.y),b=toF(q.x+q.w,q.y+q.h);return[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]});
   const xA=Math.max(...B.map(b=>b[2]))+gap,aOk=FW-xA>=c.min&&FH>=c.min,xEnd=aOk?xA:FW;
-  const dims=(w,h)=>rows?{w:h,h:w}:{w,h},parts=[],cut=[];
+  const dims=(w,h)=>rows?{w:h,h:w}:{w,h},parts=[],cut=[],rF=[];
   let best=null;
   if(c.mode==='L')for(const xB of[0,...B.map(b=>b[2]+gap)]){if(xEnd-xB<c.min)continue;
     // peças a menos de `espaço` do corte vertical (ou além dele) ficam abaixo do degrau
     const near=B.filter(b=>b[2]+gap>xB+1e-9);if(!near.length)continue;const yB=Math.max(...near.map(b=>b[3]))+gap;
     if(FH-yB<c.min)continue;const ar=(xEnd-xB)*(FH-yB);if(!best||ar>best.ar)best={xB,yB,ar}}
   if(best){cut.push(aOk?[[best.xB,FH],[best.xB,best.yB],[xA,best.yB],[xA,0]]:[[best.xB,FH],[best.xB,best.yB],[FW,best.yB]]);
-    if(aOk)parts.push(dims(FW-xA,FH));parts.push(dims(xEnd-best.xB,FH-best.yB))}
-  else if(aOk){cut.push([[xA,0],[xA,FH]]);parts.push(dims(FW-xA,FH))}
+    if(aOk){parts.push(dims(FW-xA,FH));rF.push([xA,0,FW,FH])}parts.push(dims(xEnd-best.xB,FH-best.yB));rF.push([best.xB,best.yB,xEnd,FH])}
+  else if(aOk){cut.push([[xA,0],[xA,FH]]);parts.push(dims(FW-xA,FH));rF.push([xA,0,FW,FH])}
   if(!cut.length)return{cut:[],parts:[],text:'sobra menor que '+c.min+' mm: descarte'};
   const lines=cut.map(l=>l.map(back)),txt=parts.map(p=>Math.round(p.w)+' × '+Math.round(p.h)+' mm').join(' + ');
   // posição do rótulo: meio da sobra principal
   const lab=back(aOk?[(xA+FW)/2,FH/2]:[(best.xB+FW)/2,(best.yB+FH)/2]);
-  return{cut:lines,parts,text:'sobra '+txt,lab}}
+  const rects=rF.map(([a,b,c,d])=>{const p=back([a,b]),q=back([c,d]);return[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])]});
+  return{cut:lines,parts,rects,text:'sobra '+txt,lab}}
 function remSVG(rem,plain){if(!rem||!rem.cut.length)return'';
   return rem.cut.map(l=>`<polyline points="${l.map(p=>p[0].toFixed(1)+','+(-p[1]).toFixed(1)).join(' ')}" fill="none" stroke="${plain?'#d00':'#ff6b6b'}" stroke-width="${plain?.5:2}" ${plain?'':'stroke-dasharray="10 6"'} vector-effect="non-scaling-stroke"/>`).join('')+
     (plain?'':`<text x="${rem.lab[0].toFixed(1)}" y="${(-rem.lab[1]).toFixed(1)}" text-anchor="middle" fill="#ff8b8b" font-size="${Math.max(10,Math.min(60,(rem.parts[0]?Math.min(rem.parts[0].w,rem.parts[0].h):100)/8))}">${esc(rem.text)}</text>`)}
@@ -1308,8 +1325,8 @@ function reportModel(){
       let r=byP.get(pid);if(!r){r={id:pid,name:pn,color:partColor(q.it),pcs:0,area:0,sheets:new Set(),rank:Number.isFinite(q.it.rank)?q.it.rank:1e9,units:pid&&pl?((pl.items||[]).find(x=>x.id===pid)||{}).qty||null:null};byP.set(pid,r)}
       r.pcs++;r.area+=q.it.A;r.sheets.add(nn);names.add(pn);
       const h=here.get(pid)||here.set(pid,{name:pn,color:r.color,pcs:0,rank:r.rank}).get(pid);h.pcs++}
-    order.push({nn,key:g.key,w:sh.w,h:sh.h,shape:sh.shape,rem:sh.rem,area:sh.area,occ:sh.occ,waste:sh.waste,loss:sh.area?sh.waste/sh.area*100:null,products:[...names],legend:[...here.values()].sort((a,b)=>a.rank-b.rank),raw:sh.raw,mar:snap.opt.mar})}
-  order.sort((a,b)=>String(a.nn).localeCompare(String(b.nn)));
+    order.push({nn,file:sheetFile(g.key,sh.n-1,seq),key:g.key,w:sh.w,h:sh.h,shape:sh.shape,rem:sh.rem,area:sh.area,occ:sh.occ,waste:sh.waste,loss:sh.area?sh.waste/sh.area*100:null,products:[...names],legend:[...here.values()].sort((a,b)=>a.rank-b.rank),raw:sh.raw,mar:snap.opt.mar})}
+  order.sort((a,b)=>String(a.nn).localeCompare(String(b.nn)));order.forEach(o=>o.total=order.length);
   const products=[...byP.values()].sort((a,b)=>a.rank-b.rank||a.name.localeCompare(b.name,'pt-BR')).map(r=>({...r,sheets:[...r.sheets].sort()}));
   return {
     plan:pl?pl.name:'',order,products,
@@ -1404,11 +1421,16 @@ function mountCanvases(m){
     host.appendChild(c);
   }
 }
-function drawSheet(sh,g,mar,rem){
-  const maxW=1200,pad=36,sc=(maxW-pad*2)/g.w,H=Math.round(g.h*sc+pad*2);
+/* Cota no canvas: linha com traços nas pontas e o valor no meio (em pé na vertical). */
+function cota(ctx,x1,y1,x2,y2,txt,col){const v=Math.abs(x1-x2)<1e-6;ctx.save();ctx.strokeStyle=col;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);
+  for(const[x,y]of[[x1,y1],[x2,y2]]){if(v){ctx.moveTo(x-14,y);ctx.lineTo(x+14,y)}else{ctx.moveTo(x,y-14);ctx.lineTo(x,y+14)}}ctx.stroke();
+  ctx.font='bold 40px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.translate((x1+x2)/2,(y1+y2)/2);if(v)ctx.rotate(-Math.PI/2);
+  const w=ctx.measureText(txt).width+16;ctx.fillStyle='#fff';ctx.fillRect(-w/2,-23,w,46);ctx.fillStyle=col;ctx.fillText(txt,0,0);ctx.restore()}
+function drawSheet(sh,g,mar,rem,dims){
+  const maxW=1200,pad=dims?84:36,sc=(maxW-pad*2)/g.w,H=Math.round(g.h*sc+pad*2);
   const c=document.createElement('canvas');c.width=maxW;c.height=Math.max(180,H);
   const ctx=c.getContext('2d');
-  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle=dims?'#f5f7fa':'#ffffff';ctx.fillRect(0,0,c.width,c.height);
   const X=x=>pad+x*sc,Y=y=>pad+(g.h-y)*sc;
   ctx.strokeStyle='#222';ctx.lineWidth=2;
   if(g.shape){ctx.beginPath();[g.shape.outline,...(g.shape.holes||[])].forEach(r=>{r.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.closePath()});ctx.stroke()}
@@ -1421,7 +1443,9 @@ function drawSheet(sh,g,mar,rem){
   }
   if(rem&&rem.cut.length){ctx.save();ctx.strokeStyle='#d33';ctx.lineWidth=2;ctx.setLineDash([8,5]);
     for(const l of rem.cut){ctx.beginPath();l.forEach((p,k)=>k?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.stroke()}
-    ctx.fillStyle='#b22';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText(rem.text,X(rem.lab[0]),Y(rem.lab[1]));ctx.restore()}
+    ctx.fillStyle='#b22';ctx.font='bold 14px sans-serif';ctx.textAlign='center';if(!dims)ctx.fillText(rem.text,X(rem.lab[0]),Y(rem.lab[1]));ctx.restore()}
+  if(dims){cota(ctx,X(0),Y(g.h)-56,X(g.w),Y(g.h)-56,mmxt(g.w),'#1f4fbf');cota(ctx,X(0)-56,Y(0),X(0)-56,Y(g.h),mmxt(g.h),'#1f4fbf');
+    for(const[x0,y0,x1,y1]of(rem&&rem.rects)||[]){if((x1-x0)*sc>90)cota(ctx,X(x0),Y(y1)+44,X(x1),Y(y1)+44,mmxt(x1-x0),'#c62828');if((y1-y0)*sc>90)cota(ctx,X(x1)-44,Y(y0),X(x1)-44,Y(y1),mmxt(y1-y0),'#c62828')}}
   return c;
 }
 const pdfSimple=()=>$('#pdfKind').value==='simple';
@@ -1448,10 +1472,12 @@ function downloadReady(){
   if(now!==S.pdf.fingerprint){status('Os dados mudaram depois da geração. Gere o PDF de novo.',true);S.pdf=null;$('#pdfDl').disabled=true;$('#modalDl').disabled=true;return}
   dl(S.pdf.name,S.pdf.bytes,'application/pdf');
 }
-$('#pdfPrev').onclick=openPreview;
-$('#pdfGo').onclick=generatePdf;
-$('#pdfDl').onclick=downloadReady;
-$('#modalPdf').onclick=generatePdf;
+// relatório também é saída do encaixe: produto alterado depois do envio bloqueia (staleBlock)
+const notStale=f=>async()=>{if(!await staleBlock())f()};
+$('#pdfPrev').onclick=notStale(openPreview);
+$('#pdfGo').onclick=notStale(generatePdf);
+$('#pdfDl').onclick=notStale(downloadReady);
+$('#modalPdf').onclick=notStale(generatePdf);
 $('#modalDl').onclick=downloadReady;
 $('#modalX').onclick=()=>hideModal('modal');
 $('#modal').onclick=e=>{if(e.target.id==='modal')hideModal('modal')};
@@ -1673,6 +1699,7 @@ function stacked(key,idx){const g=S.groups[key],L=(idx||S.res[key].sheets.map((_
   return{sh:{placed},g:{w:g.w,h:oy}}}
 const svgOf=(sh,g,rem)=>sheetSVG(sh,g,true,undefined,rem).replace('<svg ',`<svg width="${g.w}mm" height="${g.h}mm" `);
 async function exportAs(fmt,mode){if(!S.res||!S.tab){toast('Encaixe antes de exportar.','bad');return}
+  if(await staleBlock())return;
   const keys=xKeys().filter(k=>S.res[k]&&xIdx(k).length),q=sheetSeq();let n=0;
   if(!keys.length){toast('Marque ao menos uma chapa para exportar.','bad');return}
   if(fmt==='eps')return exportEps(keys,mode);
@@ -1736,7 +1763,7 @@ function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 m
     S.ready=true;renderPresets();syncRem();
     if(!Array.isArray(S.store.products))S.store.products=[];
     if(!S.store.projects.some(p=>p.id===MESA)){S.store.projects.push({id:MESA,code:'MESA',product:'Área de encaixe',order:'',lot:'',createdAt:new Date().toISOString(),status:'aberto',notes:''});await flush()}
-    await openProject(MESA);renderProducts();loadModules();
+    await openProject(MESA);renderProducts();loadModules();checkProdStale();
     if(migrated){hist('presets.migrate',{n:S.store.presets.length});autosave()}
     setSaved('dados no servidor','ok');
   }catch(e){setSaved('servidor indisponível: nada será gravado','bad');renderProj()}
@@ -1750,6 +1777,7 @@ function showView(v,toggle){
   const bd=v==='produtos'?$('#prodboard'):v==='pecas'?$('#board'):null;
   if(v==='produtos')renderProducts();
   if(v==='planejamento')renderPlan();
+  if(v==='encaixe'&&changed)checkProdStale();
   if(bd&&changed){bd.classList.add('enter');clearTimeout(bd._t);bd._t=setTimeout(()=>bd.classList.remove('enter'),900)}
   if(v==='presets'){prefillPreset();loadNet()}
   if(v==='cnc')renderCnc();
@@ -1862,6 +1890,7 @@ $('#cSim').onclick=async()=>{if(!CNC.res)await camCalc();const r=CNC.res;if(!r){
   catch(e){toast(e.message,'bad')}};
 $('#cGen').onclick=async()=>{const p=curProj();if(!p){toast('Selecione um projeto.','bad');return}
   if(!S.res||!CNC.group){toast('Encaixe antes de gerar o G-code.','bad');return}
+  if(await staleBlock())return;
   const{sheets,warns}=camSheets(CNC.group),c=camCfg();
   if(!await ask(`Gerar G-code de ${sheets.length} chapa(s) de ${CNC.group} para ${c.post.name}?\n\nTroca de ferramenta: ${c.machine.atc?'automática (um arquivo por chapa)':'manual (um arquivo por ferramenta)'}.\nZero Z: ${c.machine.zero==='mesa'?'mesa':'topo da chapa'}. Origem no canto inferior esquerdo.`+(warns.length?'\n\nAvisos:\n'+warns.map(w=>'• '+w).join('\n'):'')+'\n\nConfira a simulação no controle da máquina antes de cortar.','Gerar',false))return;
   status('Gerando G-code…',false);
@@ -1877,14 +1906,16 @@ $('#cPrev').addEventListener('click',e=>{const b=e.target.closest('[data-goto]')
 const MESA='mesa';   // área de encaixe interna, até a tela de pedido/OP existir
 let IMP_TARGET='project';
 /* edit: trava contra clique acidental (só na tela); ao abrir um produto começa desligada */
-const PR={id:null,doc:null,rev:0,sent:'',t:null,mat:'',edit:false};
+const PR={id:null,doc:null,rev:0,sent:'',t:null,mat:'',edit:false,stale:false};
+let MODS={};   // módulos opcionais ativos (/api/modules)
 const PROD_ROT=[['auto','Giro padrão'],['free','Giro livre 360°'],['90','Giro 90°'],['180','Giro 180° (veio)'],['0','Fixo (veio)']];
 const prodIdx=()=>S.store.products||(S.store.products=[]);
 const matKey=p=>(String(p.mat||'').trim()||'Sem material')+' · '+p.th+' mm';
 /* Cor fixa por material (pelo nome), só para identificar na tela. */
 function matColor(p){const k=String(p.mat||'').trim().toLowerCase();let h=0;for(const ch of k)h=(h*31+ch.charCodeAt(0))>>>0;return PALETTE[h%PALETTE.length]}
 const initials=t=>String(t||'?').trim().split(/[\s_-]+/).filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase()||'?';
-const prodPayload=()=>({name:PR.doc.name,uid:PR.doc.uid,files:PR.doc.files,parts:PR.doc.parts,createdAt:PR.doc.createdAt});
+/* params/variants/origin: Editor de Peças (docs/EDITOR-CONTRATO.md §3); ausentes = produto antigo, o JSON os omite */
+const prodPayload=()=>({name:PR.doc.name,uid:PR.doc.uid,files:PR.doc.files,parts:PR.doc.parts,createdAt:PR.doc.createdAt,params:PR.doc.params,variants:PR.doc.variants,origin:PR.doc.origin});
 function prodSyncIdx(){const ix=prodIdx().find(x=>x.id===PR.id);if(!ix)return;const P=PR.doc.parts;
   Object.assign(ix,{name:PR.doc.name,parts:P.length,units:P.reduce((a,p)=>a+p.qty,0),updatedAt:new Date().toISOString()});autosave()}
 async function prodSave(){if(!PR.id)return;const id=PR.id,body=JSON.stringify(prodPayload());if(body===PR.sent)return;
@@ -1895,8 +1926,9 @@ addEventListener('pagehide',()=>{if(!PR.id)return;const body=JSON.stringify(prod
 async function openProduct(id){await prodFlush();
   if(!id){PR.id=null;PR.doc=null;renderProducts();return}
   const d=await api('/api/product/'+id);
-  PR.id=id;PR.mat='';PR.edit=false;PR.rev=Number.isInteger(d.rev)?d.rev:0;
+  PR.id=id;PR.mat='';PR.edit=false;PR.stale=false;PR.rev=Number.isInteger(d.rev)?d.rev:0;
   PR.doc={name:String(d.name||(prodIdx().find(x=>x.id===id)||{}).name||'Produto'),uid:Math.max(0,num(d.uid,0)),files:Array.isArray(d.files)?d.files:[],createdAt:d.createdAt||'',
+    params:Array.isArray(d.params)?d.params:undefined,variants:Array.isArray(d.variants)?d.variants:undefined,origin:d.origin&&typeof d.origin==='object'?d.origin:undefined,
     parts:(Array.isArray(d.parts)?d.parts:[]).map(p=>({...normPart(p),mirror:!!p.mirror,rot:PROD_ROT.some(r=>r[0]===p.rot)?p.rot:'auto',gap:p.gap==null?null:Math.max(0,num(p.gap,0)),mar:p.mar==null?null:Math.max(0,num(p.mar,0))}))};
   PR.sent=JSON.stringify(prodPayload());renderProducts()}
 function renderProducts(){const home=!PR.id;$('#prodHome').hidden=!home;$('#prodDetail').hidden=home;
@@ -1930,7 +1962,7 @@ function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),
         <label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-pf="gap" value="${p.gap==null?'':esc(p.gap)}"${ro} placeholder="global" title="Espaço entre esta peça e as vizinhas. Vazio = o do encaixe."></label>
         <label class="f">Margem da chapa (mm)<input type="number" min="0" step="0.5" data-pf="mar" value="${p.mar==null?'':esc(p.mar)}"${ro} placeholder="global" title="Distância mínima desta peça até a borda da chapa. Vazio = a do encaixe."></label></div>
       <div class="ppart-foot"><label class="f chk" title="Permite que o encaixe use a peça espelhada"><input type="checkbox" data-pf="mirror" ${p.mirror?'checked':''}${ro}> Espelhar</label>
-        <button type="button" class="icon pcard-del" data-pdel${ro} aria-label="Excluir peça ${esc(p.name)}" title="Excluir peça"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`;
+        ${MODS.editor?`<button type="button" data-pedit${ro} aria-label="Editar peça ${esc(p.name)}" title="Abrir no editor de peças">Editar peça</button>`:''}<button type="button" class="icon pcard-del" data-pdel${ro} aria-label="Excluir peça ${esc(p.name)}" title="Excluir peça"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`;
   $('#prodParts').innerHTML=[...groups].filter(([k])=>!PR.mat||PR.mat===k).map(([k,L])=>`<section class="pgroup"><header class="pgroup-hd"><span class="mat-dot" style="--mc:${matColor(L[0])}"></span><b>${esc(k)}</b><span>${esc(L.length)} peça(s) · ${esc(L.reduce((a,p)=>a+p.qty,0))} unidade(s)</span></header><div class="ptiles">${L.map(card).join('')}</div></section>`).join('')
     ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import${ro}>Importar peças</button></div>';
   const mats=[...new Set(P.map(p=>p.mat+' · '+p.th+' mm'))];
@@ -1941,7 +1973,7 @@ function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),
     <button type="button" class="psum-del" data-del-prod="${esc(PR.id)}"${ro}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir produto</button></div>`}
 function prodCommit(use,partial){const d=PR.doc,done=[];
   for(const r of use){const fid=nid('f'),stem=r.name.replace(/\.\w+$/,''),before=d.parts.length,mat=r.mat.trim(),th=r.th;
-    for(const p of r.parts){const sig=[Math.round(p.A/4),Math.round(Math.max(p.w,p.h)),Math.round(Math.min(p.w,p.h)),p.holes].join('|');
+    for(const p of r.parts){const sig=partSig(p);
       const ex=d.parts.find(q=>q.sig===sig&&q.fileId===fid&&q.mat===mat&&q.th===th);if(ex){ex.qty++;continue}
       d.parts.push({...p,id:++d.uid,sig,qty:1,mirror:false,rot:'auto',gap:null,mar:null,mat,th,name:stem+' '+(d.parts.length-before+1),fileId:fid})}
     d.files.push({id:fid,name:r.name,format:r.ext,size:r.size,hash:r.hash,importedAt:new Date().toISOString(),parts:d.parts.length-before,mat,th});
@@ -1978,6 +2010,7 @@ $('#prodboard').addEventListener('click',e=>{
   if(e.target.closest('[data-new-prod]')){newProduct();return}
   if(e.target.closest('[data-prod-import]')){if(PR.edit)$('#prodFile').click();return}
   const mc=e.target.closest('[data-mat]');if(mc){PR.mat=mc.dataset.mat;renderProduct();return}
+  const ed=e.target.closest('[data-pedit]');if(ed&&PR.doc&&PR.edit){openPartEditor(+ed.closest('[data-pp]').dataset.pp).catch(x=>toast(x.message,'bad'));return}
   const del=e.target.closest('[data-pdel]');if(del&&PR.doc&&PR.edit){const id=+del.closest('[data-pp]').dataset.pp,p=PR.doc.parts.find(x=>x.id===id);if(!p)return;
     ask('Excluir a peça "'+p.name+'" deste produto?','Excluir',true).then(ok=>{if(!ok)return;PR.doc.parts=PR.doc.parts.filter(x=>x!==p);renderProduct();prodChanged()})}});
 $('#prodParts').addEventListener('change',e=>{const el=e.target.closest('[data-pf]');if(!el||!PR.doc||!PR.edit)return;const p=PR.doc.parts.find(x=>x.id===+el.closest('[data-pp]').dataset.pp);if(!p)return;
@@ -2083,10 +2116,10 @@ async function sendPlan(){const pl=curPlan();if(!pl)return;const L=planItems(pl)
   cancelNest();
   const parts=[];let uid=0;
   for(const[rank,{r,d}]of docs.entries()){const pn=String(d.name||'Produto');
-    for(const p0 of d.parts||[]){const p=normPart(p0);
-      parts.push({...p,id:++uid,qty:p.qty*r.qty,on:true,mirror:!!p0.mirror,rot:PROD_ROT.some(x=>x[0]===p0.rot)?p0.rot:'auto',gap:p0.gap==null?null:Math.max(0,num(p0.gap,0)),mar:p0.mar==null?null:Math.max(0,num(p0.mar,0)),
+    for(const p0 of d.parts||[]){const{sketch,src,...p}=normPart(p0);   // esboço fica no produto: encaixe e arquivos de corte só levam o contorno
+      parts.push({...p,prodRev:Number.isInteger(d.rev)?d.rev:0,prodPart:p0.id,geo:geoOf(p0),id:++uid,qty:p.qty*r.qty,on:true,mirror:!!p0.mirror,rot:PROD_ROT.some(x=>x[0]===p0.rot)?p0.rot:'auto',gap:p0.gap==null?null:Math.max(0,num(p0.gap,0)),mar:p0.mar==null?null:Math.max(0,num(p0.mar,0)),
         name:pn+' · '+p.name,groupId:'',color:r.color,pick:false,fileId:'',projectId:S.projectId,product:r.id,rank})}}
-  S.parts=parts;S.uid=uid;S.files=[];S.links=[];S.res=null;S.snap=null;S.pdf=null;S.savedNest=null;
+  S.parts=parts;S.uid=uid;S.files=[];S.links=[];S.res=null;S.snap=null;S.pdf=null;S.savedNest=null;S.prodStale=[];$('#staleMsg').hidden=true;
   pl.sentAt=new Date().toISOString();const mesa=curProj();if(mesa){mesa.product=pl.name;mesa.plan=pl.id;mesa.seq=pl.seq!==false;mesa.near=pl.near!==false;mesa.prodRules=prodRules(pl)}   // nome no relatório/exportação; Salvar encaixe grava neste planejamento
   hist('plan.send',{id:pl.id,name:pl.name,products:L.map(r=>({id:r.id,name:(prodIdx().find(p=>p.id===r.id)||{}).name,qty:r.qty})),parts:n});
   render();autosave();showView('encaixe');toast(n+' peça(s) de '+pl.name+' no encaixe. Confira a configuração e clique em Encaixar.','ok')}
@@ -2105,41 +2138,55 @@ async function openPlanNest(){const pl=curPlan();if(!pl||!pl.nestAt)return;
   S.seq=d.seq||{};S.files=[];S.links=[];S.savedNest=d.nest;S.res=null;S.snap=null;S.pdf=null;
   const mesa=curProj();if(mesa){mesa.product=pl.name;mesa.plan=pl.id;mesa.seq=pl.seq!==false;mesa.near=pl.near!==false;mesa.prodRules=prodRules(pl)}
   if(!openSavedNest(false)){render();autosave();return}
-  render();autosave();showView('encaixe');showResult();toast('Encaixe de '+pl.name+' aberto.','ok')}
+  render();autosave();showView('encaixe');showResult();toast('Encaixe de '+pl.name+' aberto.','ok');checkProdStale()}
 
 /* ---------- relatório simples: produtos, cores, chapas e perda (sem peça por peça) ---------- */
-function simpleRows(m){return m.order.map(o=>[o.nn,o.key,mmxt(o.w)+' × '+mmxt(o.h),o.products.join(', '),m2txt(o.area),m2txt(o.occ),m2txt(o.waste),pctxt(o.loss)])}
-function simpleTotals(m){const by={};for(const o of m.order){const r=by[o.key]||(by[o.key]={key:o.key,n:0,area:0,occ:0});r.n++;r.area+=o.area;r.occ+=o.occ}
-  return Object.values(by).map(r=>[r.key,String(r.n),m2txt(r.area),m2txt(r.occ),m2txt(r.area-r.occ),pctxt(r.area?(r.area-r.occ)/r.area*100:null)])}
-function simpleHtml(m){const t=m.totals,loss=t.sheetArea?t.waste/t.sheetArea*100:null;
-  let h=`<div class="paper"><h2>Relatório de encaixe${m.plan?' · '+esc(m.plan):''}</h2><table><tbody>`;
-  for(const[a,b]of[['Gerado em',m.whenLabel],...m.pedido,['Chapas',String(t.sheets)],['Área das chapas',m2txt(t.sheetArea)],['Área das peças',m2txt(t.occ)],['Perda',m2txt(t.waste)+' ('+pctxt(loss)+')'],['Aproveitamento',pctxt(t.util)]])h+=`<tr><th>${esc(a)}</th><td>${esc(b)}</td></tr>`;
-  h+=`</tbody></table><h2>Chapas (ordem de corte)</h2><table><thead><tr><th>Chapa</th><th>Material</th><th>Medida</th><th>Produtos</th><th>m² chapa</th><th>m² peças</th><th>Perda</th><th>Perda %</th></tr></thead><tbody>`;
-  for(const r of simpleRows(m))h+=`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`;
-  h+=`</tbody></table><h2>Por material</h2><table><thead><tr><th>Material</th><th>Chapas</th><th>m² chapa</th><th>m² peças</th><th>Perda</th><th>Perda %</th></tr></thead><tbody>`;
-  for(const r of simpleTotals(m))h+=`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`;
-  h+=`</tbody></table>`;
-  const cols=(PER_GRID[pdfPer()]||[1])[0];h+=`<div class="sgrid" style="--c:${cols}">`;
-  for(const o of m.order)h+=`<div><h2>Chapa ${esc(o.nn)} · ${esc(o.key)} · perda ${esc(pctxt(o.loss))}</h2><p class="sheet-leg">${o.legend.map(l=>`<span><i class="sw" style="background:${esc(l.color)}"></i>${esc(l.name)} · ${esc(l.pcs)} peça(s)</span>`).join('')}</p><div data-sfig="${esc(o.nn)}"></div></div>`;
+/* Por chapa: nome de exportação, material e medida, área usada, aproveitamento e refugo; produtos com a cor. */
+const simpleStats=(occ,area)=>({occ:m2txt(occ),util:pctxt(area?occ/area*100:null),ref:m2txt(area-occ)+' ('+pctxt(area?(area-occ)/area*100:null)+')'});
+const simpleSub=o=>{const st=simpleStats(o.occ,o.area);return[o.key+' · '+mmxt(o.w)+' × '+mmxt(o.h)+' mm · chapa '+o.nn+' de '+o.total,'Usado '+st.occ+' · Aproveitamento '+st.util+' · Refugo '+st.ref]};
+function simpleHtml(m){const t=m.totals,st=simpleStats(t.occ,t.sheetArea),name=m.plan||m.job;
+  let h=`<div class="paper"><h2>${esc(name)}</h2><p>${esc([m.whenLabel,...m.pedido.map(r=>r[0]+': '+r[1])].join(' · '))}</p>
+    <table><tbody><tr><th>Área de chapa utilizada</th><td>${esc(st.occ)} de ${esc(m2txt(t.sheetArea))} (${esc(String(t.sheets))} chapa(s))</td></tr><tr><th>Aproveitamento</th><td>${esc(st.util)}</td></tr><tr><th>Refugo</th><td>${esc(st.ref)}</td></tr></tbody></table>`;
+  h+=`<div class="sgrid" style="--c:${m.order.length>2?2:1}">`;
+  for(const o of m.order)h+=`<div><h2>${esc(o.file)}</h2>${simpleSub(o).map(x=>`<p>${esc(x)}</p>`).join('')}<p class="sheet-leg">${o.legend.map(l=>`<span><i class="sw" style="background:${esc(l.color)}"></i>${esc(l.name)} · ${esc(l.pcs)} peça(s)</span>`).join('')}</p><div data-sfig="${esc(o.nn)}"></div></div>`;
   return h+'</div></div>'}
-function mountSimple(m){for(const o of m.order){const host=document.querySelector('[data-sfig="'+CSS.escape(String(o.nn))+'"]');if(!host)continue;const c=drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem);c.className='sheetcanvas';host.appendChild(c)}}
-function simplePdf(m){const images=[],blocks=[],push=b=>{if(Array.isArray(b))blocks.push(...b);else blocks.push(b)},t=m.totals,loss=t.sheetArea?t.waste/t.sheetArea*100:null;
-  push(paraBlock('Relatório de encaixe'+(m.plan?' · '+m.plan:''),14,'F2'));
-  push(paraBlock('Gerado em '+m.whenLabel,9,'F1'));push(gapBlock(4));
-  push(headBlock('Resumo'));
-  push(tableBlocks(['Item','Valor'],[...m.pedido,['Chapas',String(t.sheets)],['Área das chapas',m2txt(t.sheetArea)],['Área das peças',m2txt(t.occ)],['Perda',m2txt(t.waste)+' ('+pctxt(loss)+')'],['Aproveitamento',pctxt(t.util)]],[180,335]));
-  push(headBlock('Chapas (ordem de corte)'));
-  push(tableBlocks(['Chapa','Material','Medida','Produtos','m² chapa','m² peças','Perda','Perda %'],simpleRows(m),[34,78,72,126,54,54,52,45]));
-  push(headBlock('Por material'));
-  push(tableBlocks(['Material','Chapas','m² chapa','m² peças','Perda','Perda %'],simpleTotals(m),[150,50,80,80,80,75]));
-  push(paraBlock('Perda = área da chapa menos a área líquida das peças (margem, espaçamento, furos e sobra).',8,'F1'));
-  const per=pdfPer(),cells=m.order.map(o=>{const im=canvasJpeg(drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem));im.idx=images.length;images.push(im);
-    return{o,im,title:'Chapa '+o.nn+' · '+o.key+' · perda '+pctxt(o.loss),legend:o.legend}});
-  if(per===1)cells.forEach(c=>push(sheetLegend(c.o,c.im)));else{push(gapBlock(10));push(sheetGrid(cells,per))}
+function mountSimple(m){for(const o of m.order){const host=document.querySelector('[data-sfig="'+CSS.escape(String(o.nn))+'"]');if(!host)continue;const c=drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true);c.className='sheetcanvas';host.appendChild(c)}}
+/* Resumo do topo da 1ª folha: nome, data/pedido e três caixas (área usada, aproveitamento, refugo). */
+const SUMH=82,RGB={dark:'0.15 0.18 0.23',blue:'0.18 0.38 0.66',green:'0.11 0.52 0.32',orange:'0.82 0.38 0.13',line:'0.84 0.86 0.89',soft:'0.96 0.97 0.98',ink:'0.13 0.15 0.18',mute:'0.42 0.45 0.5'};
+const rect=(x,y,w,h,rgb,stroke)=>rgb+(stroke?' RG 0.6 w\n':' rg\n')+x.toFixed(2)+' '+y.toFixed(2)+' '+w.toFixed(2)+' '+h.toFixed(2)+' re '+(stroke?'S':'f')+'\n';
+const tw=(t,size)=>String(t).length*size*0.53;   // largura aproximada na Helvetica
+function statBoxes(x,top,w,h,fs,vals){const g=4,bw=(w-2*g)/3;let o='';
+  vals.forEach(([lab,val,rgb],i)=>{const bx=x+i*(bw+g);const ls=fs*0.68,vs=fs*1.1;o+=rect(bx,top-h,bw,h,RGB[rgb])+'1 1 1 rg\n'+T(bx+5,top-3-ls,clipText(lab,bw-6,ls),ls,'F2')+T(bx+5,top-h+fs*0.42,clipText(val,bw-6,vs),vs,'F2')});return o}
+function simpleHead(m,top){const t=m.totals,st=simpleStats(t.occ,t.sheetArea);
+  let o=RGB.ink+' rg\n'+T(ML,top-18,clipText(m.plan||m.job,CW,18),18,'F2')+RGB.mute+' rg\n'+T(ML,top-31,clipText(['Mapa de corte',t.sheets+' chapa(s)',m.whenLabel,...m.pedido.map(r=>r[0]+': '+r[1])].join('  ·  '),CW,8),8,'F1');
+  return o+statBoxes(ML,top-38,CW,34,12,[['ÁREA DE CHAPA UTILIZADA',st.occ+' de '+m2txt(t.sheetArea),'blue'],['APROVEITAMENTO',st.util,'green'],['REFUGO',st.ref,'orange']])}
+/* Cartão da chapa: faixa com nome de exportação e número, etiquetas de área/aproveitamento/refugo, produtos com a cor
+   (em linha, quebrando) e o desenho com as cotas sobre fundo claro. */
+function simpleCard(o,im,x,top,w,h,fs){const pad=6,bh=fs*2.2,st=simpleStats(o.occ,o.area),num=o.key+'  ·  '+o.nn+' / '+o.total;
+  let s=rect(x,top-h,w,h,'1 1 1')+rect(x,top-h,w,h,RGB.line,true)+rect(x,top-bh,w,bh,RGB.dark)+'1 1 1 rg\n'+T(x+pad,top-bh/2-fs*0.38,clipText(o.file,w-tw(num,fs)-3*pad,fs*1.05),fs*1.05,'F2')+T(x+w-pad-tw(num,fs),top-bh/2-fs*0.38,num,fs,'F2');
+  let y=top-bh-pad;
+  const sh=fs*2.6;s+=statBoxes(x+pad,y,w-2*pad,sh,fs,[['USADO',st.occ,'blue'],['APROVEITAMENTO',st.util,'green'],['REFUGO',st.ref,'orange']]);y-=sh+pad;
+  const ls=fs*0.85,lh=ls+4,lines=[[]];let cx=0;   // produtos em linha, no máximo 2 linhas
+  for(const l of o.legend){const t=l.name+' ('+l.pcs+')',cw=ls+3+tw(t,ls)+8;if(cx+cw>w-2*pad&&lines[lines.length-1].length){lines.push([]);cx=0}lines[lines.length-1].push([l,t]);cx+=cw}
+  const show=lines.slice(0,2),hidden=lines.slice(2).reduce((a,r)=>a+r.length,0);
+  show.forEach(row=>{let lx=x+pad;row.forEach(([l,t],k)=>{const last=k===row.length-1&&hidden&&row===show[show.length-1];
+    s+=hexRgb(l.color).map(v=>v.toFixed(3)).join(' ')+' rg\n'+lx.toFixed(2)+' '+(y-ls).toFixed(2)+' '+ls.toFixed(2)+' '+ls.toFixed(2)+' re f\n'+RGB.ink+' rg\n'+T(lx+ls+3,y-ls+1,t+(last?'  +'+hidden:''),ls,'F1');lx+=ls+3+tw(t,ls)+8});y-=lh});
+  const ih=y-(top-h)-pad,iw=w-2*pad;s+=rect(x+pad,top-h+pad,iw,ih,RGB.soft);
+  let dw=iw,dh=im.h*(dw/im.w);if(dh>ih){dh=ih;dw=im.w*(dh/im.h)}
+  return s+`q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${(x+pad+(iw-dw)/2).toFixed(2)} ${(top-h+pad+(ih-dh)/2).toFixed(2)} cm /Im${im.idx} Do Q\n`}
+function simplePdf(m){const images=[],blocks=[],per=pdfPer();
+  const cells=m.order.map(o=>{const im=canvasJpeg(drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true));im.idx=images.length;images.push(im);return{o,im}});
+  for(let i=0;i<cells.length||i===0;i+=per){const pc=cells.slice(i,i+per),first=i===0,[cols,rows]=gridFor(pc.length),fs=pc.length>4?7:pc.length>2?8:10;
+    blocks.push({h:PH-MT-MB-1,draw(top){let o=first?simpleHead(m,top):'';const t0=top-(first?SUMH:0),gap=8,cw=(CW-gap*(cols-1))/cols,ch=(t0-MB-2-gap*(rows-1))/rows;
+      pc.forEach((c,k)=>{o+=simpleCard(c.o,c.im,ML+(k%cols)*(cw+gap),t0-Math.floor(k/cols)*(ch+gap),cw,ch,fs)});return o}})}
   return paintPages(blocks,images,m.whenLabel)}
 
 /* Módulos opcionais: Usinagem CNC (cam.py + sim.js) e Etiquetas com QR (etiquetas.js) só aparecem quando ativos. */
 async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
+  MODS=m;if(m.editor&&!window.PartEditor&&!$('script[src="/editor/editor.js"]')){   // ES module: define window.PartEditor ao carregar
+    const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
+    const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';sc.onload=()=>{if(PR.doc)renderProduct()};document.head.appendChild(sc)}
+  if(PR.doc)renderProduct();
   $('#lblCard').hidden=!m.etiquetas;if(m.etiquetas&&typeof labelsPdf!=='function'){const sc=document.createElement('script');sc.src='/etiquetas.js';document.body.appendChild(sc)}
   const on=!!m.cnc;document.querySelectorAll('.nav[data-view="cnc"]').forEach(b=>{b.hidden=!on});
   if(!on){if(mainEl.dataset.view==='cnc')showView('produtos');return}
@@ -2179,9 +2226,118 @@ document.addEventListener('click',e=>{const sf=e.target.closest('[data-stf]');if
     plans().push(p);PL.id=p.id;hist('plan.create',{id:p.id,name:p.name,from:pl.id});planSave();toast('Planejamento duplicado. Ajuste nome, OP e entrega.','ok');return}
   if(e.target.closest('[data-prod-dup]'))dupProduct().catch(x=>toast(x.message,'bad'))});
 async function dupProduct(){if(!PR.id)return;await prodFlush();const d=PR.doc,id=nid('pr'),now=new Date().toISOString(),name=(d.name+' (cópia)').slice(0,120);
-  try{await api('/api/product/'+id,{name,uid:d.uid,files:d.files,parts:d.parts,createdAt:now})}catch(e){toast(e.message,'bad');return}
+  try{await api('/api/product/'+id,{name,uid:d.uid,files:d.files,parts:d.parts,params:d.params,createdAt:now})}catch(e){toast(e.message,'bad');return}
   prodIdx().push({id,name,parts:d.parts.length,units:d.parts.reduce((a,p)=>a+p.qty,0),createdAt:now});autosave();hist('product.create',{id,name,from:PR.id});
   await openProduct(id);toast('Produto duplicado.','ok')}
+
+/* ---------- Editor de Peças (módulo opcional editor/, docs/EDITOR-CONTRATO.md §6/§7) ----------
+   O editor trabalha numa cópia e nunca chama /api: quem grava é aqui, com a rev do produto (409 = recarregar, nunca sobrescrever). */
+const PART_GEO=['rings','w','h','A','holes','pk','sketch','geo','src'];   // o que o editor recalcula; o resto da peça (id, qty, giro, material...) fica
+function withGeo(old,q){const n={};for(const[k,v]of Object.entries(old))if(!PART_GEO.includes(k))n[k]=v;
+  for(const k of PART_GEO)if(q[k]!=null)n[k]=q[k];n.sig=partSig(n);return normPart(n)}
+async function openPartEditor(id){const E=window.PartEditor;if(!E){toast('O editor de peças ainda está carregando.','bad');return}
+  await prodFlush();const pid=PR.id;if(!PR.doc||!PR.doc.parts.some(p=>p.id===id))return;
+  E.open({product:JSON.parse(JSON.stringify({id:pid,rev:PR.rev,...prodPayload()})),partId:id,calc:{makeParts,partSig},
+    onSave:x=>editorSave(pid,id,x||{}),
+    onClose:()=>{$('#partEditor').hidden=true;if(PR.stale&&PR.id===pid){PR.stale=false;openProduct(pid).catch(e=>toast(e.message,'bad'))}},
+    onGenerateVariants:v=>genVariants(pid,v),library:LIB,onExport:editorExport,nestInfo:nestInfo(pid)})}
+/* Planejamentos enviados/encaixados que levam este produto (aviso "Saída para o encaixe" do editor). */
+const nestInfo=pid=>plans().filter(pl=>(pl.sentAt||pl.nestAt)&&(pl.items||[]).some(r=>r&&r.id===pid)).map(pl=>({plan:pl.id,name:String(pl.name||''),at:pl.nestAt||pl.sentAt}));
+/* Biblioteca de peças-modelo: data/part_<id>.json (servidor confere) + índice {id,name,createdAt} em store.json "library". */
+const libIdx=()=>S.store.library||(S.store.library=[]);
+const LIB={
+  async list(){const L=libIdx().slice(),D=await Promise.all(L.map(x=>api('/api/part/'+x.id).then(d=>d,()=>null)));   // arquivo sumido ou ilegível: fica fora
+    return L.map((x,i)=>({id:x.id,name:String(x.name),part:D[i]&&D[i].part})).filter(x=>x.part&&Array.isArray(x.part.rings))},
+  async add({name,part}={}){const nm=String(name||'').trim().slice(0,120);if(!nm)throw Error('Dê um nome à peça-modelo.');
+    if(!part||!Array.isArray(part.rings)||!part.rings.length)throw Error('Peça-modelo sem contorno.');
+    const{id:_,qty,rot,mirror,gap,mar,fileId,pick,on,...p}=part,id=nid('pm'),now=new Date().toISOString();   // só a peça; nada do produto de onde veio
+    await api('/api/part/'+id,{name:nm,part:p});
+    libIdx().push({id,name:nm,createdAt:now});autosave();hist('library.add',{id,name:nm});return{id,name:nm}},
+  async remove(id){const ix=libIdx().find(x=>x.id===id);if(!ix)return false;
+    await api('/api/part/'+id+'/delete',{});S.store.library=libIdx().filter(x=>x!==ix);autosave();hist('library.remove',{id,name:ix.name});return true}};
+/* "DXF de desenho" (com cotas) gerado pelo editor: só baixa, separado dos arquivos de corte. */
+const EXPORT_TYPES={dxf:'application/dxf',svg:'image/svg+xml',txt:'text/plain'};
+function editorExport({name,text,type}={}){
+  if(typeof text!=='string'||!text)throw Error('Nada para exportar.');
+  if(text.length>50*1024*1024)throw Error('Arquivo grande demais para exportar.');
+  let nm=safeName(String(name||'desenho')).replace(/^[._]+/,'')||'desenho',ext=(nm.match(/\.(\w+)$/)||[])[1];ext=ext&&EXPORT_TYPES[ext.toLowerCase()]?ext.toLowerCase():null;
+  if(!ext){ext=Object.keys(EXPORT_TYPES).find(k=>EXPORT_TYPES[k]===type)||'dxf';nm+='.'+ext}
+  dl(nm,text,EXPORT_TYPES[ext]);hist('product.drawing_export',{id:PR.id,name:nm});return nm}
+async function editorSave(pid,id,{part,params,variants,rebuilt}){
+  if(PR.id!==pid||!PR.doc)throw Error('O produto foi fechado: nada foi gravado.');
+  const i=PR.doc.parts.findIndex(p=>p.id===id);if(i<0)throw Error('A peça não existe mais neste produto.');
+  if(!part||!Array.isArray(part.rings)||!part.rings.length)throw Error('Peça sem contorno: nada foi gravado.');
+  if(params!=null&&!Array.isArray(params))throw Error('Parâmetros inválidos: nada foi gravado.');
+  if(variants!=null&&!Array.isArray(variants))throw Error('Variantes inválidas: nada foi gravado.');
+  if(rebuilt!=null&&!Array.isArray(rebuilt))throw Error('Peças reconstruídas inválidas: nada foi gravado.');
+  for(const q of rebuilt||[]){const k=PR.doc.parts.findIndex(p=>p.id===(q&&q.id));
+    if(k<0||k===i||!Array.isArray(q.rings)||!q.rings.length)throw Error('Peça reconstruída inválida ('+String(q&&q.id)+'): nada foi gravado.')}
+  const old=PR.doc.parts[i],oldParts=PR.doc.parts.slice(),oldParams=PR.doc.params,oldVar=PR.doc.variants;
+  PR.doc.parts[i]=withGeo(old,part);if(params)PR.doc.params=params;
+  // "Aplicar a todas as peças": das outras peças troca só a geometria (esboço, nome, qtd... ficam); uma gravação só
+  for(const q of rebuilt||[]){const k=PR.doc.parts.findIndex(p=>p.id===q.id),n={...PR.doc.parts[k]};delete n.pk;
+    for(const f of ['rings','w','h','A','holes','pk','geo'])if(q[f]!=null)n[f]=q[f];n.sig=partSig(n);PR.doc.parts[k]=normPart(n)}
+  // tabela de variantes: o produto já gerado de cada uma (product) é do app e fica
+  if(variants)PR.doc.variants=variants.map(v=>{const o=(oldVar||[]).find(x=>x.id===String(v&&v.id));return{id:String(v&&v.id),name:String(v&&v.name||v&&v.id||''),set:{...(v&&v.set||{})},...(o&&o.product?{product:o.product}:{})}});
+  clearTimeout(PR.t);
+  try{await prodSave()}catch(e){PR.doc.parts=oldParts;PR.doc.params=oldParams;PR.doc.variants=oldVar;   // recusado: a tela volta ao gravado
+    if(e.status===409){PR.stale=true;throw Error('O produto mudou em outra janela: nada foi gravado. Feche o editor para recarregar o produto.')}
+    throw e}
+  prodSyncIdx();renderProduct();setSaved('salvo','ok');hist('product.part_edit',{id:pid,part:id,name:PR.doc.parts[i].name});
+  if(S.parts.some(p=>p.product===pid))checkProdStale();
+  return{rev:PR.rev}}
+/* Variantes = produtos novos (origin.baseRev = rev da base). Já criada, mesmos valores e baseRev igual à rev atual: nada a fazer;
+   senão pede confirmação (e avisa que sobrescreve). Monta todas antes de gravar: erro numa não deixa metade gravada. */
+/* Produto do servidor; null se não existe (apagado: o servidor devolve um documento vazio, rev 0, ou 404). */
+const prodGet=id=>api('/api/product/'+id).then(d=>d&&Number.isInteger(d.rev)&&d.rev>0?d:null,e=>{if(e.status===404)return null;throw e});
+async function genVariants(pid,list){
+  if(PR.id!==pid||!PR.doc)throw Error('O produto foi fechado: nenhuma variante foi gravada.');
+  if(!window.PartEditor||!Array.isArray(list)||!list.length)return[];
+  await prodFlush();const base=PR.doc,old=base.variants||[],now=new Date().toISOString();
+  const rows=list.map(v=>{const o=old.find(x=>x.id===String(v.id)&&x.product);return{id:String(v.id),name:String(v.name||v.id).slice(0,120),set:{...(v.set||{})},product:o?o.product:nid('pr'),upd:!!o,same:!!o&&JSON.stringify(o.set||{})===JSON.stringify(v.set||{})}});
+  const docs=new Map();for(const r of rows)if(r.upd){const d=await prodGet(r.product);if(d)docs.set(r.id,d);else{r.upd=false;r.same=false;r.product=nid('pr')}}   // produto da variante apagado: vira variante nova
+  const todo=rows.filter(r=>!r.upd||!r.same||((docs.get(r.id)||{}).origin||{}).baseRev!==PR.rev);
+  if(!todo.length){toast('As variantes já estão atualizadas com a base.','ok');return Object.assign(rows.map(r=>({id:r.id,product:r.product})),{rev:PR.rev})}
+  const built=todo.map(r=>{const set={};for(const[k,v]of Object.entries(r.set))set[k.toLowerCase()]=String(v);
+    const parts=base.parts.map(p=>{if(!p.sketch)return p;const q=PartEditor.rebuildPart(base,p,r.set);
+      if(!q||q.err||!Array.isArray(q.rings))throw Error('Variante '+r.name+', peça '+p.name+': '+(q&&q.err||'não foi possível recalcular'));return withGeo(p,q)});
+    return{r,parts,params:(base.params||[]).map(p=>set[p.name.toLowerCase()]!=null?{...p,expr:set[p.name.toLowerCase()]}:p)}});
+  const nNew=todo.filter(r=>!r.upd).length,nUpd=todo.length-nNew;
+  if(!await ask([nNew?'Criar '+nNew+' produto(s) de variante de "'+base.name+'"?':'',nUpd?'Atualizar '+nUpd+' variante(s) já criada(s)? As peças e os parâmetros delas serão sobrescritos pelos da base.':''].filter(Boolean).join('\n\n'),nUpd?'Atualizar':'Criar',!!nUpd))return[];
+  // ordem: variantes primeiro, base (com variants[].product) por último; falha em qualquer passo desfaz o que já foi gravado
+  const prevV=base.variants,nextV=[...old.filter(o=>!rows.some(r=>r.id===o.id)),...rows.map(({upd,same,...r})=>r)];
+  const baseRev=PR.rev+(JSON.stringify(nextV)!==JSON.stringify(prevV)?1:0),done=[];
+  try{
+    for(const{r,parts,params}of built){const d=docs.get(r.id);
+      const w=await api('/api/product/'+r.product,{name:r.name,uid:base.uid,files:base.files,parts,params,origin:{base:pid,variant:r.id,baseRev},createdAt:d&&d.createdAt||now,rev:d?d.rev:0});
+      done.push({id:r.product,d,rev:w.rev})}
+    base.variants=nextV;await prodSave()}
+  catch(e){base.variants=prevV;
+    for(const x of done.reverse()){try{if(x.d)await api('/api/product/'+x.id,{...x.d,rev:x.rev});else await api('/api/product/'+x.id+'/delete',{})}catch(e2){}}
+    prodSyncIdx();throw e}
+  for(const{r,parts}of built){const ix=prodIdx().find(x=>x.id===r.product),info={name:r.name,parts:parts.length,units:parts.reduce((a,p)=>a+p.qty,0),updatedAt:now};
+    if(ix)Object.assign(ix,info);else prodIdx().push({id:r.product,createdAt:now,...info})}
+  prodSyncIdx();hist('product.variants',{id:pid,name:base.name,baseRev,variants:built.map(b=>({id:b.r.id,name:b.r.name,product:b.r.product}))});
+  toast(built.length+' variante(s) gravada(s) como produto.','ok');return Object.assign(rows.map(r=>({id:r.id,product:r.product})),{rev:PR.rev})}
+
+/* Encaixe × produto: a peça enviada guarda prodRev/prodPart/geo. Produto com outra rev e geometria diferente (ou peça
+   excluída) = encaixe desatualizado: aviso e exportação bloqueada. Só nome/quantidade mudados não contam. */
+const STALE_MSG='Peças alteradas desde o encaixe — reencaixar';
+function geoOf(p){const r=L=>(Array.isArray(L)?L:[]).map(q=>[+(+q[0]).toFixed(3),+(+q[1]).toFixed(3)]),s=JSON.stringify([(p.rings||[]).map(r),(p.pk||[]).map(k=>[r(k.r),k.d,k.k])]);
+  let a=0x811c9dc5,b=0x01000193^s.length;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,0x01000193)>>>0;b=Math.imul(b^c,0x5bd1e995)>>>0}
+  return a.toString(16).padStart(8,'0')+b.toString(16).padStart(8,'0')}
+async function checkProdStale(){const L=S.parts.filter(p=>p.product&&Number.isInteger(p.prodRev)),docs=new Map(),bad=new Set();
+  // falha fechada: produto apagado = desatualizado; sem resposta do servidor = não dá para conferir, bloqueia também
+  await Promise.all([...new Set(L.map(p=>p.product))].map(id=>prodGet(id).then(d=>docs.set(id,d||{parts:[]}),()=>docs.set(id,null))));
+  for(const p of L){const d=docs.get(p.product);if(d===null){bad.add(String((prodIdx().find(x=>x.id===p.product)||{}).name||p.product)+' (não foi possível conferir)');continue}
+    if(d.rev===p.prodRev)continue;
+    const src=(Array.isArray(d.parts)?d.parts:[]).find(x=>x&&x.id===p.prodPart);if(!src||geoOf(src)!==p.geo)bad.add(String(d.name||(prodIdx().find(x=>x.id===p.product)||{}).name||p.product))}
+  const was=S.prodStale.join('|');S.prodStale=[...bad];
+  const msg=STALE_MSG+': '+S.prodStale.join(', ')+'. Envie o planejamento de novo e encaixe.',el=$('#staleMsg');
+  el.hidden=!S.prodStale.length;el.textContent=S.prodStale.length?msg:'';   // fica visível até resolver, separado do status do encaixe
+  if(S.prodStale.length&&S.prodStale.join('|')!==was)status(msg,true);
+  return S.prodStale}
+async function staleBlock(){if(!(await checkProdStale()).length)return false;toast(STALE_MSG+' antes de exportar ('+S.prodStale.join(', ')+').','bad');return true}
 
 /* Produto e peça de uma peça do encaixe: o nome é "Produto · peça", mas o produto também pode ter "·". */
 function prodPiece(it){const full=String(it.name||''),pn=it.product?((prodIdx().find(x=>x.id===it.product)||{}).name||''):'';
@@ -2196,18 +2352,20 @@ function sheetLegend(o,im){const rowH=12,cols=2,legH=Math.ceil(o.legend.length/c
     const y=top-head-legH-dh,x=ML+(CW-dw)/2;return s+`q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im${im.idx} Do Q\n`}}}
 
 /* Várias chapas por folha (2, 4, 6 ou 12): grade de células com título, legenda e desenho; letra menor quanto mais chapas. */
-const PER_GRID={1:[1,1],2:[1,2],4:[2,2],6:[2,3],12:[3,4]};
+const PER_GRID={1:[1,1],2:[1,2],4:[2,2],6:[2,3],8:[2,4],12:[3,4]};
+const gridFor=n=>n<=1?[1,1]:n<=2?[1,2]:n<=4?[2,2]:n<=6?[2,3]:[2,4];   // a folha com menos chapas usa células maiores
 /* Automático: o máximo de chapas por folha que ainda fica legível. Legendas longas (muitas peças ou produtos
    numa chapa) pedem célula maior: no máximo 6 por folha. */
 function pdfPer(){const v=$('#pdfPer').value;if(v!=='auto')return PER_GRID[+v]?+v:1;
   const L=[];for(const k in S.res||{})for(const sh of S.res[k].sheets)L.push(new Set(sh.placed.map(q=>pdfSimple()?(q.it.product||q.it.name):q.it.id)).size);
-  const n=L.length,leg=Math.max(0,...L);if(n<=1)return 1;if(n<=2)return 2;if(n<=4)return 4;if(n<=6||leg>3)return 6;return 12}
+  const n=L.length,leg=Math.max(0,...L);if(pdfSimple())return 8;if(n<=1)return 1;if(n<=2)return 2;if(n<=4)return 4;if(n<=6||leg>3)return 6;return 8}
 function sheetGrid(cells,per){const[cols,rows]=PER_GRID[per],pageH=PH-MT-MB-1,cw=CW/cols,ch=pageH/rows,fs=per>=12?6:per>=6?7:8,blocks=[];
   for(let i=0;i<cells.length;i+=cols){const row=cells.slice(i,i+cols);   // uma linha por bloco: preenche a folha atual antes de abrir outra
     blocks.push({h:ch,draw(top){let o='';row.forEach((c,k)=>{o+=gridCell(c,ML+k*cw,top,cw-10,ch-10,fs)});return o}})}
   return blocks}
 function gridCell(c,x,top,w,h,fs){const rowH=fs+3,maxRows=Math.max(1,Math.floor(h*0.28/rowH)),L=c.legend||[],show=L.length>maxRows?L.slice(0,maxRows-1):L;
   let o='0.1 0.1 0.1 rg\n'+T(x,top-fs-1,clipText(c.title,w,fs+1),fs+1,'F2');let y=top-fs-4-rowH;
+  for(const t of c.sub||[]){o+='0.3 0.3 0.3 rg\n'+T(x,y,clipText(t,w,fs),fs,'F1');y-=rowH}
   show.forEach(l=>{const rgb=hexRgb(l.color);o+=rgb.map(v=>v.toFixed(3)).join(' ')+' rg\n'+x.toFixed(2)+' '+(y-1).toFixed(2)+' '+(fs-1)+' '+(fs-1)+' re f\n0.12 0.11 0.1 rg\n'+T(x+fs+3,y,clipText(l.name+' · '+l.pcs+' peça(s)',w-fs-3,fs),fs,'F1');y-=rowH});
   if(show.length<L.length){o+='0.4 0.4 0.4 rg\n'+T(x,y,'+'+(L.length-show.length)+' outro(s)',fs,'F1');y-=rowH}
   const ih=y-(top-h)-2,im=c.im;let dw=w,dh=im.h*(w/im.w);if(dh>ih){dh=ih;dw=im.w*(dh/im.h)}

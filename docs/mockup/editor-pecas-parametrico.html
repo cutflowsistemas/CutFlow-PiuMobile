@@ -1,0 +1,1400 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Editor de Peças Paramétrico</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: janela de CAD (barra de menus · CommandManager · PropertyManager | área gráfica | painel do produto · barra de status) */
+:root{
+  color-scheme: light;
+  --page:#d9dde3; --chrome:#eceef1; --chrome2:#f6f7f9; --panel:#fbfbfc; --line:#c6ccd4; --line2:#dfe3e8;
+  --ink:#1f2630; --mute:#5d6774; --sel:#cfe3fb; --accent:#1f6fd1;
+  --ib:#1f6fd1; --ig:#2f9446; --ir:#d33a2c; --iy:#f3bf2a;
+  --under:#1747e8; --full:#0b0b0b; --over:#e0261b; --cons:#7a8794; --hl:#3d8cff; --drv:#6b7684;
+  --dim:#20262e; --mk:#e8f3df; --mkb:#7aa364; --white:#fff;
+  --ui: "Segoe UI", "Selawik", "Noto Sans", Tahoma, Arial, sans-serif;
+  --num: "Segoe UI", "Noto Sans Mono", Consolas, monospace;
+}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--page);color:var(--ink);font:12px/1.35 var(--ui);display:flex;flex-direction:column;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;box-sizing:border-box;gap:8px}
+.cap{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;color:#3a4350}
+.cap b{font-size:13px}
+.cap span{color:var(--mute)}
+.scroller{flex:1;min-height:0;overflow:auto;border:1px solid #9aa3ae;box-shadow:0 6px 24px rgba(20,30,45,.18);background:var(--chrome)}
+.app{min-width:1200px;height:100%;min-height:720px;display:grid;grid-template-rows:30px auto 1fr 24px;position:relative}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input,select{font:inherit;color:var(--ink)}
+input:disabled{color:var(--mute);background:#f1f2f4!important}
+.ic{width:18px;height:18px;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic .k{stroke:var(--ink);stroke-width:1.7}
+.ic .b{stroke:var(--ib);stroke-width:1.9}
+.ic .g{stroke:var(--ig);stroke-width:2.1}
+.ic .r{stroke:var(--ir);stroke-width:2.1}
+.ic .f{fill:var(--iy);stroke:var(--ink);stroke-width:1}
+.ic .pt{fill:var(--ib);stroke:none}
+.ic .fb{fill:var(--ib);stroke:none}
+.ic .fr{fill:var(--ir);stroke:none}
+.ic .fg{fill:var(--ig);stroke:none}
+.ic .d{stroke:var(--ink);stroke-width:1.4;stroke-dasharray:3 2.4}
+.ic text{fill:var(--ink);stroke:none;font:700 10px var(--ui)}
+
+/* barra de menus */
+.menubar{display:flex;align-items:center;gap:4px;background:linear-gradient(#f9fafb,#e7eaee);border-bottom:1px solid var(--line);padding:0 8px}
+.brand{font-weight:700;letter-spacing:.02em;padding-right:10px;margin-right:4px;border-right:1px solid var(--line);display:flex;gap:6px;align-items:center}
+.brand i{width:16px;height:16px;border-radius:3px;background:linear-gradient(135deg,#2a7be0,#14448f);display:inline-block}
+.menus{display:flex}
+.menus button{padding:3px 8px;border-radius:3px}
+.menus button:hover,.qa button:hover{background:#dde6f2}
+.qa{display:flex;gap:1px;margin-left:6px;padding-left:6px;border-left:1px solid var(--line)}
+.qa button{padding:3px 4px;border-radius:3px;display:flex}
+.doctitle{flex:1;text-align:center;color:#2c3440;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doctitle em{font-style:normal;color:var(--mute)}
+.srch{display:flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--line);border-radius:3px;padding:1px 6px;width:180px}
+.srch input{border:0;outline:0;width:100%;font-size:11.5px}
+.closeb{margin-left:6px;padding:3px 10px;border:1px solid var(--line);border-radius:3px;background:#fff}
+.closeb:hover{background:#fbe9e7;border-color:#e3a59d}
+
+/* CommandManager */
+.cmd{background:var(--chrome2);border-bottom:1px solid var(--line)}
+.ribbon{display:flex;align-items:stretch;height:74px;padding:3px 4px 0;overflow:hidden}
+.grp{display:flex;align-items:stretch;gap:1px;padding:0 5px;border-right:1px solid var(--line2)}
+.grp:last-child{border-right:0}
+.big{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;width:64px;padding:4px 2px;border:1px solid transparent;border-radius:3px;text-align:center;line-height:1.15;font-size:11px}
+.big .ic{width:30px;height:30px}
+.big:hover,.sm:hover,.ico:hover{background:#e4eefb;border-color:#b9d1ef}
+.on{background:#cfe2fa!important;border-color:#7fb0ea!important}
+.stack{display:grid;grid-template-rows:repeat(3,22px);grid-auto-flow:column;gap:1px 2px;align-content:start}
+.sm{display:flex;align-items:center;gap:4px;height:22px;padding:0 4px;border:1px solid transparent;border-radius:3px;white-space:nowrap;font-size:11.5px}
+.icogrid{display:grid;grid-template-rows:repeat(3,22px);grid-auto-flow:column;gap:1px;align-content:start}
+.ico{display:flex;align-items:center;height:22px;padding:0 2px;border:1px solid transparent;border-radius:3px}
+.car{width:10px;height:22px;display:flex;align-items:center;justify-content:center;color:#59626e;font-size:8px;border-radius:2px;cursor:pointer}
+.car:hover{background:#d3e2f6}
+.wrapbtn{display:flex;align-items:center}
+.tabs{display:flex;padding:0 6px;border-top:1px solid var(--line2);background:#e9ecf0}
+.tabs button{padding:3px 12px 4px;border:1px solid transparent;border-top:0;color:#36404c}
+.tabs button[aria-selected="true"]{background:var(--chrome2);border-color:var(--line);color:var(--ink);font-weight:600;margin-top:-1px}
+.tabs .spacer{flex:1}
+.tabs .hint{padding:4px 8px;color:var(--mute);font-size:11px}
+
+/* área principal */
+.main{display:grid;grid-template-columns:290px 1fr 262px;min-height:0}
+.side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+.side.right{border-right:0;border-left:1px solid var(--line)}
+.ptabs{display:flex;border-bottom:1px solid var(--line);background:#eef0f3}
+.ptabs button{flex:1;padding:5px 0;display:flex;justify-content:center;border-right:1px solid var(--line2)}
+.ptabs button[aria-selected="true"]{background:var(--panel);box-shadow:inset 0 -2px 0 var(--accent)}
+.pbody{flex:1;overflow:auto;min-height:0}
+.pm-head{display:flex;align-items:center;gap:6px;padding:7px 8px;border-bottom:1px solid var(--line2);font-weight:600;font-size:13px}
+.pm-head .sp{flex:1}
+.okx{display:flex;gap:2px}
+.okx button{width:24px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:3px}
+.okx button:hover{background:#e4eefb}
+.roll{border-bottom:1px solid var(--line2)}
+.roll>summary{list-style:none;display:flex;align-items:center;gap:6px;padding:6px 8px;font-weight:600;cursor:pointer;background:linear-gradient(#fafbfc,#f0f2f5)}
+.roll>summary::-webkit-details-marker{display:none}
+.roll>summary::after{content:"▾";margin-left:auto;color:var(--mute);font-size:10px}
+.roll:not([open])>summary::after{content:"▸"}
+.rb{padding:6px 8px 9px;display:flex;flex-direction:column;gap:6px}
+.lst{background:#fff;border:1px solid var(--line);min-height:52px;max-height:150px;overflow:auto}
+.lst div{display:flex;align-items:center;gap:6px;padding:2px 6px}
+.lst div:hover{background:#eef4fc}
+.lst div.act{background:var(--sel)}
+.lst div.bad{color:var(--over)}
+.lst .ic{width:15px;height:15px}
+.lst .x{margin-left:auto;color:var(--mute);padding:0 3px;border-radius:2px}
+.lst .x:hover{background:#fbe2df;color:var(--over)}
+.info{display:flex;gap:6px;align-items:center;color:#2b3440}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
+.relbtns{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.relbtns button{display:flex;align-items:center;gap:5px;padding:3px 5px;border:1px solid var(--line2);border-radius:3px;background:#fff;text-align:left}
+.relbtns button:hover{border-color:#9fc0ea;background:#f1f7ff}
+.relbtns .ic{width:15px;height:15px}
+.fld{display:grid;grid-template-columns:22px 1fr 34px;align-items:center;gap:4px}
+.fld input{width:100%;box-sizing:border-box;border:1px solid var(--line);padding:2px 5px;background:#fff;font-family:var(--num);font-variant-numeric:tabular-nums}
+.fld .u{color:var(--mute);font-size:11px}
+.fld .lbl{display:flex;justify-content:center}
+.chk{display:flex;gap:6px;align-items:center}
+.note{color:var(--mute);font-size:11px}
+.pv{display:flex;flex-direction:column;gap:3px}
+.pv label{font-size:11px;color:var(--mute)}
+.pv .row{display:flex;align-items:center;gap:4px}
+.pv input{flex:1;min-width:0;border:1px solid var(--line);padding:3px 6px;background:#fff;font-family:var(--num)}
+.pv input.err{border-color:var(--over);background:#fff3f2}
+.pv .suf{color:var(--mute);font-family:var(--num);font-size:11px}
+.errtxt{color:#8c1d14;font-size:11px}
+.code{font-family:var(--num);background:#eef1f5;border:1px solid var(--line2);padding:0 4px;border-radius:2px}
+.repl{display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--line2);border-radius:3px;background:#fff}
+.repl b{font-weight:600}
+
+/* árvore */
+.tree{padding:6px 4px;font-size:12px}
+.tree div{display:flex;align-items:center;gap:5px;padding:2px 4px;border-radius:2px;white-space:nowrap;cursor:default}
+.tree div:hover{background:#eaf2fc}
+.tree div.act{background:var(--sel)}
+.tree div.sup{color:#9aa2ac}
+.tree .ic{width:15px;height:15px}
+.tree .t1{padding-left:18px}.tree .t2{padding-left:34px}
+.tree small{color:var(--mute)}
+.cfg div{display:flex;gap:6px;align-items:center;padding:4px 8px;border-radius:2px;cursor:pointer}
+.cfg div.act{background:var(--sel);font-weight:600}
+
+/* área gráfica */
+.gfx{position:relative;min-width:0;min-height:0;overflow:hidden;background:linear-gradient(#ffffff 0%,#f4f6f9 45%,#d7dee8 100%)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:default;touch-action:none}
+#cv.cross{cursor:crosshair}
+#cv.dimtool{cursor:copy}
+#cv.dragging{cursor:grabbing}
+.crumb{position:absolute;left:10px;top:8px;display:flex;gap:6px;align-items:center;color:#36404c;background:rgba(255,255,255,.75);padding:2px 7px;border-radius:3px;border:1px solid var(--line2)}
+.hud{position:absolute;top:6px;left:50%;transform:translateX(-50%);display:flex;gap:1px;background:rgba(250,251,252,.92);border:1px solid var(--line);border-radius:4px;padding:2px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.hud button{padding:3px;border-radius:3px;display:flex;border:1px solid transparent}
+.hud button:hover{background:#e4eefb}
+.hud .sep{width:1px;background:var(--line2);margin:2px 3px}
+.corner{position:absolute;top:8px;right:10px;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.corner button{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:4px;background:rgba(255,255,255,.7);border:1px solid var(--line2)}
+.corner button:hover{background:#fff;border-color:#9fc0ea}
+.corner .ic{width:28px;height:28px}
+.triad{position:absolute;left:12px;bottom:10px;opacity:.85}
+.ctx{position:absolute;display:flex;gap:1px;background:#fbfcfd;border:1px solid var(--line);border-radius:4px;padding:2px;box-shadow:0 2px 6px rgba(0,0,0,.14);transform:translate(-50%,-130%)}
+.ctx button{padding:3px;border-radius:3px;display:flex}
+.ctx button:hover{background:#e4eefb}
+.modify{position:absolute;width:232px;background:#f7f8fa;border:1px solid #8e99a6;border-radius:3px;box-shadow:0 4px 14px rgba(0,0,0,.22);font-size:12px;z-index:20}
+.mod-h{display:flex;align-items:center;gap:6px;padding:4px 7px;background:linear-gradient(#fdfdfe,#e8ebef);border-bottom:1px solid var(--line);font-weight:600;cursor:move;user-select:none}
+.mod-h .sp{flex:1}
+.mod-in{display:flex;align-items:center;gap:5px;padding:7px 7px 4px}
+.mod-in input{flex:1;min-width:0;border:1px solid #7f9cc2;padding:3px 6px;font-family:var(--num);font-size:13px;background:#fff}
+.mod-in input.err{border-color:var(--over);background:#fff3f2}
+.mod-in .sig{font-weight:700;color:var(--ir);width:10px}
+.spin{display:flex;flex-direction:column}
+.spin button{height:11px;width:16px;font-size:7px;line-height:1;border:1px solid var(--line2);background:#fff;padding:0}
+.spin button:hover{border-color:#9fc0ea}
+.mod-btns{display:flex;gap:2px;padding:0 7px 4px}
+.mod-btns button{width:26px;height:22px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line2);border-radius:3px;background:#fff}
+.mod-btns button:hover{border-color:#9fc0ea}
+.mod-btns button.on{background:#cfe2fa}
+.mod-name{padding:0 7px 6px;display:flex;align-items:center;gap:0;color:var(--mute);font-family:var(--num);font-size:11px}
+.mod-name input{width:52px;border:1px solid transparent;background:transparent;font-family:var(--num);font-size:11px;padding:1px 2px;color:var(--ink)}
+.mod-name input:hover,.mod-name input:focus{border-color:var(--line);background:#fff}
+.mod-name .sp{flex:1}
+.mod-msg{padding:5px 7px;border-top:1px solid var(--line2);font-size:11px;color:#2c3a4a;background:#eef4fb}
+.mod-msg.err{background:#fdecea;color:#8c1d14}
+.ask{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);width:330px;background:var(--chrome2);border:1px solid #7d8895;box-shadow:0 10px 30px rgba(0,0,0,.28);z-index:30}
+.ask .dlg-title{font-weight:600}
+.ask .bd{padding:10px;display:flex;flex-direction:column;gap:8px}
+
+/* painel direito */
+.sec{border-bottom:1px solid var(--line2);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.sec h4{margin:0;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#4a5562;display:flex;align-items:center;gap:6px}
+.sec h4 span{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400}
+.ptab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ptab td{padding:2px 3px;border-bottom:1px solid #eef0f3}
+.ptab td:first-child{font-family:var(--num);font-weight:600;width:52px}
+.ptab input{width:58px;border:1px solid var(--line);padding:1px 4px;text-align:right;font-family:var(--num);background:#fff}
+.ptab input.err{border-color:var(--over);background:#fff3f2}
+.ptab .d{color:var(--mute);font-size:11px}
+.ptab .x{color:var(--mute);font-family:var(--num);font-size:11px}
+.ptab .e{color:var(--over);font-size:11px}
+.btnrow{display:flex;gap:4px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:#fff;border-radius:3px;padding:3px 8px}
+.btn:hover{border-color:#9fc0ea;background:#f1f7ff}
+.btn.pri{background:var(--accent);border-color:#1757a8;color:#fff}
+.btn.sm{padding:1px 6px;font-size:11px;height:auto}
+.state{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:3px;border:1px solid}
+.state b{font-size:12.5px}
+.state.under{background:#eef2ff;border-color:#b6c4f5;color:#14318f}
+.state.full{background:#f1f2f3;border-color:#c4c8cd;color:#111}
+.state.over{background:#fdeceb;border-color:#f0aaa4;color:#8f1a12}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-variant-numeric:tabular-nums}
+.kv span:nth-child(even){font-family:var(--num);text-align:right}
+.selrow{display:flex;gap:6px;align-items:center}
+.selrow select{flex:1;border:1px solid var(--line);padding:2px;background:#fff}
+.warn{font-size:11px;color:#7a4c00;background:#fff6dd;border:1px solid #f0d58a;padding:4px 6px;border-radius:3px}
+.bad-box{font-size:11px;color:#8c1d14;background:#fdecea;border:1px solid #f0aaa4;padding:4px 6px;border-radius:3px}
+.dimlist{display:flex;flex-direction:column}
+.dimlist button{display:grid;grid-template-columns:1fr auto;gap:6px;padding:2px 4px;text-align:left;border-radius:2px;font-family:var(--num);font-size:11px}
+.dimlist button:hover{background:#eaf2fc}
+.dimlist button.sel{background:var(--sel)}
+.dimlist button .s{color:var(--ir);font-weight:700}
+.dimlist button.red{color:var(--over)}
+.dimlist button.drv{color:var(--drv)}
+
+/* status */
+.status{display:flex;align-items:center;background:linear-gradient(#f4f5f7,#e3e6ea);border-top:1px solid var(--line);font-size:11.5px}
+.status>*{padding:0 10px;height:100%;display:flex;align-items:center;border-right:1px solid var(--line2);white-space:nowrap}
+.status .prompt{flex:1;color:#2e3946;overflow:hidden;text-overflow:ellipsis}
+.status .xy{font-family:var(--num);font-variant-numeric:tabular-nums;min-width:200px;justify-content:space-between;gap:14px}
+.stchip{gap:6px;cursor:pointer}
+.stchip:hover{background:#dfe8f4}
+
+/* menus suspensos e sugestões */
+.fly{position:fixed;z-index:80;background:#fff;border:1px solid #9aa4b0;box-shadow:0 4px 12px rgba(0,0,0,.18);padding:2px;min-width:170px}
+.fly button{display:flex;gap:6px;align-items:center;width:100%;padding:4px 8px;text-align:left;border-radius:2px}
+.fly button:hover{background:#e4eefb}
+.ta{position:fixed;z-index:90;background:#fff;border:1px solid #8e99a6;box-shadow:0 4px 10px rgba(0,0,0,.18);min-width:240px;max-height:200px;overflow:auto}
+.ta .grpn{padding:3px 8px;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);background:#f3f5f7}
+.ta button{display:flex;justify-content:space-between;gap:10px;width:100%;padding:3px 8px;text-align:left;font-family:var(--num);font-size:12px}
+.ta button span{color:var(--mute);font-family:var(--ui);font-size:11px}
+.ta button:hover,.ta button.hi{background:#e4eefb}
+
+/* diálogo de equações */
+.modal{position:absolute;inset:0;background:rgba(30,40,55,.22);display:flex;align-items:center;justify-content:center;z-index:40}
+.dlg{width:min(980px,94%);max-height:90%;display:flex;flex-direction:column;background:var(--chrome2);border:1px solid #7d8895;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.dlg-title{display:flex;align-items:center;gap:8px;padding:6px 8px;background:linear-gradient(#fdfdfe,#e6e9ee);border-bottom:1px solid var(--line);font-weight:600}
+.dlg-title .sp{flex:1}
+.dlg-bar{display:flex;gap:4px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.dlg-bar .vb{display:flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--line2);border-radius:3px;background:#fff}
+.dlg-bar .vb[aria-pressed="true"]{background:#cfe2fa;border-color:#7fb0ea}
+.dlg-bar .sp{flex:1}
+.dlg-bar input[type=search]{border:1px solid var(--line);padding:2px 6px;width:170px;background:#fff}
+.tblw{flex:1;overflow:auto;background:#fff;border-bottom:1px solid var(--line);min-height:220px}
+table.eq{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.eq th{position:sticky;top:0;background:#eceff3;border:1px solid var(--line);padding:4px 6px;text-align:left;font-weight:600;z-index:1}
+table.eq td{border:1px solid #e3e6ea;padding:0;height:24px;vertical-align:middle}
+table.eq td.no{width:30px;text-align:center;color:var(--mute);background:#f7f8fa}
+table.eq tr.hd td{background:#f2f4f7;font-weight:700;padding:3px 6px;color:#2a3440}
+table.eq input,table.eq select{width:100%;box-sizing:border-box;border:0;padding:3px 6px;background:transparent;font-family:var(--num);font-size:12px}
+table.eq input:focus{outline:2px solid #7fb0ea;outline-offset:-2px;background:#fffef2}
+table.eq .nm{width:22%}
+table.eq .nmt{padding:0 6px;font-family:var(--num)}
+table.eq .vl{width:34%}
+table.eq .ev{width:15%;padding:0 6px;font-family:var(--num)}
+table.eq .del{width:26px;text-align:center}
+table.eq .del button{color:var(--mute);width:22px;height:20px;border-radius:2px}
+table.eq .del button:hover{background:#fbe2df;color:var(--over)}
+table.eq tr.bad td{background:#fdeceb}
+table.eq tr.bad .ev{color:var(--over);font-family:var(--ui);font-size:11px}
+table.eq tr.add input{font-style:italic;font-family:var(--ui)}
+table.eq tr.add input::placeholder{color:#8a939e}
+table.eq tr.drvr td{color:var(--drv)}
+.vlw{display:flex;align-items:center}
+.vlw b{padding-left:6px;color:var(--mute);font-family:var(--num)}
+.dlg-foot{display:flex;gap:10px;align-items:center;padding:7px 8px;flex-wrap:wrap}
+.dlg-foot .sp{flex:1}
+.dlg-foot select{border:1px solid var(--line);background:#fff;padding:1px 3px}
+.dlg-foot .btn{min-width:72px}
+.toast{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);background:#26303c;color:#fff;padding:7px 12px;border-radius:4px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:60;max-width:70%}
+
+/* canvas */
+#cv .ent{fill:none;stroke-width:1.6;vector-effect:non-scaling-stroke;stroke-linecap:round}
+#cv .hit{fill:none;stroke:transparent;stroke-width:11;vector-effect:non-scaling-stroke;cursor:pointer}
+#cv .hitf{fill:transparent;cursor:pointer}
+#cv g[data-ent]:hover .ent{stroke:var(--hl)!important}
+#cv .ent.sel{stroke:var(--hl)!important;stroke-width:2.6}
+#cv .cons{stroke:var(--cons);stroke-dasharray:10 4 2 4;stroke-width:1}
+#cv .dl{stroke:var(--dim);stroke-width:.9;vector-effect:non-scaling-stroke;fill:none}
+#cv .ah{fill:var(--dim)}
+#cv .dt{fill:var(--dim);font-family:var(--ui)}
+#cv .dimg{cursor:pointer}
+#cv .dimg.drv .dt{fill:var(--drv)} #cv .dimg.drv .dl{stroke:var(--drv)} #cv .dimg.drv .ah{fill:var(--drv)}
+#cv .dimg:hover .dt,#cv .dimg.act .dt,#cv .dimg.sel .dt{fill:var(--hl)}
+#cv .dimg:hover .dl,#cv .dimg.act .dl,#cv .dimg.sel .dl{stroke:var(--hl)}
+#cv .dimg:hover .ah,#cv .dimg.act .ah,#cv .dimg.sel .ah{fill:var(--hl)}
+#cv .dimg.red .dt{fill:var(--over)} #cv .dimg.red .dl{stroke:var(--over)} #cv .dimg.red .ah{fill:var(--over)}
+#cv .dimg .bg{fill:transparent}
+#cv .dimg.sel .bg,#cv .dimg.act .bg{fill:rgba(61,140,255,.1)}
+#cv .sig{fill:var(--ir);font-weight:700}
+#cv .mk rect{fill:var(--mk);stroke:var(--mkb);vector-effect:non-scaling-stroke;stroke-width:1}
+#cv .mk.bad rect{fill:#fde3e0;stroke:var(--over)}
+#cv .vx{stroke:none}
+#cv .ori{stroke:var(--ir);stroke-width:1.6;vector-effect:non-scaling-stroke;fill:none}
+#cv .orif{fill:var(--ir)}
+#cv .inf{stroke:#e2861a;stroke-dasharray:4 3;stroke-width:1;vector-effect:non-scaling-stroke;fill:none}
+</style>
+</head>
+<body>
+
+
+<div class="cap"><b>Editor de Peças Paramétrico 2D</b><span>Toda cota do esboço é um parâmetro: aceita número ou equação (= L / 2, = "D2@Esboço1" / 2, = iif(L &gt; 500; 37; 32)), e a geometria segue as cotas.</span></div>
+
+<div class="scroller">
+<div class="app" id="app">
+  <div class="menubar">
+    <div class="brand"><i></i>Editor de Peças</div>
+    <nav class="menus"><button>Arquivo</button><button>Editar</button><button>Exibir</button><button>Inserir</button><button>Ferramentas</button><button>Janela</button></nav>
+    <div class="qa" id="qa"></div>
+    <div class="doctitle">Lateral <em>· Poltrona Lótus · Esboço1 · rev 7</em></div>
+    <label class="srch"><svg class="ic" viewBox="0 0 24 24" style="width:14px;height:14px"><circle class="k" cx="10" cy="10" r="6"/><path class="k" d="M15 15l5 5"/></svg><input id="srch" placeholder="Pesquisar comandos"></label>
+    <button class="closeb" id="closeEd">Fechar editor</button>
+  </div>
+
+  <div class="cmd">
+    <div class="ribbon" id="ribbon"></div>
+    <div class="tabs" id="tabs" role="tablist"></div>
+  </div>
+
+  <div class="main">
+    <aside class="side">
+      <div class="ptabs" id="ptabs" role="tablist"></div>
+      <div class="pbody" id="pbody"></div>
+    </aside>
+
+    <section class="gfx" id="gfx">
+      <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="crumb"><svg class="ic" viewBox="0 0 24 24" style="width:14px;height:14px"><rect class="k" x="4" y="4" width="16" height="16"/><path class="b" d="M8 16l8-8"/></svg>Lateral (Base) › Esboço1</div>
+      <div class="hud" id="hud"></div>
+      <div class="corner">
+        <button id="exitCorner" title="Sair do esboço (salvar)"><svg class="ic" viewBox="0 0 24 24"><rect class="k" x="3" y="6" width="12" height="13"/><path class="g" d="M11 12l4 4 7-9"/></svg></button>
+        <button id="discard" title="Descartar alterações do esboço"><svg class="ic" viewBox="0 0 24 24"><path class="r" d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <svg class="triad" width="54" height="54" viewBox="0 0 54 54"><path d="M10 44H44" stroke="#d33a2c" stroke-width="2"/><path d="M44 44l-6-3v6z" fill="#d33a2c"/><path d="M10 44V10" stroke="#2f9446" stroke-width="2"/><path d="M10 10l-3 6h6z" fill="#2f9446"/><text x="46" y="40" font-size="10" fill="#d33a2c" font-family="Segoe UI,sans-serif">X</text><text x="14" y="12" font-size="10" fill="#2f9446" font-family="Segoe UI,sans-serif">Y</text></svg>
+      <div class="ctx" id="ctx" hidden></div>
+
+      <div class="modify" id="modify" hidden>
+        <div class="mod-h" id="modHead"><svg class="ic" viewBox="0 0 24 24" style="width:14px;height:14px"><path class="k" d="M4 20V9M20 20V9"/><path class="b" d="M4 13h16"/></svg>Modificar<span class="sp"></span><button id="modClose" title="Fechar (restaura)">✕</button></div>
+        <div class="mod-in"><span class="sig" id="modSig"></span><input id="modIn" spellcheck="false" autocomplete="off" aria-label="Valor ou equação da cota"><span class="spin"><button id="spinUp" title="Aumentar (seta ↑ ou roda do mouse)">▲</button><button id="spinDn" title="Diminuir (seta ↓)">▼</button></span><span class="note" id="modUnit">mm</span></div>
+        <div class="mod-btns">
+          <button id="modOk" title="Salvar o valor atual e sair (Enter)"><svg class="ic" viewBox="0 0 24 24"><path class="g" d="M5 12l5 5 9-10"/></svg></button>
+          <button id="modCancel" title="Restaurar valor e sair (Esc)"><svg class="ic" viewBox="0 0 24 24"><path class="r" d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <button id="modRebuild" title="Reconstruir com o valor atual"><svg class="ic" viewBox="0 0 24 24"><path class="b" d="M19 12a7 7 0 1 1-2-5M19 4v4h-4"/></svg></button>
+          <button id="modEq" title="Abrir equações"><svg class="ic" viewBox="0 0 24 24"><path class="k" d="M18 5H6l6 7-6 7h12"/></svg></button>
+          <button id="modRef" title="Cota acionada (referência): só mede, não dirige"><svg class="ic" viewBox="0 0 24 24"><path class="k" d="M4 13h16"/><text x="5" y="10" style="font-size:8px">( )</text></svg></button>
+        </div>
+        <div class="mod-name"><input id="modName" spellcheck="false" aria-label="Nome da cota" title="Renomear a cota"><span id="modFeat">@Esboço1</span><span class="sp"></span><span id="modVal"></span></div>
+        <div class="mod-msg" id="modMsg"></div>
+      </div>
+
+      <div class="ask" id="ask" hidden role="dialog" aria-label="Tornar cota acionada?">
+        <div class="dlg-title">Tornar cota acionada?</div>
+        <div class="bd">
+          <div id="askTxt"></div>
+          <label class="chk"><input type="radio" name="askOpt" id="askDrv" value="drv" checked>Tornar esta cota acionada (referência)</label>
+          <label class="chk"><input type="radio" name="askOpt" id="askDrive" value="drive">Deixar esta cota acionadora (sobredefine)</label>
+          <div class="btnrow"><button class="btn pri" id="askOk">OK</button><button class="btn" id="askCancel">Cancelar</button></div>
+        </div>
+      </div>
+
+      <div class="modal" id="eqModal" hidden>
+        <div class="dlg" role="dialog" aria-label="Equações, variáveis globais e cotas">
+          <div class="dlg-title"><svg class="ic" viewBox="0 0 24 24"><path class="k" d="M18 5H6l6 7-6 7h12"/></svg>Equações, variáveis globais e cotas<span class="sp"></span><button id="eqX" title="Fechar sem aplicar">✕</button></div>
+          <div class="dlg-bar">
+            <button class="vb" data-view="eq" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path class="k" d="M18 5H6l6 7-6 7h12"/></svg>Vista de equações</button>
+            <button class="vb" data-view="dims" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path class="k" d="M4 20V9M20 20V9"/><path class="b" d="M4 13h16"/></svg>Vista de cotas</button>
+            <button class="vb" data-view="ord" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path class="k" d="M9 6h11M9 12h11M9 18h11"/><text x="2" y="9" style="font-size:7px">1</text><text x="2" y="15" style="font-size:7px">2</text><text x="2" y="21" style="font-size:7px">3</text></svg>Vista ordenada</button>
+            <span class="sp"></span>
+            <input type="search" id="eqFilter" placeholder="Filtrar por nome">
+          </div>
+          <div class="tblw"><table class="eq" id="eqTable"></table></div>
+          <div class="dlg-foot">
+            <label class="chk"><input type="checkbox" id="autoRb" checked>Reconstrução automática</label>
+            <label class="chk">Unidade angular <select id="angU"><option value="deg">Graus</option><option value="rad">Radianos</option></select></label>
+            <span class="note" id="eqStat"></span>
+            <span class="sp"></span>
+            <button class="btn pri" id="eqOk">OK</button><button class="btn" id="eqCancel">Cancelar</button>
+          </div>
+        </div>
+      </div>
+      <div class="toast" id="toast" hidden></div>
+    </section>
+
+    <aside class="side right" id="right"></aside>
+  </div>
+
+  <div class="status">
+    <div class="prompt" id="prompt"></div>
+    <div class="xy" id="xy"><span>X 0 mm</span><span>Y 0 mm</span></div>
+    <div class="stchip" id="stchip" title="Abrir Reparar esboço"></div>
+    <div>Editando: Esboço1</div>
+    <div>MMGS ▾</div>
+  </div>
+</div>
+</div>
+
+<script>
+(()=>{
+/* ---------- ícones ---------- */
+const I={
+exit:'<rect class="k" x="3" y="4" width="13" height="16" rx="1"/><path class="b" d="M9 12h12M17 8l4 4-4 4"/>',
+dim:'<path class="k" d="M4 21V9M20 21V9"/><path class="b" d="M5 14h14"/><path class="fb" d="M4 14l4-2.6v5.2zM20 14l-4-2.6v5.2z"/><path class="f" d="M12 2.5l3.5 3.5-3.5 3.5L8.5 6z"/>',
+line:'<path class="k" d="M4 19L20 5"/><circle class="pt" cx="4" cy="19" r="2.2"/><circle class="pt" cx="20" cy="5" r="2.2"/>',
+rect:'<rect class="k" x="4" y="6" width="16" height="12"/><circle class="pt" cx="4" cy="18" r="2.2"/><circle class="pt" cx="20" cy="6" r="2.2"/>',
+slot:'<path class="k" d="M8 8h8a4 4 0 0 1 0 8H8a4 4 0 0 1 0-8z"/><path class="d" d="M8 12h8"/><circle class="pt" cx="8" cy="12" r="1.8"/><circle class="pt" cx="16" cy="12" r="1.8"/>',
+circle:'<circle class="k" cx="12" cy="12" r="8"/><circle class="pt" cx="12" cy="12" r="1.8"/>',
+arc3:'<path class="k" d="M4 18a8.6 8.6 0 0 1 16 0"/><circle class="pt" cx="4" cy="18" r="2"/><circle class="pt" cx="12" cy="9.5" r="2"/><circle class="pt" cx="20" cy="18" r="2"/>',
+point:'<path class="k" d="M12 5v14M5 12h14" style="stroke-width:1"/><circle class="pt" cx="12" cy="12" r="3"/>',
+cline:'<path class="d" d="M4 20L20 4"/><circle class="pt" cx="4" cy="20" r="2"/><circle class="pt" cx="20" cy="4" r="2"/>',
+fillet:'<path class="k" d="M5 3v7M14 20h7"/><path class="b" d="M5 10a10 10 0 0 0 9 10"/>',
+chamfer:'<path class="k" d="M5 3v10M11 20h10"/><path class="b" d="M5 13l7 7"/>',
+construct:'<rect class="d" x="4" y="5" width="16" height="14"/><path class="b" d="M8 15l8-6"/>',
+trim:'<path class="k" d="M3 14h18"/><path class="r" d="M12 3v8"/><circle class="k" cx="7" cy="19" r="2.2"/><circle class="k" cx="17" cy="19" r="2.2"/>',
+convert:'<path class="k" d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path class="b" d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+offset:'<path class="k" d="M4 20V10a6 6 0 0 1 6-6h10"/><path class="b" d="M9 20v-8a3 3 0 0 1 3-3h8"/>',
+mirror:'<path class="d" d="M12 2v20"/><path class="k" d="M9 6L3 18h6z"/><path class="b" d="M15 6l6 12h-6z"/>',
+lpattern:'<rect class="k" x="3" y="4" width="5" height="5"/><rect class="b" x="10" y="4" width="5" height="5"/><rect class="b" x="17" y="4" width="4" height="5"/><rect class="b" x="3" y="14" width="5" height="5"/><rect class="b" x="10" y="14" width="5" height="5"/>',
+cpattern:'<circle class="d" cx="12" cy="12" r="7"/><circle class="k" cx="12" cy="5" r="2.3"/><circle class="b" cx="19" cy="12" r="2.3"/><circle class="b" cx="12" cy="19" r="2.3"/><circle class="b" cx="5" cy="12" r="2.3"/>',
+move:'<path class="k" d="M12 4v16M4 12h16"/><path class="b" d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+rel:'<path class="k" d="M3 20L14 6"/><path class="k" d="M10 20h11"/><rect class="f" x="15" y="2" width="7" height="7"/><path class="g" d="M16.5 5.5l1.5 1.5 3-3"/>',
+addrel:'<path class="k" d="M5 19h14M12 19V5"/><path class="g" d="M15 8h6M18 5v6"/>',
+fully:'<rect class="k" x="3" y="5" width="13" height="13"/><circle class="fg" cx="17" cy="17" r="5"/><path d="M14.6 17l1.7 1.7 3-3.2" stroke="#fff" stroke-width="1.8" fill="none"/>',
+repair:'<path class="k" d="M14 6a4 4 0 0 0-5 5L3 17l3 3 6-6a4 4 0 0 0 5-5l-2.5 2.5-2.2-.6-.6-2.2z"/><circle class="fr" cx="19" cy="19" r="3"/>',
+snap:'<path class="k" d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path class="r" d="M6 4h4M14 4h4"/>',
+eq:'<path class="k" d="M18 5H6l6 7-6 7h12"/>',
+rebuild:'<path class="b" d="M19 12a7 7 0 1 1-2-5M19 4v4h-4"/>',
+save:'<path class="k" d="M5 4h11l3 3v13H5z"/><path class="b" d="M8 4v5h7V4M8 20v-6h8v6"/>',
+undo:'<path class="b" d="M9 7H4V2M4 7a8 8 0 1 1-1 7"/>',
+redo:'<path class="b" d="M15 7h5V2M20 7a8 8 0 1 0 1 7"/>',
+gear:'<circle class="k" cx="12" cy="12" r="3"/><path class="k" d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+hole:'<rect class="k" x="3" y="3" width="18" height="18"/><circle class="b" cx="12" cy="12" r="4.5"/><path class="d" d="M12 5v14M5 12h14"/>',
+holerow:'<rect class="k" x="2" y="7" width="20" height="10"/><circle class="b" cx="6" cy="12" r="1.8"/><circle class="b" cx="12" cy="12" r="1.8"/><circle class="b" cx="18" cy="12" r="1.8"/>',
+holecirc:'<rect class="k" x="3" y="3" width="18" height="18"/><circle class="b" cx="12" cy="6.5" r="1.7"/><circle class="b" cx="17.5" cy="12" r="1.7"/><circle class="b" cx="12" cy="17.5" r="1.7"/><circle class="b" cx="6.5" cy="12" r="1.7"/>',
+pocket:'<rect class="k" x="3" y="5" width="18" height="14"/><rect class="b" x="7" y="9" width="10" height="6"/><path class="b" d="M7 9l-4-4M17 9l4-4"/>',
+blind:'<path class="k" d="M3 7h18v10H3z"/><path class="b" d="M9 7v6h6V7"/><path class="b" d="M9 13l3 2 3-2"/>',
+measure:'<path class="k" d="M3 15l12-12 6 6L9 21z"/><path class="b" d="M7 11l2 2M10 8l2 2M13 5l2 2"/>',
+area:'<path class="k" d="M4 19V6l7-3 9 6v10z"/><path class="b" d="M4 12l16-3M4 16l16-3" style="stroke-width:1.1"/>',
+check:'<path class="k" d="M4 18V6h10l6 6v6z"/><circle class="fg" cx="17" cy="17" r="5"/><path d="M14.6 17l1.7 1.7 3-3.2" stroke="#fff" stroke-width="1.8" fill="none"/>',
+variant:'<rect class="k" x="6" y="3" width="13" height="10"/><rect class="k" x="4" y="7" width="13" height="10" style="fill:#fff"/><rect class="b" x="2" y="11" width="13" height="10" style="fill:#fff"/>',
+genv:'<rect class="k" x="3" y="4" width="10" height="8"/><path class="b" d="M13 8h4M17 4v16M17 4h4M17 12h4M17 20h4"/>',
+updv:'<rect class="k" x="3" y="6" width="12" height="12"/><path class="b" d="M21 12a5 5 0 1 1-1.5-3.5M21 6v3h-3"/>',
+tree:'<path class="k" d="M5 4v16M5 8h6M5 14h6M5 20h6"/><rect class="b" x="12" y="5" width="8" height="5"/><rect class="b" x="12" y="12" width="8" height="5"/>',
+pm:'<rect class="k" x="4" y="3" width="16" height="18"/><path class="b" d="M7 8h10M7 12h10M7 16h6"/>',
+cfg:'<rect class="k" x="4" y="4" width="7" height="7"/><rect class="b" x="13" y="4" width="7" height="7"/><rect class="b" x="4" y="13" width="7" height="7"/><rect class="b" x="13" y="13" width="7" height="7"/>',
+folder:'<path class="f" d="M3 6h6l2 2h10v11H3z"/>',
+sketch:'<rect class="k" x="4" y="4" width="16" height="16"/><path class="b" d="M7 16l4-8 5 5"/>',
+plane:'<path class="k" d="M3 9l6-5h12l-6 5zM3 9v11h12V9M15 20l6-5V4"/>',
+origin:'<path class="r" d="M5 19V6M5 19h13"/><path class="fr" d="M5 3l-2.5 4h5zM21 19l-4-2.5v5z"/>',
+mat:'<path class="k" d="M3 8l9-4 9 4-9 4z"/><path class="b" d="M3 8v8l9 4 9-4V8M12 12v8"/>',
+fit:'<path class="k" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect class="b" x="8" y="8" width="8" height="8"/>',
+zoomA:'<circle class="k" cx="10" cy="10" r="6"/><path class="k" d="M15 15l5 5"/><rect class="b" x="7" y="7" width="6" height="6"/>',
+normal:'<path class="k" d="M3 8l6-4h12l-6 4zM3 8v12h12V8"/><path class="b" d="M9 14l6 6"/>',
+showrel:'<rect class="f" x="4" y="7" width="10" height="9"/><path class="k" d="M6 11.5h6"/><path class="b" d="M16 12h5"/>',
+showdim:'<path class="k" d="M4 18V8M20 18V8"/><path class="b" d="M4 12h16"/><text x="9" y="9" style="font-size:7px">25</text>',
+dimname:'<path class="k" d="M4 18V8M20 18V8"/><path class="b" d="M4 12h16"/><text x="7" y="9" style="font-size:7px">D1</text>',
+grid:'<path class="k" d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16" style="stroke-width:1"/>',
+hz:'<path class="k" d="M4 12h16" style="stroke-width:2.4"/>',
+vt:'<path class="k" d="M12 4v16" style="stroke-width:2.4"/>',
+tg:'<circle class="k" cx="12" cy="15" r="5.5"/><path class="k" d="M3 9.5h18"/>',
+co:'<circle class="k" cx="12" cy="12" r="6"/><circle class="pt" cx="12" cy="12" r="2.4"/>',
+fix:'<path class="k" d="M12 4v15M6 14a6 6 0 0 0 12 0M8.5 7.5h7"/><circle class="k" cx="12" cy="4" r="1.5"/>',
+mid:'<path class="k" d="M3 15h18M12 6v9"/><circle class="pt" cx="12" cy="15" r="2.4"/>',
+eqr:'<path class="k" d="M5 9h14M5 15h14" style="stroke-width:2.2"/>',
+par:'<path class="k" d="M9 4L6 20M18 4l-3 16" style="stroke-width:2"/>',
+perp:'<path class="k" d="M4 19h16M12 19V5" style="stroke-width:2"/>',
+conc:'<circle class="k" cx="12" cy="12" r="7.5"/><circle class="k" cx="12" cy="12" r="3.5"/>',
+sym:'<path class="d" d="M12 3v18"/><path class="k" d="M4 9l4 3-4 3M20 9l-4 3 4 3"/>',
+col:'<path class="k" d="M3 12h7M14 12h7"/><circle class="pt" cx="12" cy="12" r="1.6"/>',
+onent:'<path class="k" d="M3 17c5-10 13-10 18 0"/><circle class="pt" cx="12" cy="9.5" r="2.6"/>',
+okk:'<path class="g" d="M5 12l5 5 9-10"/>',
+xx:'<path class="r" d="M6 6l12 12M18 6L6 18"/>'
+};
+const ic=(n,s)=>`<svg class="ic" viewBox="0 0 24 24"${s?` style="width:${s}px;height:${s}px"`:''} aria-hidden="true">${I[n]||''}</svg>`;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(v,d=2)=>Number.isFinite(v)?v.toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:d}):'—';
+const num=v=>String(+(+v).toFixed(6));
+const isLit=e=>/^\s*-?\d+(?:[.,]\d+)?\s*$/.test(e||'');
+const litVal=e=>+String(e).trim().replace(',','.');
+
+/* ---------- avaliador seguro (sem eval) ---------- */
+function tokenize(src){
+  const t=[],st=[];let i=0;
+  while(i<src.length){
+    const c=src[i];
+    if(/\s/.test(c)){i++;continue}
+    if(/\d/.test(c)||(c==='.'&&/\d/.test(src[i+1]||''))){
+      let j=i;while(j<src.length&&/\d/.test(src[j]))j++;
+      const inFn=st[st.length-1]==='f';
+      if((src[j]==='.'||(src[j]===','&&!inFn))&&/\d/.test(src[j+1]||'')){j++;while(j<src.length&&/\d/.test(src[j]))j++}
+      t.push({n:+src.slice(i,j).replace(',','.')});i=j;continue}
+    if(c==='"'){const j=src.indexOf('"',i+1);if(j<0)throw Error('Falta fechar as aspas');t.push({id:src.slice(i+1,j),q:1});i=j+1;continue}
+    const m=/^[\p{L}_][\p{L}\p{N}_@]*/u.exec(src.slice(i));
+    if(m){t.push({id:m[0]});i+=m[0].length;continue}
+    const two=src.slice(i,i+2);
+    if(two==='<='||two==='>='||two==='<>'){t.push({op:two});i+=2;continue}
+    if(c==='('){const p=t[t.length-1];st.push(p&&p.id&&!p.q?'f':'p')}
+    if(c===')')st.pop();
+    t.push({op:c});i++;
+  }
+  return t;
+}
+let ANG='deg';
+const rad=x=>ANG==='deg'?x*Math.PI/180:x;
+const FN={min:Math.min,max:Math.max,round:Math.round,floor:Math.floor,ceil:Math.ceil,abs:Math.abs,
+  sqrt:x=>{if(x<0)throw Error('sqrt de número negativo');return Math.sqrt(x)},
+  sin:x=>Math.sin(rad(x)),cos:x=>Math.cos(rad(x)),tan:x=>Math.tan(rad(x)),
+  iif:(c,a,b)=>c?a:b,int:Math.trunc,sgn:Math.sign};
+const FNDESC={iif:'iif(condição; se sim; se não)',min:'min(a; b; …)',max:'max(a; b; …)',round:'arredondar',floor:'arredondar p/ baixo',ceil:'arredondar p/ cima',int:'parte inteira',abs:'valor absoluto',sqrt:'raiz quadrada',sin:'seno',cos:'cosseno',tan:'tangente',sgn:'sinal'};
+function evaluate(src,getVar){
+  src=String(src);
+  if(src.length>240)throw Error('Expressão longa demais (máx. 240)');
+  const t=tokenize(src);
+  if(!t.length)throw Error('Informe um valor');
+  let i=0,depth=0;
+  const pk=()=>t[i],op=c=>t[i]&&t[i].op===c&&++i;
+  const cmp=()=>{let v=ex();const o=t[i]&&t[i].op;
+    if(['<','>','<=','>=','=','<>'].includes(o)){i++;const w=ex();v=o==='<'?v<w:o==='>'?v>w:o==='<='?v<=w:o==='>='?v>=w:o==='='?Math.abs(v-w)<1e-9:Math.abs(v-w)>=1e-9;v=v?1:0}
+    return v};
+  const ex=()=>{if(++depth>60)throw Error('Aninhamento excessivo');let v=te();for(;;){if(op('+'))v+=te();else if(op('-'))v-=te();else break}depth--;return v};
+  const te=()=>{let v=un();for(;;){if(op('*'))v*=un();else if(op('/')){const d=un();if(d===0)throw Error('Divisão por zero');v/=d}else break}return v};
+  const un=()=>op('-')?-un():op('+')?un():pw();
+  const pw=()=>{const b=pr();return op('^')?Math.pow(b,un()):b};
+  const pr=()=>{const k=pk();if(!k)throw Error('Expressão incompleta');i++;
+    if('n'in k)return k.n;
+    if(k.op==='('){const v=cmp();if(!op(')'))throw Error('Falta “)”');return v}
+    if(k.id){
+      if(!k.q&&t[i]&&t[i].op==='('){i++;const f=FN[k.id.toLowerCase()];if(!f)throw Error(`Função desconhecida “${k.id}”`);const a=[];
+        if(!op(')')){do a.push(cmp());while(op(';')||op(','));if(!op(')'))throw Error('Falta “)” ou “;”')}
+        if(k.id.toLowerCase()==='iif'&&a.length!==3)throw Error('iif precisa de 3 argumentos: iif(cond; a; b)');
+        return f(...a)}
+      return getVar(k.id)}
+    throw Error(`Símbolo inesperado “${k.op}”`)};
+  const v=cmp();
+  if(i<t.length){const x=t[i];throw Error(`Símbolo inesperado “${x.op||x.id||x.n}”`)}
+  if(!Number.isFinite(v))throw Error('Resultado não finito');
+  return v;
+}
+function exprIds(expr){try{return tokenize(String(expr)).filter((x,j,a)=>x.id&&!(!x.q&&a[j+1]&&a[j+1].op==='(')).map(x=>x.id.toLowerCase())}catch(e){return[]}}
+
+/* ---------- modelo ---------- */
+const ROLES=['L','P','r','cx','cy','sy','sl','sw','n','pi','hx','hy','hd'];
+const RN_ROLE={L:'largura',P:'altura',r:'raio do canto',cx:'recuo do chanfro',cy:'altura do chanfro',sy:'altura do rasgo',sl:'comprimento do rasgo',sw:'largura do rasgo',n:'quantidade de furos',pi:'passo dos furos',hx:'afastamento X do 1º furo',hy:'afastamento Y dos furos',hd:'diâmetro dos furos'};
+const ROLE_FEAT={sy:'Rasgo1',sl:'Rasgo1',sw:'Rasgo1',n:'Furação em linha1',pi:'Furação em linha1',hx:'Furação em linha1',hy:'Furação em linha1',hd:'Furação em linha1'};
+const DIM_TPL=[
+  {key:'L',role:'L',name:'D1@Esboço1',expr:'L',eq:true,desc:'largura total'},
+  {key:'P',role:'P',name:'D2@Esboço1',expr:'P',eq:true,desc:'altura total'},
+  {key:'r',role:'r',name:'D3@Esboço1',expr:'r',eq:true,desc:'raio do canto superior',unit:'R'},
+  {key:'cx',role:'cx',name:'D4@Esboço1',expr:'140',eq:false,desc:'recuo do chanfro'},
+  {key:'cy',role:'cy',name:'D5@Esboço1',expr:'"D4@Esboço1" - 20',eq:true,desc:'altura do chanfro = D4 − 20'},
+  {key:'sy',role:'sy',name:'D6@Esboço1',expr:'"D2@Esboço1" / 2',eq:true,desc:'rasgo na metade da altura'},
+  {key:'sl',role:'sl',name:'D1@Rasgo1',expr:'L / 2',eq:true,desc:'comprimento do rasgo'},
+  {key:'sw',role:'sw',name:'D2@Rasgo1',expr:'esp + folga',eq:true,desc:'largura = espessura + folga'},
+  {key:'n',role:'n',name:'D1@Furação em linha1',expr:'nFuros',eq:true,desc:'quantidade de furos',unit:'un'},
+  {key:'pi',role:'pi',name:'D2@Furação em linha1',expr:'32',eq:false,desc:'passo do sistema 32'},
+  {key:'hx',role:'hx',name:'D3@Furação em linha1',expr:'37',eq:false,desc:'afastamento da borda'},
+  {key:'hy',role:'hy',name:'D4@Furação em linha1',expr:'37',eq:false,desc:'linha de furação'},
+  {key:'hd',role:'hd',name:'D5@Furação em linha1',expr:'5',eq:false,desc:'Ø do furo (prof. 12)',unit:'Ø'}
+];
+const DEF={L:600,P:460,r:40,cx:140,cy:120,sy:230,sl:300,sw:20,n:17,pi:32,hx:37,hy:37,hd:5};
+const S={
+  globals:[
+    {name:'L',expr:'600',desc:'largura'},{name:'P',expr:'460',desc:'profundidade'},{name:'esp',expr:'18',desc:'espessura do material'},
+    {name:'folga',expr:'2',desc:'folga de encaixe'},{name:'r',expr:'40',desc:'raio do canto'},
+    {name:'nFuros',expr:'floor((L - 74) / 32) + 1',desc:'quantidade da furação 32 mm',unit:''},
+    {name:'x_teste',expr:'x_teste * 2',desc:'exemplo: referência circular'}
+  ],
+  dims:DIM_TPL.map(d=>({...d,driven:false})),
+  feats:[{name:'Furação em linha1',state:'Ativo'},{name:'Rasgo1',state:'Ativo'}],
+  extraRels:[],
+  free:{...DEF},last:{...DEF},meas:{},G:{...DEF},
+  gv:{},gerr:{},dv:{},derr:{},by:{},conf:new Set(),confEnts:new Set(),geomErr:[],active:new Set(),dof:[],state:'full',
+  view:'eq',tool:'select',sel:null,selDim:null,showRel:true,showDim:true,showNames:false,ptab:'pm',pmMode:null,tab:'esboco',variant:'base',
+  hist:[],fut:[],modKey:null,anch:{}
+};
+const VARS={base:{L:'600',P:'460'},P:{L:'520',P:'420'},G:{L:'700',P:'520'}};
+const dimBy=k=>S.dims.find(d=>d.key===k);
+const featOf=d=>d.name.split('@').slice(1).join('@');
+const featActive=f=>{const x=S.feats.find(q=>q.name===f);return !x||x.state==='Ativo'};
+const dimVisible=d=>featActive(featOf(d));
+
+/* entidades: comprimento em função dos papéis (para cotas extras e para resolver papéis livres) */
+const EF={
+  l1:{roles:['L'],f:v=>v.L,s:{L:m=>m}},
+  l2:{roles:['P','r'],f:v=>v.P-v.r,s:{P:(m,v)=>m+v.r,r:(m,v)=>v.P-m}},
+  l3:{roles:['L','r','cx'],f:v=>v.L-v.r-v.cx,s:{L:(m,v)=>m+v.r+v.cx,r:(m,v)=>v.L-v.cx-m,cx:(m,v)=>v.L-v.r-m}},
+  l4:{roles:['cx','cy'],f:v=>Math.hypot(v.cx,v.cy),s:{cx:(m,v)=>Math.sqrt(Math.max(1,m*m-v.cy*v.cy)),cy:(m,v)=>Math.sqrt(Math.max(1,m*m-v.cx*v.cx))}},
+  l5:{roles:['P','cy'],f:v=>v.P-v.cy,s:{P:(m,v)=>m+v.cy,cy:(m,v)=>v.P-m}},
+  a1:{roles:['r'],f:v=>v.r,s:{r:m=>m},unit:'R'},
+  s1:{roles:['sl'],f:v=>v.sl,s:{sl:m=>m}}
+};
+const ENTR={l1:['L'],l2:['L','P','r'],a1:['L','P','r'],l3:['L','P','r','cx'],l4:['P','cx','cy'],l5:['P','cy'],s1:['L','sy','sl','sw'],h:['hx','hy','pi','n','hd']};
+
+/* ---------- solver ---------- */
+function solve(){solvePass();solvePass()}
+function solvePass(){
+  const gv={},gerr={},dv={},derr={},stack=new Set();
+  const gmap=new Map(S.globals.map(g=>[g.name.toLowerCase(),g]));
+  const dmap=new Map(S.dims.map(d=>[d.name.toLowerCase(),d]));
+  let look;
+  const evalG=g=>{const n=g.name;if(n in gv)return gv[n];if(n in gerr)throw Error(`“${n}” tem erro`);
+    if(stack.has('g'+n))throw Error('Referência circular');stack.add('g'+n);
+    try{const v=evaluate(g.expr,look);gv[n]=v;return v}
+    catch(e){if(!(n in gerr))gerr[n]=e.message;throw Error(`“${n}” tem erro`)}
+    finally{stack.delete('g'+n)}};
+  const evalD=d=>{const k=d.key;if(d.driven)return S.meas[k]??0;if(k in dv)return dv[k];if(k in derr)throw Error(`“${d.name}” tem erro`);
+    if(stack.has('d'+k))throw Error('Referência circular');stack.add('d'+k);
+    try{const v=evaluate(d.expr,look);
+      if(d.unit==='un'){if(v<1||v>500)throw Error('Quantidade fora de 1 – 500');if(Math.abs(v-Math.round(v))>1e-9)throw Error('A quantidade deve ser inteira (use floor ou round)')}
+      else if(v<=0||v>20000)throw Error('Fora do intervalo (0 – 20 000 mm]');
+      dv[k]=v;return v}
+    catch(e){if(!(k in derr))derr[k]=e.message;throw Error(`“${d.name}” tem erro`)}
+    finally{stack.delete('d'+k)}};
+  look=id=>{const k=id.toLowerCase();if(gmap.has(k))return evalG(gmap.get(k));if(dmap.has(k))return evalD(dmap.get(k));if(k==='pi')return Math.PI;throw Error(`Nome desconhecido “${id}”`)};
+  S.globals.forEach(g=>{try{evalG(g)}catch(e){}});
+  S.dims.forEach(d=>{if(!d.driven)try{evalD(d)}catch(e){}});
+
+  // papéis ativos (recursos suprimidos não contam)
+  const active=new Set(ROLES.filter(r=>!ROLE_FEAT[r]||featActive(ROLE_FEAT[r])));
+  const rv={},by={},conf=new Set(),confEnts=new Set();
+  S.dims.filter(d=>d.role&&!d.driven).forEach(d=>{by[d.role]=d.key;rv[d.role]=Number.isFinite(dv[d.key])?dv[d.key]:S.last[d.role]});
+  ROLES.forEach(r=>{if(!(r in rv))rv[r]=S.free[r]??S.last[r]});
+  S.dims.filter(d=>!d.role&&!d.driven).forEach(d=>{
+    const ef=EF[d.ent];if(!ef||!dimVisible(d))return;
+    const free=ef.roles.filter(r=>!(r in by));
+    if(!free.length){conf.add(d.key);confEnts.add(d.ent);return}
+    if(!Number.isFinite(dv[d.key]))return;
+    const r=free[0];rv[r]=ef.s[r](dv[d.key],rv);by[r]=d.key;
+  });
+  rv.n=Math.max(1,Math.round(rv.n));
+  // validação geométrica
+  const ge=[],v=rv,slotOn=active.has('sl'),holesOn=active.has('n');
+  if(v.r>=v.P-1)ge.push(['O raio do canto não cabe na altura',['r','P']]);
+  if(v.cx+v.r>v.L-1)ge.push(['Recuo do chanfro + raio excede a largura',['cx','r','L']]);
+  if(v.cy>=v.P-1)ge.push(['A altura do chanfro excede a altura da peça',['cy','P']]);
+  if(slotOn){
+    if(v.sw>=v.sl)ge.push(['A largura do rasgo precisa ser menor que o comprimento',['sw','sl']]);
+    if(v.sl>=v.L-20)ge.push(['O rasgo é mais comprido que a peça',['sl','L']]);
+    if(v.sy-v.sw/2<=5||v.sy+v.sw/2>=v.P-5)ge.push(['O rasgo sai do contorno na vertical',['sy','sw','P']]);
+    else{const xl=v.L/2-v.sl/2,yTop=v.sy+v.sw/2;const yCh=v.P-v.cy+(v.cy/v.cx)*Math.min(xl,v.cx);if(xl<v.cx&&yTop>yCh-5)ge.push(['O rasgo invade o chanfro',['sy','sl','cx','cy']])}
+  }
+  if(holesOn){
+    const lx=v.hx+(v.n-1)*v.pi;
+    if(lx+v.hd/2>=v.L)ge.push([`A furação ultrapassa a largura (último furo em X ${fmt(lx)})`,['n','pi','hx','L']]);
+    if(v.hy-v.hd/2<=0||v.hy+v.hd/2>=v.P-v.cy)ge.push(['A linha de furos sai da peça',['hy','hd']]);
+    if(v.hd>=v.pi)ge.push(['Furos sobrepostos: Ø maior que o passo',['hd','pi']]);
+    if(v.hx-v.hd/2<=0)ge.push(['O primeiro furo sai pela borda esquerda',['hx','hd']]);
+  }
+  ge.forEach(([m,rs])=>rs.forEach(r=>{const k=by[r];if(k&&!derr[k])derr[k]=m}));
+  let G;
+  if(ge.length){G={...S.last}}else{G={...rv};S.last={...rv}}
+  ROLES.forEach(r=>{if(!(r in by))S.free[r]=G[r]});
+  // medição
+  const meas={};S.dims.forEach(d=>{meas[d.key]=d.role?G[d.role]:(EF[d.ent]?EF[d.ent].f(G):0)});
+  S.dims.forEach(d=>{if(d.driven)dv[d.key]=meas[d.key]});
+  S.extraRels.forEach(r=>{if(r.conflict)confEnts.add(r.ent)});
+  const dof=[...active].filter(r=>!(r in by));
+  S.gv=gv;S.gerr=gerr;S.dv=dv;S.derr=derr;S.by=by;S.conf=conf;S.confEnts=confEnts;S.geomErr=ge.map(x=>x[0]);S.active=active;S.dof=dof;S.meas=meas;S.G=G;
+  S.state=(conf.size||S.extraRels.some(r=>r.conflict))?'over':dof.length?'under':'full';
+}
+
+/* ---------- geometria ---------- */
+function geo(){
+  const v=S.G,L=v.L,P=v.P,r=v.r,cx=v.cx,cy=v.cy;
+  const pts={A:[0,0],B:[L,0],C:[L,P-r],Dp:[L-r,P],E:[cx,P],F:[0,P-cy],O:[L-r,P-r]};
+  const holes=[];for(let i=0;i<v.n&&i<500;i++)holes.push([v.hx+i*v.pi,v.hy]);
+  const slot={c:[L/2,v.sy],l:v.sl,w:v.sw};
+  let area=L*P-(r*r-Math.PI*r*r/4)-0.5*cx*cy;
+  if(featActive('Rasgo1'))area-=(v.sl-v.sw)*v.sw+Math.PI*v.sw*v.sw/4;
+  if(featActive('Furação em linha1'))area-=holes.length*Math.PI*v.hd*v.hd/4;
+  return {...v,pts,holes,slot,area};
+}
+
+/* ---------- canvas ---------- */
+const cv=$('cv');let vb=null;
+function fit(){const g=geo();vb={x:-170,y:-(g.P+120),w:g.L+330,h:g.P+250};
+  const r=cv.getBoundingClientRect();if(r.width&&r.height){const ar=r.width/r.height;if(vb.w/vb.h<ar){const nw=vb.h*ar;vb.x-=(nw-vb.w)/2;vb.w=nw}else{const nh=vb.w/ar;vb.y-=(nh-vb.h)/2;vb.h=nh}}}
+const ENT={
+  l1:{t:'Linha',n:'Linha1',rel:[['hz','Horizontal0'],['co','Coincidente0 (origem)']],adds:['vt','fix','par','perp','col','eqr']},
+  l2:{t:'Linha',n:'Linha2',rel:[['vt','Vertical1'],['tg','Tangente0']],adds:['hz','fix','par','perp','col','eqr']},
+  a1:{t:'Arco',n:'Arco1',rel:[['tg','Tangente0'],['tg','Tangente1']],adds:['fix','conc','eqr','onent']},
+  l3:{t:'Linha',n:'Linha3',rel:[['hz','Horizontal2'],['tg','Tangente1'],['co','Coincidente3']],adds:['vt','fix','par','perp','col','eqr']},
+  l4:{t:'Linha',n:'Linha4',rel:[['co','Coincidente3'],['co','Coincidente4']],adds:['hz','vt','fix','par','perp','tg','eqr']},
+  l5:{t:'Linha',n:'Linha5',rel:[['vt','Vertical3'],['co','Coincidente0 (origem)']],adds:['hz','fix','par','perp','col','eqr']},
+  s1:{t:'Ranhura reta',n:'Ranhura1',rel:[['mid','PontoMédio0 (linha de centro)'],['hz','Horizontal4']],adds:['fix','sym','eqr']},
+  c1:{t:'Linha de centro',n:'Linha de centro1',rel:[['vt','Vertical5'],['mid','PontoMédio1']],adds:['fix','sym']},
+  h:{t:'Furação em linha',n:'Furação em linha1',rel:[['hz','Horizontal6 (padrão)']],adds:['fix']}
+};
+const RN={hz:'Horizontal',vt:'Vertical',tg:'Tangente',co:'Coincidente',fix:'Fixo',mid:'Ponto médio',eqr:'Igual',par:'Paralela',perp:'Perpendicular',conc:'Concêntrica',sym:'Simétrica',col:'Colinear',onent:'Ponto sobre entidade'};
+const freeOf=id=>(ENTR[id]||[]).filter(r=>S.active.has(r)&&!(r in S.by));
+function entColor(id){
+  if(S.confEnts.has(id))return 'var(--over)';
+  if(freeOf(id).length)return 'var(--under)';
+  return 'var(--full)';
+}
+function dimText(d){
+  const v=d.driven?S.meas[d.key]:(Number.isFinite(S.dv[d.key])?S.dv[d.key]:S.meas[d.key]);
+  let txt;
+  if(S.showNames)txt=d.name.split('@')[0];
+  else if(d.unit==='R')txt='R'+fmt(v);
+  else if(d.unit==='Ø')txt='Ø'+fmt(v)+' · prof. 12';
+  else if(d.unit==='un')txt=fmt(v,0)+' × furos';
+  else txt=fmt(v);
+  if(d.driven)txt='('+txt+')';
+  return {sig:d.eq&&!d.driven,txt};
+}
+function dimSpec(d,g){
+  const p=g.pts,sc=g.slot.c,hw=g.sw/2,H=g.holes;
+  if(d.role)switch(d.role){
+    case 'L':return {kind:'lin',axis:'x',p1:p.A,p2:p.B,at:-66};
+    case 'P':return {kind:'lin',axis:'y',p1:p.A,p2:p.E,at:-90};
+    case 'cx':return {kind:'lin',axis:'x',p1:p.F,p2:p.E,at:g.P+36};
+    case 'cy':return {kind:'lin',axis:'y',p1:p.F,p2:p.E,at:-44};
+    case 'sy':{const x=sc[0]-g.sl/2+hw;return {kind:'lin',axis:'y',p1:[x,0],p2:[x,sc[1]],at:sc[0]-g.sl/2-26}}
+    case 'sl':return {kind:'lin',axis:'x',p1:[sc[0]-g.sl/2,sc[1]],p2:[sc[0]+g.sl/2,sc[1]],at:sc[1]+hw+28};
+    case 'sw':{const x=sc[0]+g.sl/2-hw;return {kind:'lin',axis:'y',p1:[x,sc[1]-hw],p2:[x,sc[1]+hw],at:sc[0]+g.sl/2+26}}
+    case 'pi':if(H.length<2)return null;return {kind:'lin',axis:'x',p1:H[0],p2:H[1],at:g.hy+26};
+    case 'hx':return {kind:'lin',axis:'x',p1:[0,g.hy],p2:H[0],at:g.hy+26};
+    case 'hy':return {kind:'lin',axis:'y',p1:p.A,p2:H[0],at:-44};
+    case 'r':{const m=[p.O[0]+g.r*Math.SQRT1_2,p.O[1]+g.r*Math.SQRT1_2];return {kind:'lead',from:m,to:[m[0]+40,m[1]+42]}}
+    case 'n':{const h=H[Math.min(3,H.length-1)];return {kind:'lead',from:[h[0],h[1]+g.hd/2],to:[h[0]+30,h[1]+70]}}
+    case 'hd':{const h=H[Math.min(9,H.length-1)];return {kind:'lead',from:[h[0],h[1]+g.hd/2],to:[h[0]+30,h[1]+70]}}
+  }
+  const same=S.dims.filter(x=>!x.role&&x.ent===d.ent);const idx=same.indexOf(d);
+  const ends={l1:[p.A,p.B],l2:[p.B,p.C],l3:[p.Dp,p.E],l4:[p.E,p.F],l5:[p.F,p.A]}[d.ent];
+  if(ends)return {kind:'lin',axis:'a',p1:ends[0],p2:ends[1],off:26+18*idx};
+  if(d.ent==='a1'){const a=Math.PI/180*(65+12*idx),m=[p.O[0]+g.r*Math.cos(a),p.O[1]+g.r*Math.sin(a)];return {kind:'lead',from:m,to:[m[0]+20,m[1]+70+14*idx]}}
+  if(d.ent==='s1')return {kind:'lin',axis:'x',p1:[sc[0]-g.sl/2,sc[1]],p2:[sc[0]+g.sl/2,sc[1]],at:sc[1]-hw-26-18*idx};
+  return null;
+}
+function dimSVG(d,g,k){
+  const sp=dimSpec(d,g);if(!sp)return '';
+  const fs=12.5*k,ah=7*k,gap=2.5*k,ov=5*k;
+  const err=!!S.derr[d.key]||S.conf.has(d.key);
+  const cls=['dimg',err?'red':'',d.driven?'drv':'',S.selDim===d.key?'sel':'',S.modKey===d.key?'act':''].join(' ');
+  const t=dimText(d),label=`${t.sig?'<tspan class="sig">Σ </tspan>':''}${esc(t.txt)}`,tw=(t.txt.length+(t.sig?2:0))*fs*0.56+6*k;
+  const P=q=>[q[0],-q[1]];let body='';
+  if(sp.kind==='lin'){
+    let a,b;const p1=sp.p1,p2=sp.p2;
+    if(sp.axis==='x'){a=[p1[0],sp.at];b=[p2[0],sp.at]}
+    else if(sp.axis==='y'){a=[sp.at,p1[1]];b=[sp.at,p2[1]]}
+    else{const dx=p2[0]-p1[0],dy=p2[1]-p1[1],l=Math.hypot(dx,dy)||1,nx=dy/l,ny=-dx/l;a=[p1[0]+nx*sp.off,p1[1]+ny*sp.off];b=[p2[0]+nx*sp.off,p2[1]+ny*sp.off]}
+    const A=P(a),B=P(b),P1=P(p1),P2=P(p2);
+    const ext=(f,to)=>{const dx=to[0]-f[0],dy=to[1]-f[1],l=Math.hypot(dx,dy);if(l<gap*2)return '';const ux=dx/l,uy=dy/l;return `M${f[0]+ux*gap} ${f[1]+uy*gap}L${to[0]+ux*ov} ${to[1]+uy*ov}`};
+    const dl=Math.hypot(B[0]-A[0],B[1]-A[1])||1,ux=(B[0]-A[0])/dl,uy=(B[1]-A[1])/dl;
+    const arr=(tp,dx,dy)=>`M${tp[0]} ${tp[1]}L${tp[0]+dx*ah-dy*ah/3.2} ${tp[1]+dy*ah+dx*ah/3.2}L${tp[0]+dx*ah+dy*ah/3.2} ${tp[1]+dy*ah-dx*ah/3.2}Z`;
+    let ang=Math.atan2(uy,ux)*180/Math.PI;if(ang>90)ang-=180;if(ang<=-90)ang+=180;
+    const M=[(A[0]+B[0])/2,(A[1]+B[1])/2];S.anch[d.key]=M;
+    body=`<path class="hit" d="M${A[0]} ${A[1]}L${B[0]} ${B[1]}"/><path class="dl" d="${ext(P1,A)}${ext(P2,B)}M${A[0]} ${A[1]}L${B[0]} ${B[1]}"/><path class="ah" d="${arr(A,ux,uy)}${arr(B,-ux,-uy)}"/>
+      <g transform="translate(${M[0]} ${M[1]}) rotate(${ang})"><rect class="bg" x="${-tw/2}" y="${-fs*1.25}" width="${tw}" height="${fs*1.35}" rx="${2*k}"/><text class="dt" x="0" y="${-4*k}" font-size="${fs}" text-anchor="middle">${label}</text></g>`;
+  }else{
+    const F=P(sp.from),Q=P(sp.to),E2=[Q[0]+tw+4*k,Q[1]];
+    const dx=F[0]-Q[0],dy=F[1]-Q[1],l=Math.hypot(dx,dy)||1,ux=-dx/l,uy=-dy/l;
+    S.anch[d.key]=[Q[0]+tw/2,Q[1]];
+    body=`<path class="hit" d="M${F[0]} ${F[1]}L${Q[0]} ${Q[1]}H${E2[0]}"/><path class="dl" d="M${F[0]} ${F[1]}L${Q[0]} ${Q[1]}H${E2[0]}"/>
+      <path class="ah" d="M${F[0]} ${F[1]}L${F[0]+ux*ah-uy*ah/3.2} ${F[1]+uy*ah+ux*ah/3.2}L${F[0]+ux*ah+uy*ah/3.2} ${F[1]+uy*ah-ux*ah/3.2}Z"/>
+      <rect class="bg" x="${Q[0]+2*k}" y="${Q[1]-fs*1.25}" width="${tw}" height="${fs*1.35}" rx="${2*k}"/><text class="dt" x="${Q[0]+4*k}" y="${Q[1]-4*k}" font-size="${fs}">${label}</text>`;
+  }
+  return `<g class="${cls}" data-dim="${d.key}">${body}</g>`;
+}
+function render(){
+  if(!vb)fit();
+  const g=geo(),p=g.pts,k=vb.w/Math.max(1,cv.clientWidth),Y=y=>-y;
+  let s='';
+  const ent=(id,d,cls='')=>`<g data-ent="${id}"><path class="hit" d="${d}"/><path class="ent ${cls}${S.sel===id?' sel':''}" d="${d}" style="stroke:${entColor(id)}"/></g>`;
+  const L=(a,b)=>`M${a[0]} ${Y(a[1])}L${b[0]} ${Y(b[1])}`;
+  s+=`<g data-ent="c1"><path class="hit" d="M${g.L/2} ${Y(-25)}V${Y(g.P+25)}"/><path class="ent cons${S.sel==='c1'?' sel':''}" d="M${g.L/2} ${Y(-25)}V${Y(g.P+25)}"/></g>`;
+  s+=ent('l1',L(p.A,p.B))+ent('l2',L(p.B,p.C));
+  s+=ent('a1',`M${p.C[0]} ${Y(p.C[1])}A${g.r} ${g.r} 0 0 0 ${p.Dp[0]} ${Y(p.Dp[1])}`);
+  s+=ent('l3',L(p.Dp,p.E))+ent('l4',L(p.E,p.F))+ent('l5',L(p.F,p.A));
+  if(featActive('Rasgo1')){
+    const sc=g.slot.c,hl=(g.sl-g.sw)/2,hw=g.sw/2;
+    s+=ent('s1',`M${sc[0]-hl} ${Y(sc[1]+hw)}H${sc[0]+hl}A${hw} ${hw} 0 0 1 ${sc[0]+hl} ${Y(sc[1]-hw)}H${sc[0]-hl}A${hw} ${hw} 0 0 1 ${sc[0]-hl} ${Y(sc[1]+hw)}Z`);
+  }
+  if(featActive('Furação em linha1')){
+    const hc=entColor('h');
+    s+=`<g data-ent="h">${g.holes.map(h=>`<circle class="hitf" cx="${h[0]}" cy="${Y(h[1])}" r="${Math.max(g.hd/2,5*k)}"/><circle class="ent${S.sel==='h'?' sel':''}" cx="${h[0]}" cy="${Y(h[1])}" r="${g.hd/2}" style="stroke:${hc}"/>`).join('')}</g>`;
+  }
+  // vértices
+  const vc=ids=>ids.some(i=>S.confEnts.has(i))?'var(--over)':ids.some(i=>freeOf(i).length)?'var(--under)':'var(--full)';
+  [[p.A,['l5']],[p.B,['l1']],[p.C,['l2']],[p.Dp,['l2']],[p.E,['l3','l4']],[p.F,['l5','l4']]].forEach(([v,ids],i)=>{s+=`<circle class="vx" cx="${v[0]}" cy="${Y(v[1])}" r="${2.4*k}" fill="${i===0?'var(--full)':vc(ids)}"/>`});
+  s+=`<circle class="vx" cx="${p.O[0]}" cy="${Y(p.O[1])}" r="${2*k}" fill="var(--full)"/><path d="M${p.O[0]-6*k} ${Y(p.O[1])}h${12*k}M${p.O[0]} ${Y(p.O[1])-6*k}v${12*k}" class="dl"/>`;
+  const o=34*k;s+=`<path class="ori" d="M0 0H${o}M0 0V${-o}"/><path class="orif" d="M${o} 0l${-6*k} ${-3*k}v${6*k}zM0 ${-o}l${-3*k} ${6*k}h${6*k}z"/>`;
+  // marcadores de relação
+  if(S.showRel){
+    const mk=(x,y,ids,bad)=>ids.map((n,i)=>{const sz=15*k,X=x+i*(sz+2*k),YY=Y(y)-sz/2;return `<g class="mk${bad?' bad':''}"><rect x="${X}" y="${YY}" width="${sz}" height="${sz}"/><g class="ic" transform="translate(${X+sz*.1} ${YY+sz*.1}) scale(${sz*.8/24})">${I[n]}</g></g>`}).join('');
+    const sc=g.slot.c,hl=(g.sl-g.sw)/2,hw=g.sw/2;
+    s+=mk(g.L*0.62,10,['hz']);s+=mk(g.L+8,g.P*0.35,['vt']);s+=mk(g.L+6,g.P-g.r-14,['tg']);s+=mk(g.L-g.r-12,g.P+12,['tg']);
+    s+=mk((p.Dp[0]+p.E[0])/2,g.P+12,['hz']);s+=mk(-22,(g.P-g.cy)*0.62,['vt']);
+    if(featActive('Rasgo1')){s+=mk(sc[0]+4,sc[1]+hw+8,['mid']);s+=mk(sc[0]-hl-6,sc[1]-hw-12,['hz'])}
+    s+=mk(g.L/2+5,-22,['vt']);
+    S.extraRels.forEach((r,i)=>{const m=entMid(r.ent);s+=mk(m[0]+12+i*18,m[1]+14,[r.type],r.conflict)});
+  }
+  if(['line','rect','slot','circle','arc3'].includes(S.tool)){s+=`<path class="inf" d="M${p.E[0]} ${Y(p.E[1])}H${g.L+60}"/><path class="inf" d="M${p.F[0]} ${Y(p.F[1])}H${-60}"/>`}
+  if(S.showDim){S.anch={};s+=S.dims.filter(dimVisible).map(d=>dimSVG(d,g,k)).join('')}
+  cv.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  cv.innerHTML=s;
+  placeOverlays();
+}
+function scrSvg(x,y){const pt=cv.createSVGPoint();pt.x=x;pt.y=y;const m=cv.getScreenCTM();if(!m)return[0,0];const q=pt.matrixTransform(m);const r=$('gfx').getBoundingClientRect();return[q.x-r.left,q.y-r.top]}
+function toModel(cx,cy){const pt=cv.createSVGPoint();pt.x=cx;pt.y=cy;const m=cv.getScreenCTM();if(!m)return[0,0];const q=pt.matrixTransform(m.inverse());return[q.x,-q.y]}
+function entMid(id){const g=geo(),p=g.pts;return ({l1:[g.L/2,0],l2:[g.L,(g.P-g.r)/2],a1:[p.O[0]+g.r*.7,p.O[1]+g.r*.7],l3:[(p.Dp[0]+p.E[0])/2,g.P],l4:[(p.E[0]+p.F[0])/2,(p.E[1]+p.F[1])/2],l5:[0,(g.P-g.cy)/2],s1:[g.slot.c[0],g.slot.c[1]+g.sw/2],c1:[g.L/2,g.P+20],h:g.holes[0]||[0,0]})[id]}
+let modPinned=null;
+function placeOverlays(){
+  const c=$('ctx');
+  if(S.sel&&ENT[S.sel]&&S.tool==='select'){const m=entMid(S.sel),[x,y]=scrSvg(m[0],-m[1]);c.hidden=false;c.style.left=x+'px';c.style.top=y+'px';
+    c.innerHTML=ENT[S.sel].adds.slice(0,4).map(r=>`<button data-rel="${r}" title="${RN[r]}">${ic(r,16)}</button>`).join('')+(EF[S.sel]?`<button data-act="dim" title="Adicionar cota nesta entidade">${ic('dim',16)}</button>`:'');}
+  else c.hidden=true;
+  const md=$('modify');
+  if(!md.hidden&&S.modKey){
+    if(modPinned){md.style.left=modPinned[0]+'px';md.style.top=modPinned[1]+'px';return}
+    const a=S.anch[S.modKey];if(!a)return;const [x,y]=scrSvg(a[0],a[1]);
+    md.style.left=Math.max(6,Math.min($('gfx').clientWidth-240,x+14))+'px';md.style.top=Math.max(44,Math.min($('gfx').clientHeight-200,y+14))+'px'}
+}
+
+/* ---------- interação no canvas ---------- */
+let pan=null,space=false,press=null,suppressClick=false,lastDimClick={};
+const DRAG={l2:[['L','x',1]],l3:[['P','y',1]],a1:[['r','r',1]],l4:[['cx','x',1],['cy','y',-1]],s1:[['sy','y',1]],h:[['hx','x',1],['hy','y',1]]};
+cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();const fx=(e.clientX-r.left)/r.width,fy=(e.clientY-r.top)/r.height;const f=e.deltaY>0?1.12:1/1.12;
+  const nw=vb.w*f,nh=vb.h*f;vb.x+=(vb.w-nw)*fx;vb.y+=(vb.h-nh)*fy;vb.w=nw;vb.h=nh;render()},{passive:false});
+cv.addEventListener('pointerdown',e=>{
+  if(e.button===1||(e.button===0&&space)){e.preventDefault();pan={x:e.clientX,y:e.clientY,vx:vb.x,vy:vb.y};cv.setPointerCapture(e.pointerId);return}
+  if(e.button!==0||S.tool!=='select')return;
+  const en=e.target.closest('[data-ent]');
+  if(en&&!e.target.closest('[data-dim]'))press={id:en.dataset.ent,x:e.clientX,y:e.clientY,m:toModel(e.clientX,e.clientY),start:{...S.G},snap:snapshot(),drag:false,pid:e.pointerId};
+});
+cv.addEventListener('pointermove',e=>{
+  if(pan){const s=vb.w/cv.clientWidth;vb.x=pan.vx-(e.clientX-pan.x)*s;vb.y=pan.vy-(e.clientY-pan.y)*s;render()}
+  const m=toModel(e.clientX,e.clientY);$('xy').innerHTML=`<span>X ${fmt(m[0])} mm</span><span>Y ${fmt(m[1])} mm</span>`;
+  if(press){
+    if(!press.drag&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>4){
+      const roles=(DRAG[press.id]||[]).filter(([r])=>S.active.has(r)&&!(r in S.by));
+      if(!roles.length){setPrompt(`${ENT[press.id].n} está totalmente definida: nenhuma cota livre para arrastar. Torne uma cota acionada para liberar.`);press=null;return}
+      press.drag=true;press.roles=roles;cv.setPointerCapture(press.pid);cv.classList.add('dragging');
+    }
+    if(press.drag){
+      const dx=m[0]-press.m[0],dy=m[1]-press.m[1];
+      press.roles.forEach(([r,ax,sg])=>{let v;if(ax==='r')v=press.start.r-(dx+dy)/(2*(1-Math.SQRT1_2));else v=press.start[r]+(ax==='x'?dx:dy)*sg;S.free[r]=Math.max(1,Math.round(v*10)/10)});
+      solve();render();renderRight();renderStatus();
+      setPrompt(`Arrastando ${ENT[press.id].n}: ${press.roles.map(([r])=>`${RN_ROLE[r]} ${fmt(S.G[r])} mm`).join(' · ')} (grau de liberdade livre)`);
+    }
+  }
+});
+cv.addEventListener('pointerup',()=>{pan=null;if(press&&press.drag){pushHist(press.snap);suppressClick=true;cv.classList.remove('dragging');refreshAll()}press=null});
+cv.addEventListener('click',e=>{
+  if(suppressClick){suppressClick=false;return}
+  const d=e.target.closest('[data-dim]');const en=e.target.closest('[data-ent]');
+  if(d){
+    const md=$('modify');
+    if(!md.hidden&&S.modKey&&d.dataset.dim!==S.modKey&&$('modIn').value.trim().startsWith('=')){insertDimName(dimBy(d.dataset.dim));return}
+    const now=performance.now();
+    if(lastDimClick.k===d.dataset.dim&&now-lastDimClick.t<450){lastDimClick={};openModify(d.dataset.dim);return}
+    lastDimClick={k:d.dataset.dim,t:now};
+    S.selDim=d.dataset.dim;S.sel=null;S.ptab='pm';S.pmMode=null;renderPM();render();return}
+  if(S.tool==='dim'){if(en&&EF[en.dataset.ent])addDimOn(en.dataset.ent);else if(en)toast('Esta entidade não aceita cota nesta versão. Escolha uma linha, o arco ou a ranhura.');return}
+  if(S.tool!=='select'){toast('Ferramenta de desenho: nesta versão o fluxo é só indicado. Esc volta à seleção.');return}
+  S.sel=en?en.dataset.ent:null;S.selDim=null;S.pmMode=null;renderPM();render()});
+
+new ResizeObserver(()=>{if(vb){const r=cv.getBoundingClientRect();if(r.width)vb.h=vb.w*r.height/r.width}render()}).observe(cv);
+
+/* ---------- cotas: adicionar, excluir, acionada ---------- */
+function nextDimName(){let mx=0;S.dims.forEach(d=>{const m=/^D(\d+)@Esboço1$/i.exec(d.name);if(m)mx=Math.max(mx,+m[1])});return `D${mx+1}@Esboço1`}
+let askCtx=null;
+function addDimOn(entId){
+  const ef=EF[entId],free=ef.roles.filter(r=>S.active.has(r)&&!(r in S.by));
+  const key='x'+Date.now().toString(36);const val=ef.f(S.G);
+  const d={key,role:null,ent:entId,name:nextDimName(),expr:num(Math.round(val*100)/100),eq:false,driven:false,desc:'cota de '+ENT[entId].n,unit:ef.unit};
+  if(!free.length){askCtx={d,snap:snapshot()};$('askTxt').innerHTML=`Adicionar esta cota em <b>${ENT[entId].n}</b> vai sobredefinir o esboço: ${ef.roles.map(r=>RN_ROLE[r]).join(', ')} já ${ef.roles.length>1?'estão definidos':'está definido'} por outras cotas.`;$('askDrv').checked=true;$('ask').hidden=false;$('askOk').focus();return}
+  const snap=snapshot();S.dims.push(d);solve();pushHist(snap);S.selDim=key;refreshAll();openModify(key);
+  setPrompt(`Cota ${d.name} adicionada: agora dirige ${RN_ROLE[free[0]]}.`);
+}
+$('askOk').onclick=()=>{if(!askCtx)return;const {d,snap}=askCtx;d.driven=$('askDrv').checked;S.dims.push(d);solve();pushHist(snap);S.selDim=d.key;$('ask').hidden=true;askCtx=null;refreshAll();
+  toast(d.driven?`${d.name} adicionada como cota acionada: mede e acompanha a parametrização.`:`${d.name} deixada acionadora: o esboço ficou sobredefinido. Use Reparar esboço.`)};
+$('askCancel').onclick=()=>{$('ask').hidden=true;askCtx=null};
+function deleteDim(k){
+  const d=dimBy(k);if(!d)return;const snap=snapshot();
+  const users=usersOf(d.name);
+  S.dims=S.dims.filter(x=>x.key!==k);if(S.selDim===k)S.selDim=null;if(S.modKey===k)closeModify(true);
+  solve();pushHist(snap);refreshAll();
+  toast(`${d.name} excluída.${d.role?` ${RN_ROLE[d.role]} ficou livre (subdefinido).`:''}${users.length?` Atenção: ${users.join(', ')} usava esta cota.`:''}`);
+}
+function setDriven(k,on){
+  const d=dimBy(k);if(!d||d.driven===on)return;const snap=snapshot();
+  if(on){d.driven=true;d.eq=false}else{d.driven=false;d.expr=num(Math.round(S.meas[k]*100)/100);d.eq=false}
+  solve();pushHist(snap);refreshAll();
+  if(!on&&S.conf.has(k))toast(`${d.name} voltou a ser acionadora e sobredefine o esboço.`);
+}
+function usersOf(name){const n=name.toLowerCase();const u=[];S.globals.forEach(g=>{if(exprIds(g.expr).includes(n))u.push(g.name)});S.dims.forEach(d=>{if(!d.driven&&d.name.toLowerCase()!==n&&exprIds(d.expr).includes(n))u.push(d.name)});return u}
+function replaceOutsideQuotes(expr,fn){return String(expr).split(/("[^"]*")/).map((part,i)=>i%2?part:fn(part)).join('')}
+function renameRefs(oldN,newN,isDim){
+  const e=oldN.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const rq=new RegExp(`"${e}"`,'giu'),ru=new RegExp(`(?<![\\p{L}\\p{N}_@])${e}(?![\\p{L}\\p{N}_@])`,'giu');
+  const rep=isDim?`"${newN}"`:newN;
+  const fix=x=>replaceOutsideQuotes(x.replace(rq,rep),part=>part.replace(ru,rep));
+  S.globals.forEach(g=>g.expr=fix(g.expr));S.dims.forEach(d=>d.expr=fix(d.expr));
+}
+function nameTaken(full,except){const f=full.toLowerCase();return S.globals.some(g=>g!==except&&g.name.toLowerCase()===f)||S.dims.some(d=>d!==except&&d.name.toLowerCase()===f)}
+function renameDim(k,short){
+  const d=dimBy(k);short=short.trim();if(!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(short))return 'Use letras, números e _ (começando por letra).';
+  const full=short+'@'+featOf(d);if(full===d.name)return null;if(nameTaken(full,d))return 'Já existe um nome igual.';
+  const snap=snapshot();renameRefs(d.name,full,true);d.name=full;solve();pushHist(snap);refreshAll();return null;
+}
+
+/* ---------- caixa Modificar ---------- */
+function linkedGlobal(d){if(!d.eq)return null;const id=d.expr.trim();return S.globals.find(g=>g.name.toLowerCase()===id.toLowerCase())||null}
+function openModify(k){
+  const d=dimBy(k);if(!d)return;
+  if(S.modKey&&S.modKey!==k)closeModify(false);
+  S.modKey=k;S.selDim=k;S.modSnap=snapshot();modPinned=null;
+  const md=$('modify');md.hidden=false;
+  fillModify();render();renderPM();
+  const inp=$('modIn');if(!inp.disabled){inp.focus();inp.select()}
+}
+function fillModify(){
+  const d=dimBy(S.modKey);if(!d)return;const inp=$('modIn');
+  inp.classList.remove('err');inp.disabled=!!d.driven;
+  inp.value=d.driven?fmt(S.meas[d.key]):d.eq?'= '+d.expr:fmt(litVal(d.expr),6);
+  $('modSig').textContent=d.eq&&!d.driven?'Σ':'';
+  $('modUnit').textContent=d.unit==='un'?'un':'mm';
+  $('modName').value=d.name.split('@')[0];$('modFeat').textContent='@'+featOf(d);
+  $('modRef').classList.toggle('on',!!d.driven);
+  $('modVal').textContent=fmt(S.dv[d.key]??S.meas[d.key]);
+  modInfo();
+}
+function modInfo(){
+  const d=dimBy(S.modKey);if(!d)return;
+  if(d.driven)return setMsg('Cota acionada (referência): mostra o valor medido e acompanha a geometria. Desligue ( ) para voltar a dirigir.');
+  if(S.conf.has(d.key))return setMsg('Esta cota sobredefine o esboço. Torne-a acionada ( ) ou exclua-a.',true);
+  if(S.derr[d.key])return setMsg(S.derr[d.key]+' · mantida a última solução válida.',true);
+  const g=linkedGlobal(d);
+  if(g)return setMsg(isLit(g.expr)?`Vinculada à variável global ${g.name}. Digitar um número altera ${g.name} em todas as peças. Digite “=” para trocar a equação.`:`Vinculada a ${g.name} = ${g.expr}. Digitar um número remove a equação desta cota.`);
+  if(d.eq)return setMsg('Equação. Digite outra fórmula, clique em outra cota no desenho para inserir o nome dela, ou um número para remover a equação.');
+  setMsg('Digite um número ou uma equação começando com “=”. Ex.: = L - 2 * esp. Com “=” ativo, clique em outra cota para inserir o nome dela.');
+}
+function setMsg(t,err){const m=$('modMsg');m.textContent=t;m.classList.toggle('err',!!err)}
+function applyModify(k,raw){
+  const d=dimBy(k);if(!d)return 'Cota não encontrada';
+  raw=raw.trim();if(!raw)return 'Informe um valor';
+  if(raw.startsWith('=')){const ex=raw.slice(1).trim();if(!ex)return 'Escreva a equação depois do “=”';d.expr=ex;d.eq=true}
+  else{let v;try{v=evaluate(raw,()=>{throw Error('Para usar nomes de variáveis ou cotas, comece com “=”')})}catch(e){return e.message}
+    const g=linkedGlobal(d);if(g&&isLit(g.expr))g.expr=num(v);else{d.expr=num(v);d.eq=false}}
+  solve();return S.derr[k]||(S.conf.has(k)?'Sobredefine o esboço':null);
+}
+function previewModify(){
+  const k=S.modKey;if(!k)return;restore(S.modSnap);
+  const err=applyModify(k,$('modIn').value);
+  if(err&&err.startsWith('Escreva')){restore(S.modSnap);solve()}
+  $('modIn').classList.toggle('err',!!err);$('modSig').textContent=$('modIn').value.trim().startsWith('=')?'Σ':'';
+  $('modVal').textContent=fmt(S.dv[k]??S.meas[k]);
+  if(err)setMsg(err+' · mantida a última solução válida.',true);else modInfo();
+  render();renderRight();renderStatus();renderPMLight();
+}
+function commitModify(close){
+  const k=S.modKey;if(!k)return;const d=dimBy(k);if(d&&d.driven){closeModify(true);return}
+  restore(S.modSnap);const err=applyModify(k,$('modIn').value);
+  if(err){restore(S.modSnap);solve();$('modIn').classList.add('err');setMsg(err+' · nada foi alterado.',true);render();return}
+  if(snapshot()!==S.modSnap){pushHist(S.modSnap);S.modSnap=snapshot()}
+  if(close){closeModify(true);setPrompt(`${d.name} = ${fmt(S.dv[k])} · reconstruído`)}else{fillModify();refreshAll()}
+}
+function closeModify(keep){
+  if(!S.modKey)return;
+  if(!keep){restore(S.modSnap);solve()}
+  $('modify').hidden=true;S.modKey=null;closeTA();refreshAll();
+}
+function insertDimName(d){
+  const inp=$('modIn'),ins=`"${d.name}"`,s=inp.selectionStart??inp.value.length,e=inp.selectionEnd??s;
+  inp.value=inp.value.slice(0,s)+ins+inp.value.slice(e);inp.focus();inp.setSelectionRange(s+ins.length,s+ins.length);previewModify();
+}
+function spin(dir,mult){
+  const inp=$('modIn');if(inp.disabled)return;const d=dimBy(S.modKey);
+  let cur;if(inp.value.trim().startsWith('=')){cur=S.dv[d.key]??S.meas[d.key]}else{try{cur=evaluate(inp.value,()=>{throw Error()})}catch(e){cur=S.meas[d.key]}}
+  const step=d.unit==='un'?1:mult;inp.value=fmt(Math.max(d.unit==='un'?1:0.1,cur+dir*step),3);previewModify();
+}
+const modIn=$('modIn');
+modIn.addEventListener('input',()=>{previewModify();showTA(modIn,{dims:true,self:dimBy(S.modKey)?.name})});
+modIn.addEventListener('keydown',e=>{
+  if(taKey(e))return;
+  if(e.key==='Enter'){e.preventDefault();commitModify(true)}
+  else if(e.key==='Escape'){e.preventDefault();closeModify(false)}
+  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();spin(e.key==='ArrowUp'?1:-1,e.shiftKey?10:e.altKey?0.1:1)}
+});
+modIn.addEventListener('wheel',e=>{if(document.activeElement!==modIn)return;e.preventDefault();spin(e.deltaY<0?1:-1,e.shiftKey?10:1)},{passive:false});
+$('spinUp').onclick=()=>spin(1,1);$('spinDn').onclick=()=>spin(-1,1);
+$('modOk').onclick=()=>commitModify(true);$('modRebuild').onclick=()=>commitModify(false);
+$('modCancel').onclick=()=>closeModify(false);$('modClose').onclick=()=>closeModify(false);
+$('modEq').onclick=()=>{commitModify(true);openEq()};
+$('modRef').onclick=()=>{const k=S.modKey,d=dimBy(k);restore(S.modSnap);solve();setDriven(k,!d.driven);S.modSnap=snapshot();fillModify();render()};
+$('modName').addEventListener('change',e=>{const err=renameDim(S.modKey,e.target.value);if(err){toast(err);fillModify()}else{S.modSnap=snapshot();fillModify();toast('Cota renomeada; equações que a usavam foram atualizadas.')}});
+$('modName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur()}});
+// arrastar a caixa
+$('modHead').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const md=$('modify'),sx=e.clientX-md.offsetLeft,sy=e.clientY-md.offsetTop;
+  const mv=ev=>{modPinned=[ev.clientX-sx,ev.clientY-sy];md.style.left=modPinned[0]+'px';md.style.top=modPinned[1]+'px'};
+  const up=()=>{document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up)};
+  document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up)});
+
+/* ---------- sugestões ao digitar (variáveis, cotas, funções) ---------- */
+let taEl=null,taFor=null,taPre='';
+function showTA(inp,opt={}){
+  closeTA();const pos=inp.selectionStart??inp.value.length,before=inp.value.slice(0,pos);
+  const q=before.match(/"([^"]*)$/),w=before.match(/[\p{L}_][\p{L}\p{N}_@]*$/u);
+  let pre,quoted=false;if(q){pre=q[1];quoted=true;taPre=q[0]}else if(w){pre=w[0];taPre=pre}else return;
+  if(!quoted&&!opt.dimsOnly&&!before.trim().startsWith('=')&&inp===modIn)return;
+  const p=pre.toLowerCase(),out=[];
+  if(!opt.dimsOnly){
+    const gs=S.globals.filter(g=>g.name!==opt.self&&g.name.toLowerCase().startsWith(p)).map(g=>[quoted?`"${g.name}"`:g.name,'global · '+(S.gerr[g.name]?'erro':fmt(S.gv[g.name]))]);
+    if(gs.length)out.push(['Variáveis globais',gs]);}
+  const ds=S.dims.filter(d=>d.name!==opt.self&&(opt.dimsOnly?!d.eq&&!d.driven:true)&&d.name.toLowerCase().includes(p)).map(d=>[`"${d.name}"`,(d.driven?'acionada · ':'')+fmt(S.dv[d.key]??S.meas[d.key])]);
+  if(ds.length&&(quoted||p.length>=1))out.push(['Cotas',ds]);
+  if(!quoted&&!opt.dimsOnly){const fs=Object.keys(FN).filter(n=>n.startsWith(p)).map(n=>[n+'(',FNDESC[n]]);if(fs.length)out.push(['Funções',fs])}
+  const flat=out.flatMap(x=>x[1]);if(!flat.length||(flat.length===1&&flat[0][0]===pre))return;
+  taEl=document.createElement('div');taEl.className='ta';taFor=inp;
+  taEl.innerHTML=out.map(([gn,list])=>`<div class="grpn">${gn}</div>`+list.map(o=>`<button type="button" data-v="${esc(o[0])}">${esc(o[0])}<span>${esc(o[1])}</span></button>`).join('')).join('');
+  taEl.querySelector('button').classList.add('hi');
+  document.body.appendChild(taEl);const r=inp.getBoundingClientRect();taEl.style.left=r.left+'px';taEl.style.top=r.bottom+2+'px';
+  taEl.onmousedown=e=>{e.preventDefault();const b=e.target.closest('button');if(b)pickTA(b.dataset.v)};
+}
+function pickTA(v){const i=taFor,pos=i.selectionStart;const before=i.value.slice(0,pos-taPre.length),after=i.value.slice(pos);
+  i.value=before+v+after;const np=(before+v).length;i.setSelectionRange(np,np);closeTA();i.dispatchEvent(new Event('input',{bubbles:true}));closeTA()}
+function closeTA(){if(taEl){taEl.remove();taEl=null}}
+function taKey(e){
+  if(!taEl)return false;const bs=[...taEl.querySelectorAll('button')],cur=bs.findIndex(b=>b.classList.contains('hi'));
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();bs[cur]?.classList.remove('hi');const n=bs[(cur+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length];n.classList.add('hi');n.scrollIntoView({block:'nearest'});return true}
+  if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();pickTA(bs[cur].dataset.v);return true}
+  if(e.key==='Escape'){e.preventDefault();closeTA();return true}
+  return false;
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(taFor&&document.activeElement!==taFor)closeTA()},150));
+
+/* ---------- histórico ---------- */
+function snapshot(){return JSON.stringify({g:S.globals,d:S.dims,f:S.feats,fr:S.free,x:S.extraRels,v:S.variant})}
+function restore(s){const o=JSON.parse(s);S.globals=o.g;S.dims=o.d;S.feats=o.f;S.free=o.fr;S.extraRels=o.x;S.variant=o.v}
+function pushHist(s){if(s===snapshot())return;S.hist.push(s);if(S.hist.length>150)S.hist.shift();S.fut=[]}
+function undo(){if(!S.hist.length)return toast('Nada para desfazer');S.fut.push(snapshot());restore(S.hist.pop());afterHist();toast('Desfeito')}
+function redo(){if(!S.fut.length)return toast('Nada para refazer');S.hist.push(snapshot());restore(S.fut.pop());afterHist();toast('Refeito')}
+function afterHist(){if(S.modKey&&!dimBy(S.modKey)){$('modify').hidden=true;S.modKey=null}if(S.selDim&&!dimBy(S.selDim))S.selDim=null;solve();if(S.modKey){S.modSnap=snapshot();fillModify()}refreshAll()}
+
+/* ---------- CommandManager ---------- */
+const TABS=[
+ ['esboco','Esboço',[
+   {big:[['exit','Sair do esboço'],['dim','Cota inteligente']]},
+   {grid:[['line','Linha',['Linha','Linha de centro','Linha do ponto médio']],['rect','Retângulo de canto',['Retângulo de canto','Retângulo centralizado','Retângulo de 3 pontos','Paralelogramo']],['slot','Ranhura reta',['Ranhura reta','Ranhura reta pelo centro','Ranhura em arco de 3 pontos']],
+     ['circle','Círculo',['Círculo','Círculo perimetral']],['arc3','Arco de 3 pontos',['Arco por centro e pontos','Arco tangente','Arco de 3 pontos']],['point','Ponto'],
+     ['cline','Linha de centro'],['fillet','Filete de esboço',['Filete de esboço','Chanfro de esboço']],['construct','Geometria de construção']]},
+   {list:[['trim','Aparar entidades',['Aparar inteligente','Aparar até o mais próximo','Estender entidades']],['convert','Converter entidades'],['offset','Offset de entidades']]},
+   {list:[['mirror','Espelhar entidades'],['lpattern','Padrão linear de esboço',['Padrão linear de esboço','Padrão circular de esboço']],['move','Mover entidades',['Mover entidades','Copiar entidades','Girar entidades','Escalar entidades','Esticar entidades']]]},
+   {list:[['rel','Exibir/excluir relações'],['repair','Reparar esboço'],['snap','Snaps rápidos',['Ponto final e ponto de esboço','Ponto médio','Centro','Interseção','Tangente','Grade']]]},
+   {big:[['fully','Definir totalmente'],['eq','Equações']]}
+ ]],
+ ['cotas','Cotas e relações',[
+   {big:[['dim','Cota inteligente']]},
+   {list:[['dim','Cota horizontal'],['dim','Cota vertical'],['dim','Cota de comprimento de arco']]},
+   {list:[['showdim','Exibir cotas'],['dimname','Exibir nomes de cotas'],['eq','Equações']]},
+   {big:[['addrel','Adicionar relação'],['rel','Exibir/excluir relações'],['fully','Definir totalmente'],['repair','Reparar esboço']]}
+ ]],
+ ['marc','Marcenaria',[
+   {big:[['hole','Furo'],['holerow','Furação em linha'],['holecirc','Furação circular']]},
+   {list:[['slot','Rasgo oblongo'],['pocket','Rebaixo'],['blind','Furo cego']]},
+   {list:[['fillet','Arredondamento'],['chamfer','Chanfro'],['offset','Offset de contorno']]},
+   {list:[['lpattern','Padrão linear'],['cpattern','Padrão circular'],['mirror','Espelhar']]}
+ ]],
+ ['aval','Avaliar',[
+   {big:[['measure','Medir'],['area','Propriedades da peça'],['check','Verificar contorno']]}
+ ]],
+ ['prod','Produto',[
+   {big:[['eq','Equações'],['variant','Tabela de variantes'],['genv','Gerar variantes'],['updv','Atualizar variantes']]},
+   {big:[['save','Salvar peça'],['rebuild','Reconstruir']]}
+ ]]
+];
+const PROMPT={line:'Linha: clique para o ponto inicial. Relações inferidas aparecem tracejadas.',rect:'Retângulo: clique no primeiro canto e depois no oposto.',slot:'Ranhura: centro do arco inicial, centro do arco final, largura.',circle:'Círculo: centro e raio.',arc3:'Arco: ponto inicial, ponto final e um ponto no arco.',point:'Ponto: clique para posicionar.',cline:'Linha de centro: clique dois pontos.',fillet:'Filete: selecione dois segmentos que se encontram; informe o raio.',dim:'Cota inteligente: clique numa linha, no arco ou na ranhura. Se a geometria já estiver definida, a cota pode entrar como acionada (referência).',trim:'Aparar: arraste o cursor sobre os trechos a remover.',offset:'Offset: selecione o contorno e informe a distância.',mirror:'Espelhar: selecione entidades e uma linha de centro.',move:'Mover: arraste entidades; só os graus de liberdade livres (azul) se movem.',hole:'Furo: posição e diâmetro.',holerow:'Furação em linha: afastamento, passo e quantidade aceitam fórmula (duplo clique nas cotas).',measure:'Medir: selecione entidades para ver distâncias.'};
+const IDLE='Selecione entidades ou cotas. Duplo clique numa cota abre Modificar: digite um número ou “=” e uma equação.';
+function setPrompt(t){$('prompt').textContent=t}
+function renderTabs(){
+  $('tabs').innerHTML=TABS.map(([id,n])=>`<button role="tab" aria-selected="${S.tab===id}" data-tab="${id}">${n}</button>`).join('')+`<span class="spacer"></span><span class="hint">D cota · F enquadrar · Del excluir cota · Esc seleção · Ctrl+Z / Ctrl+Y · Ctrl+B</span>`;
+  const tab=TABS.find(t=>t[0]===S.tab)[2];
+  const btn=(it,mode)=>{const [icn,lab,fl]=it,on=S.tool===icn||(icn==='showdim'&&S.showDim)||(icn==='dimname'&&S.showNames)?' on':'';const car=fl?`<span class="car" data-fly="${esc(JSON.stringify(fl))}" data-icn="${icn}">▼</span>`:'';
+    if(mode==='big')return `<button class="big${on}" data-cmd="${icn}" data-label="${esc(lab)}">${ic(icn)}<span>${esc(lab)}</span></button>`;
+    if(mode==='grid')return `<span class="wrapbtn"><button class="ico${on}" data-cmd="${icn}" data-label="${esc(lab)}" title="${esc(lab)}">${ic(icn)}</button>${car}</span>`;
+    return `<span class="wrapbtn"><button class="sm${on}" data-cmd="${icn}" data-label="${esc(lab)}">${ic(icn,16)}${esc(lab)}</button>${car}</span>`};
+  $('ribbon').innerHTML=tab.map(g=>g.big?`<div class="grp">${g.big.map(i=>btn(i,'big')).join('')}</div>`:g.grid?`<div class="grp"><div class="icogrid">${g.grid.map(i=>btn(i,'grid')).join('')}</div></div>`:`<div class="grp"><div class="stack">${g.list.map(i=>btn(i,'sm')).join('')}</div></div>`).join('');
+}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){S.tab=b.dataset.tab;renderTabs()}});
+$('ribbon').addEventListener('click',e=>{const c=e.target.closest('.car');if(c){openFly(c,JSON.parse(c.dataset.fly),c.dataset.icn);return}
+  const b=e.target.closest('[data-cmd]');if(b)runCmd(b.dataset.cmd,b.dataset.label)});
+function openFly(anchor,items,icn){closeFly();const r=anchor.getBoundingClientRect();const f=document.createElement('div');f.className='fly';f.id='fly';
+  f.style.left=r.left-20+'px';f.style.top=r.bottom+2+'px';f.innerHTML=items.map(t=>`<button data-l="${esc(t)}">${ic(icn,16)}${esc(t)}</button>`).join('');document.body.appendChild(f);
+  f.onclick=e=>{const b=e.target.closest('button');if(b){runCmd(icn,b.dataset.l);closeFly()}};setTimeout(()=>document.addEventListener('click',closeFly,{once:true}))}
+function closeFly(){const f=$('fly');if(f)f.remove()}
+function setTool(c,label){S.tool=c;cv.classList.toggle('cross',c!=='select'&&c!=='dim');cv.classList.toggle('dimtool',c==='dim');setPrompt(c==='select'?IDLE:PROMPT[c]||`${label}: selecione as entidades.`);renderTabs();render()}
+function runCmd(c,label){
+  if(c==='eq'){openEq();return}
+  if(c==='exit'){toast(S.geomErr.length?'Não é possível sair: '+S.geomErr[0]:S.state==='over'?'O esboço está sobredefinido. Repare antes de sair.':`Esboço resolvido (${stateText().t.toLowerCase()}), recursos aplicados, contorno válido.`);return}
+  if(c==='save'){toast('Peça salva · área e furação recalculadas · encaixes marcados como desatualizados.');return}
+  if(c==='rebuild'){solve();refreshAll();toast(S.geomErr.length?'Reconstruído com erro: '+S.geomErr[0]:'Reconstruído');return}
+  if(c==='fully'){fullyDefine();return}
+  if(c==='repair'){S.ptab='pm';S.sel=null;S.selDim=null;S.pmMode='repair';renderPM();render();return}
+  if(c==='rel'){S.ptab='pm';S.sel=null;S.selDim=null;S.pmMode='rels';renderPM();render();return}
+  if(c==='addrel'){S.ptab='pm';S.pmMode=null;renderPM();toast('Selecione uma entidade para ver as relações possíveis.');return}
+  if(c==='showdim'){S.showDim=!S.showDim;renderHud();renderTabs();render();return}
+  if(c==='dimname'){S.showNames=!S.showNames;renderHud();renderTabs();render();return}
+  if(['variant','genv','updv'].includes(c)){S.ptab='cfg';renderPM();toast(c==='genv'?'Gerar variantes: cria Poltrona Lótus P e G como produtos independentes.':c==='updv'?'Atualizar variantes: compara com o produto-base antes de sobrescrever.':'Tabela de variantes aberta no painel Configurações.');return}
+  if(c==='check'){toast(S.geomErr.length?'Contorno inválido: '+S.geomErr.join(' · '):'Contorno fechado · sem auto-interseções · recortes internos ao contorno · peça válida.');return}
+  if(c==='area'){const g=geo();toast(`Área ${fmt(g.area/1e6,4)} m² · ${fmt(g.L)} × ${fmt(g.P)} mm`);return}
+  setTool(c,label);
+}
+function fullyDefine(){
+  const snap=snapshot();let n=0;
+  [...S.active].filter(r=>!(r in S.by)).forEach(r=>{
+    const d=S.dims.find(x=>x.role===r);
+    if(d){d.driven=false;d.eq=false;d.expr=num(Math.round(S.G[r]*100)/100)}
+    else{const t=DIM_TPL.find(x=>x.role===r);S.dims.push({...t,name:nameTaken(t.name)?nextDimName():t.name,expr:num(Math.round(S.G[r]*100)/100),eq:false,driven:false})}
+    n++});
+  solve();pushHist(snap);refreshAll();
+  toast(n?`Definir totalmente: ${n} cota${n>1?'s':''} adicionada${n>1?'s':''} ou tornada${n>1?'s':''} acionadora${n>1?'s':''}.${S.state==='over'?' Ainda há conflitos: use Reparar esboço.':''}`:S.state==='over'?'Nada a adicionar, mas há conflitos: use Reparar esboço.':'O esboço já está totalmente definido.');
+}
+
+/* ---------- barra rápida e HUD ---------- */
+$('qa').innerHTML=[['save','Salvar (Ctrl+S)'],['undo','Desfazer (Ctrl+Z)'],['redo','Refazer (Ctrl+Y)'],['rebuild','Reconstruir (Ctrl+B)'],['eq','Equações'],['gear','Opções']].map(([i,t])=>`<button data-q="${i}" title="${t}">${ic(i,17)}</button>`).join('');
+$('qa').onclick=e=>{const b=e.target.closest('[data-q]');if(!b)return;const q=b.dataset.q;q==='undo'?undo():q==='redo'?redo():q==='gear'?toast('Opções: setas na caixa Modificar mudam 1 mm (Shift 10 mm, Alt 0,1 mm).'):runCmd(q)};
+function renderHud(){$('hud').innerHTML=[['fit','Ajustar à tela (F)'],['zoomA','Zoom por área'],0,['normal','Normal a'],0,['showrel','Exibir relações',S.showRel],['showdim','Exibir cotas',S.showDim],['dimname','Exibir nomes de cotas',S.showNames],['grid','Grade / snaps']].map(x=>x?`<button data-h="${x[0]}" title="${x[1]}" class="${x[2]?'on':''}">${ic(x[0],18)}</button>`:'<span class="sep"></span>').join('')}
+$('hud').onclick=e=>{const b=e.target.closest('[data-h]');if(!b)return;const h=b.dataset.h;
+  if(h==='fit'||h==='normal'){fit();render()}else if(h==='showrel'){S.showRel=!S.showRel;renderHud();render()}else if(h==='showdim'||h==='dimname')runCmd(h);else toast(b.title+': não disponível nesta versão.')};
+$('exitCorner').onclick=()=>runCmd('exit');
+$('discard').onclick=()=>{if(!S.hist.length)return toast('Nada para descartar');const first=S.hist[0];S.fut=[];S.hist=[];restore(first);afterHist();toast('Alterações do esboço descartadas.')};
+$('closeEd').onclick=()=>toast(S.hist.length?`Há ${S.hist.length} alteração(ões) não salvas. Salve ou descarte antes de fechar.`:'Sem alterações pendentes.');
+
+/* ---------- painel esquerdo ---------- */
+function stateDot(c){return `<span class="dot" style="background:var(--${c})"></span>`}
+function renderPM(){
+  $('ptabs').innerHTML=[['tree','Árvore de recursos'],['pm','Propriedades'],['cfg','Configurações (variantes)']].map(([i,t])=>`<button role="tab" aria-selected="${S.ptab===i}" data-p="${i}" title="${t}">${ic(i,18)}</button>`).join('');
+  const b=$('pbody');
+  if(S.ptab==='tree'){
+    const g=geo(),pre=S.state==='under'?'(-) ':S.state==='over'?'(+) ':'';
+    b.innerHTML=`<div class="tree">
+      <div>${ic('mat')}<b>Lateral</b> <small>(Base) · rev 7</small></div>
+      <div class="t1" data-eqopen title="Duplo clique abre as equações">${ic('folder')}Equações <small>· ${S.globals.length} globais · ${S.dims.filter(d=>d.eq).length} equações</small></div>
+      ${S.globals.map(x=>`<div class="t2">${ic('eq',14)}${esc(x.name)} = ${esc(x.expr)} ${S.gerr[x.name]?'<small style="color:var(--over)">erro</small>':''}</div>`).join('')}
+      <div class="t1">${ic('mat')}MDF · 18 mm</div>
+      <div class="t1">${ic('plane')}Plano da peça</div>
+      <div class="t1">${ic('origin')}Origem</div>
+      <div class="t1 act">${ic('sketch')}${pre}Esboço1 <small>${S.state==='over'?'· sobredefinido':S.state==='under'?`· ${S.dof.length} GL`:''}</small></div>
+      ${S.feats.map(f=>`<div class="t1 ${f.state==='Ativo'?'':'sup'}" data-feat="${esc(f.name)}" title="Duplo clique alterna suprimir">${ic(f.name.startsWith('Rasgo')?'slot':'holerow')}${esc(f.name)} <small>· ${f.state==='Ativo'?(f.name.startsWith('Rasgo')?fmt(g.sl)+' × '+fmt(g.sw):g.holes.length+' furos'):'suprimido'}</small></div>`).join('')}
+      <div class="t1">${ic('fillet')}Arredondamento1 <small>· R${fmt(g.r)}</small></div>
+    </div>`;
+    b.querySelector('[data-eqopen]').ondblclick=openEq;
+    b.querySelectorAll('[data-feat]').forEach(el=>el.ondblclick=()=>toggleFeat(el.dataset.feat));return;
+  }
+  if(S.ptab==='cfg'){
+    b.innerHTML=`<div class="pm-head">${ic('cfg')}Variantes do produto</div><div class="cfg" style="padding:6px">
+      ${[['base','Poltrona Lótus (base)','L 600 · P 460'],['P','Poltrona Lótus P','L 520 · P 420'],['G','Poltrona Lótus G','L 700 · P 520']].map(([k,n,d])=>`<div class="${S.variant===k?'act':''}" data-v="${k}">${ic('variant',16)}<span>${n}<br><small class="note">${d}</small></span></div>`).join('')}
+      </div><div class="rb"><div class="btnrow"><button class="btn" data-c="genv">Gerar variantes</button><button class="btn" data-c="updv">Atualizar variantes</button></div>
+      <div class="note">Duplo clique ativa a variante: L e P mudam, e toda cota com equação acompanha.</div></div>`;
+    b.querySelectorAll('[data-v]').forEach(d=>d.ondblclick=()=>setVariant(d.dataset.v));
+    b.querySelectorAll('[data-c]').forEach(d=>d.onclick=()=>runCmd(d.dataset.c));return;
+  }
+  if(S.selDim&&dimBy(S.selDim)){renderDimPM(b);return}
+  if(S.pmMode==='repair'){renderRepair(b);return}
+  if(!S.sel||S.pmMode==='rels'){renderRels(b);return}
+  renderEntPM(b);
+}
+function renderPMLight(){if(S.ptab==='pm'&&S.selDim&&!document.activeElement.closest?.('#pbody')){renderPM()}}
+function renderDimPM(b){
+  const d=dimBy(S.selDim),v=S.dv[d.key]??S.meas[d.key],err=S.derr[d.key]||(S.conf.has(d.key)?'Sobredefine o esboço':''),users=usersOf(d.name);
+  const ef=d.role?null:EF[d.ent];
+  const controls=d.role?`Dirige: <b>${RN_ROLE[d.role]}</b>`:ef?`Mede: <b>${ENT[d.ent].n}</b>${d.driven?'':S.conf.has(d.key)?' · em conflito':` · dirige ${RN_ROLE[Object.keys(S.by).find(r=>S.by[r]===d.key)]||'—'}`}`:'';
+  b.innerHTML=`<div class="pm-head">${ic('dim')}Cota<span class="sp"></span><span class="okx"><button title="OK" id="pmOk">${ic('okk',16)}</button></span></div>
+   <details class="roll" open><summary>Valor principal</summary><div class="rb">
+     <div class="pv"><label for="pmName">Nome</label><div class="row"><input id="pmName" value="${esc(d.name.split('@')[0])}"><span class="suf">@${esc(featOf(d))}</span></div></div>
+     <div class="pv"><label for="pmVal">Valor ou equação</label><div class="row"><input id="pmVal" class="${err?'err':''}" value="${esc(d.driven?fmt(S.meas[d.key]):d.eq?'= '+d.expr:fmt(litVal(d.expr),6))}" ${d.driven?'disabled':''} spellcheck="false" autocomplete="off"><span class="suf">${d.unit==='un'?'un':'mm'}</span></div></div>
+     <div class="info">${d.eq&&!d.driven?'<b style="color:var(--ir)">Σ</b>':''}Avalia para <b class="code">${fmt(v,3)}</b></div>
+     ${err?`<div class="bad-box">${esc(err)}</div>`:''}
+     <label class="chk"><input type="checkbox" id="pmDrv" ${d.driven?'checked':''}>Cota acionada (referência)</label>
+     <div class="note">${controls}</div>
+     <div class="note">Use em equações como <span class="code">"${esc(d.name)}"</span></div>
+     ${users.length?`<div class="note">Usada por: ${users.map(u=>`<span class="code">${esc(u)}</span>`).join(' ')}</div>`:''}
+     <div class="btnrow"><button class="btn" id="pmMod">Modificar…</button><button class="btn" id="pmEq">Equações…</button><button class="btn" id="pmDel">Excluir</button></div>
+   </div></details>
+   <details class="roll"><summary>Comentário</summary><div class="rb"><div class="pv"><input id="pmDesc" value="${esc(d.desc||'')}" placeholder="Descrição da cota"></div></div></details>
+   ${dimListHTML()}`;
+  $('pmOk').onclick=()=>{S.selDim=null;renderPM();render()};
+  $('pmName').onchange=e=>{const er=renameDim(d.key,e.target.value);if(er){toast(er);renderPM()}};
+  const pv=$('pmVal');
+  pv.addEventListener('input',()=>showTA(pv,{dims:true,self:d.name}));
+  pv.addEventListener('keydown',e=>{if(taKey(e))return;if(e.key==='Enter'){e.preventDefault();pv.dispatchEvent(new Event('change'))}});
+  pv.onchange=()=>{closeTA();const snap=snapshot();const er=applyModify(d.key,pv.value);if(er){restore(snap);solve();toast(er);refreshAll();return}pushHist(snap);refreshAll()};
+  $('pmDrv').onchange=e=>setDriven(d.key,e.target.checked);
+  $('pmMod').onclick=()=>openModify(d.key);$('pmEq').onclick=openEq;$('pmDel').onclick=()=>deleteDim(d.key);
+  $('pmDesc').onchange=e=>{const s=snapshot();dimBy(d.key).desc=e.target.value;pushHist(s)};
+  bindDimList(b);
+}
+function dimListHTML(){
+  return `<details class="roll" open><summary>Cotas do esboço <span class="note" style="font-weight:400">· ${S.dims.length}</span></summary><div class="rb"><div class="dimlist">${S.dims.filter(dimVisible).map(d=>{const v=S.dv[d.key]??S.meas[d.key];const red=S.derr[d.key]||S.conf.has(d.key);
+    return `<button data-dk="${d.key}" class="${S.selDim===d.key?'sel':''} ${red?'red':''} ${d.driven?'drv':''}" title="${esc(d.eq?d.name+' = '+d.expr:d.name)}"><span>${d.eq&&!d.driven?'<span class="s">Σ</span> ':''}${esc(d.name)}</span><span>${d.driven?'('+fmt(v)+')':fmt(v)}</span></button>`}).join('')}</div>
+    <div class="note">Clique para selecionar · duplo clique para modificar.</div></div></details>`;
+}
+function bindDimList(b){b.querySelectorAll('[data-dk]').forEach(x=>{x.onclick=()=>{S.selDim=x.dataset.dk;S.sel=null;renderPM();render()};x.ondblclick=()=>openModify(x.dataset.dk)})}
+function renderRels(b){
+  const all=Object.entries(ENT).flatMap(([id,e])=>e.rel.map(r=>({t:r[0],n:r[1],e:e.n})));
+  b.innerHTML=`<div class="pm-head">${ic('rel')}Exibir/excluir relações</div>
+   <details class="roll" open><summary>Relações</summary><div class="rb">
+     <div class="lst">${all.map(r=>`<div>${ic(r.t,15)}${esc(r.n)} <small class="note">· ${esc(r.e)}</small></div>`).join('')}
+       ${S.extraRels.map((r,i)=>`<div class="${r.conflict?'bad':''}">${ic(r.type,15)}${RN[r.type]}${i} <small class="note">· ${ENT[r.ent].n}${r.conflict?' · em conflito':''}</small><button class="x" data-xr="${i}" title="Excluir relação">✕</button></div>`).join('')}</div>
+     <div class="info">${stateDot(stateText().c)}${stateText().t}</div>
+     <div class="note">As relações base fazem parte do contorno. Relações adicionadas podem ser excluídas (✕).</div></div></details>
+   ${dimListHTML()}`;
+  b.querySelectorAll('[data-xr]').forEach(x=>x.onclick=()=>delRel(+x.dataset.xr));bindDimList(b);
+}
+function renderRepair(b){
+  const conf=S.dims.filter(d=>S.conf.has(d.key)),rc=S.extraRels.map((r,i)=>[r,i]).filter(([r])=>r.conflict),errs=S.dims.filter(d=>S.derr[d.key]&&!S.conf.has(d.key));
+  b.innerHTML=`<div class="pm-head">${ic('repair')}Reparar esboço</div><div class="rb">
+    <div class="state ${stateText().c}">${stateDot(stateText().c)}<b>${stateText().t}</b></div>
+    ${conf.map(d=>`<div class="repl"><b style="color:var(--over)">${esc(d.name)} sobredefine</b><span class="note">Mede ${ENT[d.ent]?.n||''}, que já está definida por outras cotas.</span><div class="btnrow"><button class="btn sm" data-drv="${d.key}">Tornar acionada</button><button class="btn sm" data-del="${d.key}">Excluir cota</button></div></div>`).join('')}
+    ${rc.map(([r,i])=>`<div class="repl"><b style="color:var(--over)">${RN[r.type]} em ${ENT[r.ent].n}</b><span class="note">Conflita com as cotas do chanfro (D4 e D5).</span><div class="btnrow"><button class="btn sm" data-xr="${i}">Excluir relação</button></div></div>`).join('')}
+    ${errs.map(d=>`<div class="repl"><b style="color:var(--over)">${esc(d.name)}</b><span class="errtxt">${esc(S.derr[d.key])}</span><div class="btnrow"><button class="btn sm" data-mod="${d.key}">Modificar…</button></div></div>`).join('')}
+    ${S.dof.map(r=>`<div class="repl"><b style="color:var(--under)">Livre: ${RN_ROLE[r]}</b><span class="note">Sem cota acionadora. Pode ser arrastado no desenho.</span></div>`).join('')}
+    ${S.dof.length?`<button class="btn" data-fully>Definir totalmente (${S.dof.length})</button>`:''}
+    ${!conf.length&&!rc.length&&!errs.length&&!S.dof.length?'<div class="note">Nenhum problema encontrado.</div>':''}
+  </div>`;
+  b.querySelectorAll('[data-drv]').forEach(x=>x.onclick=()=>{setDriven(x.dataset.drv,true);S.pmMode='repair';renderPM()});
+  b.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{deleteDim(x.dataset.del);S.pmMode='repair';renderPM()});
+  b.querySelectorAll('[data-xr]').forEach(x=>x.onclick=()=>{delRel(+x.dataset.xr);S.pmMode='repair';renderPM()});
+  b.querySelectorAll('[data-mod]').forEach(x=>x.onclick=()=>openModify(x.dataset.mod));
+  const f=b.querySelector('[data-fully]');if(f)f.onclick=()=>{fullyDefine();S.pmMode='repair';renderPM()};
+}
+function renderEntPM(b){
+  const E=ENT[S.sel],g=geo(),p=g.pts,free=freeOf(S.sel),over=S.confEnts.has(S.sel);
+  const seg={l1:[p.A,p.B],l2:[p.B,p.C],l3:[p.Dp,p.E],l4:[p.E,p.F],l5:[p.F,p.A],c1:[[g.L/2,-25],[g.L/2,g.P+25]]}[S.sel];
+  let params='';
+  if(seg){const len=Math.hypot(seg[1][0]-seg[0][0],seg[1][1]-seg[0][1]);let ang=Math.atan2(seg[1][1]-seg[0][1],seg[1][0]-seg[0][0])*180/Math.PI;if(ang<0)ang+=180;
+    params=`<details class="roll" open><summary>Parâmetros (medidos)</summary><div class="rb">
+      <label class="fld"><span class="lbl">${ic('dim',15)}</span><input value="${fmt(len)}" disabled><span class="u">mm</span></label>
+      <label class="fld"><span class="lbl">∠</span><input value="${fmt(ang)}" disabled><span class="u">graus</span></label>
+      ${[['X₁',seg[0][0]],['Y₁',seg[0][1]],['X₂',seg[1][0]],['Y₂',seg[1][1]]].map(([n,v])=>`<label class="fld"><span class="lbl note">${n}</span><input value="${fmt(v)}" disabled><span class="u">mm</span></label>`).join('')}
+      <div class="note">A geometria é dirigida pelas cotas. Para mudar, edite a cota ou arraste se houver grau de liberdade livre.</div></div></details>`}
+  else if(S.sel==='a1')params=`<details class="roll" open><summary>Parâmetros (medidos)</summary><div class="rb"><label class="fld"><span class="lbl note">Xc</span><input value="${fmt(p.O[0])}" disabled><span class="u">mm</span></label><label class="fld"><span class="lbl note">Yc</span><input value="${fmt(p.O[1])}" disabled><span class="u">mm</span></label><label class="fld"><span class="lbl note">R</span><input value="${fmt(g.r)}" disabled><span class="u">mm</span></label></div></details>`;
+  else if(S.sel==='s1')params=`<details class="roll" open><summary>Parâmetros da ranhura</summary><div class="rb"><div class="note">Comprimento ${fmt(g.sl)} mm · largura ${fmt(g.sw)} mm · centro (${fmt(g.slot.c[0])}; ${fmt(g.slot.c[1])})</div></div></details>`;
+  else if(S.sel==='h')params=`<details class="roll" open><summary>Parâmetros da furação</summary><div class="rb"><div class="note">${g.holes.length} furos Ø${fmt(g.hd)} · passo ${fmt(g.pi)} · início (${fmt(g.hx)}; ${fmt(g.hy)})</div></div></details>`;
+  const ctrl=S.dims.filter(d=>(ENTR[S.sel]||[]).includes(d.role)||d.ent===S.sel);
+  b.innerHTML=`<div class="pm-head">${ic(S.sel==='s1'?'slot':S.sel==='a1'?'arc3':S.sel==='c1'?'cline':S.sel==='h'?'holerow':'line')}${E.t} · ${E.n}<span class="sp"></span><span class="okx"><button title="OK" id="pmOk">${ic('okk',16)}</button></span></div>
+   <details class="roll" open><summary>Relações existentes</summary><div class="rb">
+     <div class="lst">${E.rel.map((r,i)=>`<div class="${i===0?'act':''}">${ic(r[0],15)}${esc(r[1])}</div>`).join('')}${S.extraRels.map((r,i)=>r.ent===S.sel?`<div class="${r.conflict?'bad':''}">${ic(r.type,15)}${RN[r.type]}${i}${r.conflict?' (conflito)':''}<button class="x" data-xr="${i}">✕</button></div>`:'').join('')}</div>
+     <div class="info">${stateDot(over?'over':free.length?'under':'full')}${over?'Sobredefinida':free.length?`Subdefinida · livre: ${free.map(r=>RN_ROLE[r]).join(', ')}`:'Totalmente definida'}</div></div></details>
+   <details class="roll" open><summary>Adicionar relações</summary><div class="rb"><div class="relbtns">${E.adds.map(r=>`<button data-rel="${r}">${ic(r,15)}${RN[r]}</button>`).join('')}</div></div></details>
+   ${ctrl.length?`<details class="roll" open><summary>Cotas que controlam</summary><div class="rb"><div class="dimlist">${ctrl.map(d=>`<button data-dk="${d.key}" class="${S.derr[d.key]||S.conf.has(d.key)?'red':''} ${d.driven?'drv':''}"><span>${d.eq&&!d.driven?'<span class="s">Σ</span> ':''}${esc(d.name)}</span><span>${fmt(S.dv[d.key]??S.meas[d.key])}</span></button>`).join('')}</div>${EF[S.sel]?'<button class="btn" id="pmAddDim">Adicionar cota nesta entidade</button>':''}</div></details>`:''}
+   ${params}`;
+  b.querySelectorAll('[data-rel]').forEach(x=>x.onclick=()=>addRel(x.dataset.rel));
+  b.querySelectorAll('[data-xr]').forEach(x=>x.onclick=()=>delRel(+x.dataset.xr));
+  bindDimList(b);const ad=$('pmAddDim');if(ad)ad.onclick=()=>addDimOn(S.sel);
+  $('pmOk').onclick=()=>{S.sel=null;renderPM();render()};
+}
+function addRel(r){
+  if(S.sel==='l4'&&(r==='hz'||r==='vt')){const snap=snapshot();S.extraRels.push({ent:'l4',type:r,conflict:true});solve();pushHist(snap);refreshAll();toast(`${RN[r]} em Linha4 conflita com as cotas D4 e D5. O esboço ficou sobredefinido: use Reparar esboço.`);return}
+  if(r==='fix'){toast(`Fixo em ${ENT[S.sel].n} travaria a geometria contra as equações; nesta versão use cotas para definir.`);return}
+  toast(`${RN[r]}: relação já implícita ou redundante para ${ENT[S.sel].n}. O solver a tolera sem sobredefinir.`);
+}
+function delRel(i){const snap=snapshot();S.extraRels.splice(i,1);solve();pushHist(snap);refreshAll();toast('Relação excluída.')}
+function toggleFeat(name){const snap=snapshot();const f=S.feats.find(x=>x.name===name);f.state=f.state==='Ativo'?'Suprimido':'Ativo';solve();pushHist(snap);refreshAll();toast(`${name} ${f.state==='Ativo'?'ativado':'suprimido'}.`)}
+$('ptabs').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b){S.ptab=b.dataset.p;renderPM()}});
+$('ctx').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.rel)addRel(b.dataset.rel);else if(b.dataset.act==='dim')addDimOn(S.sel)});
+
+/* ---------- painel direito ---------- */
+function stateText(){
+  if(S.state==='over')return{c:'over',t:'Sobredefinido',d:'Há cota ou relação redundante em conflito. Clique para abrir o Reparar esboço.'};
+  if(S.state==='under')return{c:'under',t:`Subdefinido · ${S.dof.length} GL`,d:`Livre: ${S.dof.map(r=>RN_ROLE[r]).join(', ')}. A geometria azul pode ser arrastada.`};
+  return{c:'full',t:'Totalmente definido',d:'Todas as medidas vêm de cotas. Mude as cotas ou as equações e a peça segue.'};
+}
+function renderRight(){
+  const g=geo(),st=stateText(),vn={base:'Base',P:'Lótus P',G:'Lótus G'};
+  const nErr=Object.keys(S.gerr).length+Object.keys(S.derr).length;
+  $('right').innerHTML=`<div class="pbody">
+   <div class="sec"><h4>Estado do esboço</h4><div class="state ${st.c}">${stateDot(st.c)}<b>${st.t}</b></div><div class="note">${st.d}</div>
+     ${S.geomErr.length?`<div class="bad-box">${S.geomErr.map(esc).join('<br>')}<br>Mantida a última geometria válida.</div>`:''}</div>
+   <div class="sec"><h4>Variáveis globais <span><button class="btn sm" id="rEq">Σ Equações</button></span></h4>
+     <div class="selrow"><span class="note">Variante</span><select id="rVar">${Object.keys(vn).map(k=>`<option value="${k}" ${S.variant===k?'selected':''}>${vn[k]}</option>`).join('')}</select></div>
+     <table class="ptab">${S.globals.map(x=>{const lit=isLit(x.expr),e=S.gerr[x.name];return `<tr><td>${esc(x.name)}</td><td>${lit?`<input data-g="${esc(x.name)}" value="${esc(fmt(litVal(x.expr),6))}" aria-label="${esc(x.name)}">`:e?`<span class="e" title="${esc(e)}">erro</span>`:`<span class="x" title="= ${esc(x.expr)}">= ${fmt(S.gv[x.name],2)}</span>`}</td><td class="d">${esc(x.desc||'')}</td></tr>`}).join('')}</table>
+     <div class="note">${nErr?`<span style="color:var(--over)">${nErr} item(ns) com erro</span> · `:''}Usadas em 4 peças: Lateral (2), Assento, Encosto, Travessa.</div></div>
+   <div class="sec"><h4>Peça</h4>
+     <div class="kv"><span>Material</span><span>MDF</span><span>Espessura</span><span>${fmt(S.gv.esp??18)} mm</span><span>Quantidade</span><span>2</span><span>Giro</span><span>0° / 90°</span><span>Espelho</span><span>sim</span></div></div>
+   <div class="sec"><h4>Saída para o encaixe</h4>
+     <div class="kv"><span>w × h</span><span>${fmt(g.L)} × ${fmt(g.P)}</span><span>Área</span><span>${fmt(g.area/1e6,4)} m²</span><span>Furos (FURO_${fmt(g.hd)})</span><span>${featActive('Furação em linha1')?g.holes.length:0}</span><span>Recortes internos</span><span>${featActive('Rasgo1')?1:0}</span><span>Erro de corda</span><span>≤ 0,05 mm</span></div>
+     <div class="warn">2 encaixes usam esta peça (rev 6). Serão marcados para reencaixe ao salvar.</div></div>
+  </div>`;
+  $('right').querySelectorAll('[data-g]').forEach(i=>{
+    i.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();const v=litVal(i.value.replace(',','.'))||0;i.value=fmt(v+(e.key==='ArrowUp'?1:-1)*(e.shiftKey?10:1),3);i.dispatchEvent(new Event('change'))}});
+    i.addEventListener('change',()=>{const g=S.globals.find(x=>x.name===i.dataset.g);let v;try{v=evaluate(i.value,()=>{throw Error('Somente número aqui; fórmulas vão no diálogo de equações')})}catch(e){i.classList.add('err');toast(`${g.name}: ${e.message}`);return}
+      const snap=snapshot();g.expr=num(v);solve();pushHist(snap);refreshAll();const ni=$('right').querySelector(`[data-g="${g.name}"]`);ni&&ni.focus()})});
+  $('rVar').onchange=e=>setVariant(e.target.value);$('rEq').onclick=openEq;
+}
+function setVariant(k){const snap=snapshot();S.variant=k;const L=S.globals.find(x=>x.name==='L'),P=S.globals.find(x=>x.name==='P');if(L)L.expr=VARS[k].L;if(P)P.expr=VARS[k].P;solve();pushHist(snap);fit();refreshAll();toast(`Variante ${k==='base'?'base':'Lótus '+k} ativa · cotas com equação recalculadas`)}
+
+/* ---------- status ---------- */
+function renderStatus(){const st=stateText();$('stchip').innerHTML=`${stateDot(st.c)}${st.t}${st.c==='over'?' ⚠':''}`}
+$('stchip').onclick=()=>runCmd('repair');
+
+/* ---------- diálogo de equações ---------- */
+let eqSnap=null;
+function openEq(){if(S.modKey)closeModify(true);eqSnap=snapshot();$('eqModal').hidden=false;renderEq();setTimeout(()=>{const i=$('eqTable').querySelector('input[data-f="expr"]');i&&i.focus()},0)}
+function closeEq(){$('eqModal').hidden=true;closeTA()}
+$('eqX').onclick=()=>{restore(eqSnap);solve();closeEq();refreshAll()};
+$('eqCancel').onclick=$('eqX').onclick;
+$('eqOk').onclick=()=>{pushHist(eqSnap);closeEq();refreshAll();toast('Equações aplicadas · modelo reconstruído')};
+document.querySelectorAll('.vb[data-view]').forEach(b=>b.onclick=()=>{S.view=b.dataset.view;document.querySelectorAll('.vb[data-view]').forEach(x=>x.setAttribute('aria-pressed',x===b));renderEq()});
+$('eqFilter').oninput=renderEq;
+$('angU').onchange=e=>{ANG=e.target.value;solve();renderEq();refreshAll(true)};
+const evTxt=(v,u)=>!Number.isFinite(v)?'—':u==='un'||u===''?fmt(v,3):fmt(v,3)+'mm';
+function renderEq(){
+  const f=$('eqFilter').value.trim().toLowerCase(),ok=n=>!f||n.toLowerCase().includes(f),ord=S.view==='ord';
+  const NO=i=>ord?`<td class="no">${i??''}</td>`:'';const cols=ord?6:5;
+  const gRow=(g,i)=>{const e=S.gerr[g.name];return `<tr class="${e?'bad':''}" data-row="g:${esc(g.name)}">${NO(i)}<td class="nm"><input data-kind="g" data-f="name" data-id="${esc(g.name)}" value="&quot;${esc(g.name)}&quot;" aria-label="Nome da variável"></td>
+    <td class="vl"><div class="vlw"><b>=</b><input data-kind="g" data-f="expr" data-id="${esc(g.name)}" value="${esc(g.expr)}" spellcheck="false" autocomplete="off" aria-label="Valor ou equação de ${esc(g.name)}"></div></td>
+    <td class="ev">${e?esc(e):evTxt(S.gv[g.name],g.unit)}</td><td><input data-kind="g" data-f="desc" data-id="${esc(g.name)}" value="${esc(g.desc||'')}" aria-label="Comentário"></td><td class="del"><button data-delg="${esc(g.name)}" title="Excluir variável">✕</button></td></tr>`};
+  const dRow=(d,i)=>{const e=S.derr[d.key]||(S.conf.has(d.key)?'Sobredefine o esboço':'');return `<tr class="${e?'bad':''}" data-row="d:${d.key}">${NO(i)}<td class="nm nmt">"${esc(d.name)}"</td>
+    <td class="vl"><div class="vlw"><b>=</b><input data-kind="d" data-f="expr" data-id="${d.key}" value="${esc(d.expr)}" spellcheck="false" autocomplete="off" aria-label="Equação de ${esc(d.name)}"></div></td>
+    <td class="ev">${e?esc(e):evTxt(S.dv[d.key],d.unit)}</td><td><input data-kind="d" data-f="desc" data-id="${d.key}" value="${esc(d.desc||'')}" aria-label="Comentário"></td><td class="del"><button data-deld="${d.key}" title="Remover equação (mantém o valor)">✕</button></td></tr>`};
+  const pRow=d=>{const e=S.derr[d.key]||(S.conf.has(d.key)?'Sobredefine o esboço':'');const v=S.dv[d.key]??S.meas[d.key];return `<tr class="${e?'bad':''} ${d.driven?'drvr':''}" data-row="d:${d.key}">${NO()}<td class="nm nmt">"${esc(d.name)}"</td>
+    <td class="vl">${d.driven?`<span class="nmt">(${fmt(v,3)}) acionada</span>`:`<input data-kind="d" data-f="lit" data-id="${d.key}" value="${esc(fmt(litVal(d.expr),6))}" aria-label="Valor de ${esc(d.name)}">`}</td>
+    <td class="ev">${e?esc(e):evTxt(v,d.unit)}</td><td><input data-kind="d" data-f="desc" data-id="${d.key}" value="${esc(d.desc||'')}" aria-label="Comentário"></td><td class="del">${d.driven?'':`<button data-mkeq="${d.key}" title="Criar equação para esta cota">Σ</button>`}</td></tr>`};
+  const add=(t,kind)=>`<tr class="add">${NO()}<td class="nm"><input data-kind="${kind}" placeholder="${t}" aria-label="${t}" autocomplete="off"></td><td></td><td></td><td></td><td></td></tr>`;
+  const hd=t=>`<tr class="hd"><td colspan="${cols}">${t}</td></tr>`;
+  let h=`<tr>${ord?'<th>#</th>':''}<th>Nome</th><th>Valor / Equação</th><th>Avalia para</th><th>Comentários</th><th></th></tr>`;
+  const eqDims=S.dims.filter(d=>d.eq&&!d.driven);
+  if(ord){let i=1;h+=S.globals.filter(g=>ok(g.name)).map(g=>gRow(g,i++)).join('')+eqDims.filter(d=>ok(d.name)).map(d=>dRow(d,i++)).join('')}
+  else{
+    h+=hd('Variáveis globais')+S.globals.filter(g=>ok(g.name)).map(g=>gRow(g)).join('')+add('Adicionar variável global','newg');
+    h+=hd('Recursos')+S.feats.filter(x=>ok(x.name)).map(x=>`<tr data-row="f">${NO()}<td class="nm nmt">"${esc(x.name)}"</td><td class="vl"><div class="vlw"><b>=</b><select data-feat="${esc(x.name)}" aria-label="Estado de ${esc(x.name)}"><option ${x.state==='Ativo'?'selected':''}>Ativo</option><option ${x.state!=='Ativo'?'selected':''}>Suprimido</option></select></div></td><td class="ev">${x.state}</td><td></td><td></td></tr>`).join('');
+    h+=hd('Equações')+eqDims.filter(d=>ok(d.name)).map(d=>dRow(d)).join('')+add('Adicionar equação: digite o nome da cota','newd');
+    if(S.view==='dims')h+=hd('Cotas sem equação')+S.dims.filter(d=>(!d.eq||d.driven)&&ok(d.name)).map(pRow).join('');
+  }
+  $('eqTable').innerHTML=h;eqStat();
+}
+function eqStat(){const n=Object.keys(S.gerr).length+Object.keys(S.derr).length+S.conf.size;$('eqStat').innerHTML=n?`<span style="color:var(--over)">${n} item(ns) com erro (em vermelho)</span>`:'Sem erros'}
+function updateEvals(){
+  $('eqTable').querySelectorAll('tr[data-row]').forEach(tr=>{const [t,id]=tr.dataset.row.split(/:(.*)/s);const ev=tr.querySelector('.ev');if(!ev)return;
+    if(t==='g'){const g=S.globals.find(x=>x.name===id);if(!g)return;const e=S.gerr[id];tr.classList.toggle('bad',!!e);ev.textContent=e||evTxt(S.gv[id],g.unit)}
+    else if(t==='d'){const d=dimBy(id);if(!d)return;const e=S.derr[id]||(S.conf.has(id)?'Sobredefine o esboço':'');tr.classList.toggle('bad',!!e);ev.textContent=e||evTxt(S.dv[id]??S.meas[id],d.unit)}});
+  eqStat();
+}
+const eqT=$('eqTable');
+eqT.addEventListener('input',e=>{
+  const i=e.target,k=i.dataset.kind,f=i.dataset.f,id=i.dataset.id;if(!k)return;
+  if(k==='newd'){showTA(i,{dimsOnly:true});return}
+  if(k==='newg')return;
+  if(k==='g'){const g=S.globals.find(x=>x.name===id);if(!g)return;if(f==='expr')g.expr=i.value;else if(f==='desc'){g.desc=i.value;return}else return}
+  if(k==='d'){const d=dimBy(id);if(!d)return;if(f==='expr')d.expr=i.value;else if(f==='lit'){if(!isLit(i.value))return;d.expr=num(litVal(i.value))}else{d.desc=i.value;return}}
+  if(f==='expr'||f==='lit'){solve();updateEvals();if($('autoRb').checked)refreshAll(true);if(f==='expr')showTA(i,{self:k==='g'?id:dimBy(id).name})}
+});
+eqT.addEventListener('keydown',e=>{if(taKey(e))return;if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();e.target.dispatchEvent(new Event('change',{bubbles:true}))}});
+eqT.addEventListener('change',e=>{
+  const i=e.target;
+  if(i.dataset.feat){const f=S.feats.find(x=>x.name===i.dataset.feat);f.state=i.value;solve();renderEq();refreshAll(true);return}
+  if(i.dataset.kind==='g'&&i.dataset.f==='name'){const nn=i.value.replace(/"/g,'').trim();const g=S.globals.find(x=>x.name===i.dataset.id);if(!g||nn===g.name)return;
+    if(!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)||nameTaken(nn,g)){toast('Nome inválido ou já existente');renderEq();return}
+    renameRefs(g.name,nn,false);g.name=nn;solve();renderEq();refreshAll(true);return}
+  if(i.dataset.kind==='newg'){const nn=i.value.replace(/"/g,'').trim();if(!nn)return;
+    if(!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)||nameTaken(nn)){toast('Nome inválido ou já existente');i.value='';return}
+    S.globals.push({name:nn,expr:'0',desc:''});solve();renderEq();refreshAll(true);const ni=eqT.querySelector(`input[data-f="expr"][data-kind="g"][data-id="${CSS.escape(nn)}"]`);ni&&(ni.focus(),ni.select());return}
+  if(i.dataset.kind==='newd'){closeTA();const nn=i.value.replace(/"/g,'').trim().toLowerCase();if(!nn)return;const d=S.dims.find(x=>x.name.toLowerCase()===nn);
+    if(!d){toast('Cota não encontrada. Digite o nome completo, ex.: "D4@Esboço1"');return}
+    if(d.driven){toast('Cotas acionadas não recebem equação; só podem ser usadas do lado direito.');return}
+    d.eq=true;solve();renderEq();refreshAll(true);const ni=eqT.querySelector(`input[data-f="expr"][data-id="${d.key}"]`);ni&&(ni.focus(),ni.select());return}
+});
+eqT.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.delg){const n=b.dataset.delg,u=usersOf(n);S.globals=S.globals.filter(g=>g.name!==n);solve();renderEq();refreshAll(true);toast(`Variável ${n} excluída.${u.length?' Itens que a usavam agora mostram erro: '+u.join(', '):''}`)}
+  if(b.dataset.deld){const d=dimBy(b.dataset.deld);const v=S.dv[d.key]??S.meas[d.key];d.eq=false;d.expr=num(Math.round(v*1000)/1000);solve();renderEq();refreshAll(true);toast(`Equação de ${d.name} removida; valor ${fmt(v,3)} mantido.`)}
+  if(b.dataset.mkeq){const d=dimBy(b.dataset.mkeq);d.eq=true;S.view='eq';document.querySelectorAll('.vb[data-view]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.view==='eq'));renderEq();const ni=eqT.querySelector(`input[data-f="expr"][data-id="${d.key}"]`);ni&&(ni.focus(),ni.select())}
+});
+
+/* ---------- utilidades ---------- */
+let tt;function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>el.hidden=true,4200)}
+function refreshAll(keepEq){render();renderPM();renderRight();renderStatus();if(!keepEq&&!$('eqModal').hidden)renderEq()}
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,select,textarea')){if(e.key==='Escape'&&!$('eqModal').hidden&&!taEl)$('eqX').click();return}
+  if(e.code==='Space')space=true;
+  const k=e.key.toLowerCase();
+  if(e.ctrlKey||e.metaKey){if(k==='z'){e.preventDefault();undo()}else if(k==='y'){e.preventDefault();redo()}else if(k==='b'){e.preventDefault();runCmd('rebuild')}else if(k==='s'){e.preventDefault();runCmd('save')}return}
+  if(!$('ask').hidden){if(k==='escape')$('askCancel').click();if(k==='enter')$('askOk').click();return}
+  if(k==='escape'){if(!$('eqModal').hidden){$('eqX').click();return}if(S.modKey){closeModify(false);return}S.sel=null;S.selDim=null;S.pmMode=null;setTool('select');renderPM()}
+  if(k==='delete'||k==='backspace'){if(S.selDim){e.preventDefault();deleteDim(S.selDim)}}
+  if(k==='enter'&&S.selDim&&!S.modKey){e.preventDefault();openModify(S.selDim)}
+  if(k==='f'){fit();render()}if(k==='d')runCmd('dim','Cota inteligente');if(k==='l')runCmd('line','Linha');
+});
+document.addEventListener('keyup',e=>{if(e.code==='Space')space=false});
+
+/* ---------- início ---------- */
+solve();renderTabs();renderHud();renderPM();renderRight();renderStatus();setPrompt(IDLE);
+requestAnimationFrame(()=>{fit();render();S.selDim='cy';renderPM();render()});
+})();
+</script>
+
+</body>
+</html>

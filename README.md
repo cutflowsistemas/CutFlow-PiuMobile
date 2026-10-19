@@ -72,6 +72,18 @@ Aba **Usinagem CNC**, no modelo do Aspire e do Alphacam: biblioteca de ferrament
 
 Origem X0 Y0 no canto inferior esquerdo da chapa; Z0 no topo da chapa ou na mesa. Confira sempre a simulação no controle da máquina antes do primeiro corte.
 
+## Editor de Peças (paramétrico 2D)
+
+**Módulo opcional, em desenvolvimento:** pasta `editor/` (`editor.js`, `editor.css`, `sketch.js` e o solver `esboco.js` + `esboco_bg.wasm`, gerados a partir de `esboco/`). Com `editor/editor.js` presente, `/api/modules` responde `"editor": true`, a página carrega o módulo e cada peça do produto ganha o botão **Editar peça** (com a edição liberada). Sem o arquivo, nada aparece. O servidor entrega só esses cinco arquivos da pasta; a CSP permite WebAssembly (`'wasm-unsafe-eval'`), nunca `eval`. O instalador não leva `editor/` nem `esboco/`.
+
+Para gerar o solver: em `esboco/`, `cargo build --release --target wasm32-unknown-unknown` e depois `wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>`.
+
+- O esboço fica na peça do produto (`sketch`), os parâmetros no produto (`params`); o formato está em `docs/EDITOR-CONTRATO.md`. O servidor confere tudo antes de gravar (tipos, números finitos, IDs únicos, referências, limites, 2 MB por esboço) e descarta campos fora do contrato.
+- Quem grava é a página, com a revisão do produto: se outra janela gravou antes, nada é sobrescrito e o produto é recarregado.
+- Peças importadas de DXF/DWG guardam as entidades de origem (`src`: linhas, arcos, círculos, polilinhas com bulge) para o editor. Peças-modelo ficam na biblioteca (`data/part_<id>.json`, índice `library` no `store.json`). O "DXF de desenho" com cotas é baixado à parte pelo editor e nunca se mistura aos arquivos de corte.
+- Variantes viram produtos novos (`origin` aponta a base e a revisão dela); atualizar uma variante já criada pede confirmação.
+- O encaixe leva só o contorno. Se a geometria de uma peça mudar no produto depois do envio ao encaixe, aparece "Peças alteradas desde o encaixe — reencaixar" e a exportação fica bloqueada até enviar o planejamento de novo. Arquivos de corte nunca levam cotas nem esboço.
+
 ## Instalador para Windows
 
 `installer\build.ps1` gera `installer\out\EncaixeChapa-Setup-<versão>.exe`, que já leva a janela do programa (Electron), o Python portátil (python.org) e o motor Rust compilado. O programa abre na própria janela, sem console nem navegador: ela liga o servidor escondido e o desliga ao fechar (`desktop/main.js`). Quem instala não precisa de Python nem de Rust, nem de permissão de administrador: o programa vai para `%LOCALAPPDATA%\Programs\EncaixeChapa` e os dados para `%LOCALAPPDATA%\EncaixeChapa\data`, que a desinstalação não apaga.
@@ -144,7 +156,10 @@ Há também um teste de fluxo completo em `tests/e2e_jsdom.js`, que precisa do N
 
 ```bash
 node tests/e2e_jsdom.js
+node tests/editor_e2e.js
 ```
+
+`tests/editor_e2e.js` testa a integração do Editor de Peças com um `editor/` falso numa pasta temporária (não precisa do módulo compilado).
 
 ## Medir o aproveitamento
 
