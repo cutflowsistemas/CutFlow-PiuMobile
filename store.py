@@ -185,6 +185,11 @@ def save(patch: dict, base_rev: int) -> dict:
                     raise ValueError("Biblioteca inválida: esperado objeto.")
                 check_id(it.get("id"))
                 _text(it.get("name"), "Nome da peça-modelo", 120)
+        for sh in (patch.get("settings") or {}).get("sheets") or []:
+            # chapa desenhada no editor de peças guarda o esboço: mesma validação do esboço de produto
+            if isinstance(sh, dict) and "sketch" in sh:
+                sh["sketch"] = validate_sketch(sh["sketch"])
+                sh["params"] = validate_params(sh.get("params") or [])
         for key in EDITABLE:
             if key in patch:
                 doc[key] = patch[key]

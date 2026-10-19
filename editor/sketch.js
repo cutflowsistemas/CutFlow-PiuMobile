@@ -201,7 +201,9 @@ const FEAT = {
   },
   fillet: c => ({ rings: corners(c, true, c.num('r')) }),
   chamfer: c => ({ rings: corners(c, false, c.num('d'), c.num('d2', NaN)) }),
-  offset: c => { const d = c.num('d'); if (!(Math.abs(d) > 0 && Math.abs(d) <= MAX_LEN)) fail('distância de offset inválida'); return { rings: c.rings.map(r => offsetRing(r, d)) }; },
+  offset: c => { const d = c.num('d'); if (!(Math.abs(d) > 0 && Math.abs(d) <= MAX_LEN)) fail('distância de offset inválida');
+    return { rings: c.rings.map((r, i) => { const o = offsetRing(r, d);   // anel que inverte o sentido sumiu (checkContour não vê isso)
+      if (o.length < 3 || ringArea(o) * ringArea(r) <= 0) fail(`offset de ${fmt(d)} mm faz ${i ? 'um furo' : 'o contorno'} desaparecer`); return o; }) }; },
   lpattern: c => { const n = c.int('n'), dx = c.num('dx', 0), dy = c.num('dy', 0); if (!dx && !dy) fail('informe o espaçamento do padrão (dx, dy)');
     return c.repeat(c.f.ref || [], Array.from({ length: n - 1 }, (_, i) => p => [p[0] + dx * (i + 1), p[1] + dy * (i + 1)]), false); },
   cpattern: c => { const n = c.int('n'), C = c.pt('cx', 'cy'), A = c.num('ang', 360), st = (A >= 360 - 1e-9 ? 360 / n : n > 1 ? A / (n - 1) : 0) * D2R;
@@ -252,8 +254,8 @@ function offsetRing(r, d) {
   const n = r.length, o = [];
   for (let i = 0; i < n; i++) {
     const q = r[i], u1 = unit(sub(q, r[(i - 1 + n) % n])), u2 = unit(sub(r[(i + 1) % n], q)), n1 = [u1[1], -u1[0]], n2 = [u2[1], -u2[0]], k = 1 + dot(n1, n2);
-    const m = k > 1e-6 ? mul(add(n1, n2), d / k) : null;
-    if (!m || len(m) > 4 * Math.abs(d)) o.push(add(q, mul(n1, d)), add(q, mul(n2, d))); else o.push(add(q, m));
+    const m = k > 1e-6 ? mul(add(n1, n2), d / k) : null, outer = crs(u1, u2) * d > 0;   // chanfra só o lado de fora; por dentro a esquadria é a interseção certa
+    if (!m || (outer && len(m) > 4 * Math.abs(d))) o.push(add(q, mul(n1, d)), add(q, mul(n2, d))); else o.push(add(q, m));
   }
   return dedupe(o);
 }
@@ -789,7 +791,14 @@ const RAW = {
       map.set(endK, newPt(c, q));
     }
     created.push(...map.values());
-    for (const t of tr) { const x = { id: c.nid(PFX[t.e.t]), t: t.e.t, ...(t.e.t === 'arc' ? { c: t.e.c } : {}), a: map.get(t.ka), b: map.get(t.kb) }; c.sk.ents.push(x); created.push(x.id); }
+    const nw = tr.map(t => { const x = { id: c.nid(PFX[t.e.t]), t: t.e.t, ...(t.e.t === 'arc' ? { c: t.e.c } : {}), a: map.get(t.ka), b: map.get(t.kb) }; c.sk.ents.push(x); created.push(x.id); return x.id; });
+    // entidade que some/inverte ou cadeia que se cruza: recusa em vez de gravar contorno inválido
+    const V2 = view(c.sk), big = `Offset de ${fmt(Math.abs(o))} mm grande demais`;
+    const pl = dedupe(tr.flatMap((t, i) => { const s = V2.S(nw[i]);
+      if (s.t === 'line' ? dot(sub(s.b, s.a), sub(t.s.b, t.s.a)) <= 0 : Math.abs(s.sw - t.s.sw) >= Math.PI) fail(`${big}: a entidade ${t.e.id} sumiria ou se inverteria`);
+      const p = polyOf(s); return t.fwd ? p : p.slice().reverse(); }));
+    if (ch.closed) { if (!checkContour([pl]).ok || (ringArea(pl) > 0) !== ccw) fail(`${big}: o contorno deslocado se cruza`); }
+    else for (let i = 0; i < pl.length - 1; i++) for (let j = i + 2; j < pl.length - 1; j++) if (segHit(pl[i], pl[i + 1], pl[j], pl[j + 1])) fail(`${big}: a cadeia deslocada se cruza`);
     return created;
   },
   /** {pt | at, r}: filete entre duas linhas que se encontram no ponto. */
@@ -877,7 +886,93 @@ const RAW = {
   },
   /** {id}: arco vira a corda; o centro sai se ninguém mais usa. */
   arcToLine(c, a) { const e = ent(c, a.id); if (!e || e.t !== 'arc') fail('Selecione um arco'); c.orphan.add(e.c); e.t = 'line'; delete e.c; return []; },
+  /** {ids, tol=0,1}: cadeia aberta de linhas vira UM arco pelas mesmas pontas (centro por mínimos quadrados na mediatriz da corda).
+   *  ≥ 3 segmentos; recusa se o desvio máximo dos nós passar de tol, se virar > 25° entre segmentos ou para lados diferentes. Vizinha (única) numa ponta que já faz ≤ 1° com o arco ganha tangência. */
+  fitArc(c, a) {
+    const tol = a.tol == null ? 0.1 : +a.tol; if (!(tol > 0 && tol <= 100)) fail('Tolerância inválida (0 a 100 mm)');
+    const ls = [...new Set(a.ids || [])].map(id => ent(c, id)).filter(e => e && e.t === 'line');
+    if (ls.length < 3) fail('Selecione pelo menos três segmentos encadeados');
+    const ch = chain(ls.map(e => ({ ka: e.a, kb: e.b })));
+    if (!ch) fail('As linhas precisam formar uma cadeia contínua, sem ramificações');
+    if (ch.closed) fail('A cadeia é fechada: desenhe um círculo');
+    const ids = []; ch.seq.forEach(({ i, fwd }, k) => { const e = ls[i]; if (!k) ids.push(fwd ? e.a : e.b); ids.push(fwd ? e.b : e.a); });
+    const Pp = ids.map(id => ptPos(c, id)), A = Pp[0], B = Pp[Pp.length - 1], M = mid(A, B), h = dist(A, B) / 2, n = left(unit(sub(B, A)));
+    if (h < TOL) fail('As pontas da cadeia coincidem');
+    let far = A, fh = 0; for (const p of Pp) { const y = Math.abs(dot(sub(p, M), n)); if (y > fh) { fh = y; far = p; } }
+    if (fh < 1e-3) fail('As linhas estão alinhadas: não formam arco');
+    const Ct = t => add(M, mul(n, t)), err = t => { const C = Ct(t), R = Math.hypot(h, t); let s = 0; for (const p of Pp) { const d = dist(p, C) - R; s += d * d; } return s; };
+    const t0 = dot(sub(circum(A, far, B), M), n), w = Math.hypot(h, t0);
+    let lo = t0 - w, hi = t0 + w;                   // seção áurea em volta do círculo pelas pontas e o nó mais afastado da corda
+    for (let k = 0; k < 100; k++) { const m1 = hi - (hi - lo) * 0.618, m2 = lo + (hi - lo) * 0.618; if (err(m1) < err(m2)) hi = m2; else lo = m1; }
+    const t = (lo + hi) / 2, C = Ct(t), R = Math.hypot(h, t), ccw = dot(sub(far, M), n) < 0;   // arco que bojeia à direita de A→B é anti-horário
+    let dev = 0, u0 = -1; const a0 = angOf(A, C);
+    for (const p of Pp) { dev = Math.max(dev, Math.abs(dist(p, C) - R)); const u = n2pi((ccw ? 1 : -1) * (angOf(p, C) - a0)), uu = p === A ? 0 : p === B && u < 1e-9 ? TAU : u;
+      if (uu < u0 - 1e-9) fail('Os nós não seguem um arco (a cadeia vai e volta)'); u0 = uu; }
+    // desvio só nos nós (a flecha da tessellation original não conta); canto vivo é barrado pela virada entre segmentos
+    let sg = 0; for (let i = 1; i < Pp.length - 1; i++) { const u = sub(Pp[i], Pp[i - 1]), v = sub(Pp[i + 1], Pp[i]), th = Math.atan2(crs(u, v), dot(u, v));
+      if (Math.abs(th) > 25 * D2R) fail(`Canto de ${fmt(Math.abs(th) / D2R)}° entre segmentos: não é arco`);
+      if (Math.abs(th) > 1e-9) { if (sg && Math.sign(th) !== sg) fail('Os segmentos viram para lados diferentes: não é arco'); sg = Math.sign(th); } }
+    if (dev > tol) fail(`Desvio de ${fmt(dev)} mm passa da tolerância de ${fmt(tol)} mm`);
+    const ia = ids[0], ib = ids[ids.length - 1]; ls.forEach(e => remove(c, e));
+    const ic = newPt(c, C), arc = ARC(c, ic, ccw ? ia : ib, ccw ? ib : ia), sin1 = Math.sin(D2R);
+    for (const pid of [ia, ib]) {
+      const nb = c.sk.ents.filter(e => e !== arc && (e.t === 'line' || e.t === 'arc') && (e.a === pid || e.b === pid)); if (nb.length !== 1) continue;
+      const P0 = ptPos(c, pid), rd = unit(sub(P0, C)), e = nb[0];
+      const ok = e.t === 'line' ? Math.abs(dot(unit(sub(ptPos(c, e.a === pid ? e.b : e.a), P0)), rd)) < sin1 : Math.abs(crs(rd, unit(sub(P0, ptPos(c, e.c))))) < sin1;
+      if (ok) addRel(c, 'tangent', [e.id, arc.id]);
+    }
+    return [arc.id, ic];
+  },
+  /** {ids?, tol=0,1}: Douglas-Peucker nas cadeias de linhas (seleção, ou todas as linhas que não são construção).
+   *  Nunca remove: pontas, nós com 3+ entidades, cantos (> 20°), nós/linhas com restrição, cota ou recurso. */
+  reduceNodes(c, a) {
+    const tol = a.tol == null ? 0.1 : +a.tol; if (!(tol > 0 && tol <= 100)) fail('Tolerância inválida (0 a 100 mm)');
+    const pick = a.ids && a.ids.length ? new Set(a.ids) : null, L = c.sk.ents.filter(e => e.t === 'line' && (pick ? pick.has(e.id) : !e.aux));
+    if (!L.length) fail('Selecione as linhas a simplificar');
+    const used = new Set([...c.sk.cons, ...c.sk.dims].flatMap(k => k.e || []).concat(c.sk.feats.flatMap(f => f.ref || [])));
+    const deg = new Map(); for (const e of c.sk.ents) for (const x of refs(e)) deg.set(x, (deg.get(x) || 0) + 1);
+    const at = new Map(); for (const e of L) for (const k of [e.a, e.b]) (at.get(k) || at.set(k, []).get(k)).push(e);
+    const oth = (e, p) => e.a === p ? e.b : e.a, nxt = (e, p) => at.get(p).find(f => f !== e), cosA = Math.cos(20 * D2R);
+    const free = p => { const l = at.get(p); if (!l || l.length !== 2 || deg.get(p) !== 2 || used.has(p) || l.some(e => used.has(e.id))) return false;
+      const P0 = ptPos(c, p); return dot(unit(sub(P0, ptPos(c, oth(l[0], p)))), unit(sub(ptPos(c, oth(l[1], p)), P0))) >= cosA; };
+    const dp = (Q, i, j, keep) => { let m = -1, md = tol; for (let k = i + 1; k < j; k++) { const d = segPt(Q[k], Q[i], Q[j]); if (d > md) { md = d; m = k; } }
+      if (m >= 0) { keep.add(m); dp(Q, i, m, keep); dp(Q, m, j, keep); } };
+    const done = new Set();
+    for (const e0 of L) {
+      if (done.has(e0)) continue;
+      let e = e0, p = e0.a;
+      while (free(p)) { e = nxt(e, p); p = oth(e, p); if (e === e0) break; }   // volta até um nó que fica (ou dá a volta: anel todo livre)
+      const nodes = [p], lines = []; let cur = e, q = p;
+      do { lines.push(cur); done.add(cur); q = oth(cur, q); nodes.push(q); if (!free(q)) break; cur = nxt(cur, q); } while (cur !== e);
+      if (lines.length < 2) continue;
+      const Q = nodes.map(id => ptPos(c, id)), last = Q.length - 1, keep = new Set([0, last]);
+      if (nodes[0] === nodes[last]) { let m = 1; for (let k = 2; k < last; k++) if (dist(Q[k], Q[0]) > dist(Q[m], Q[0])) m = k; keep.add(m); dp(Q, 0, m, keep); dp(Q, m, last, keep); if (keep.size < 4) continue; }
+      else dp(Q, 0, last, keep);
+      if (keep.size === Q.length) continue;
+      const K = [...keep].sort((x, y) => x - y);
+      lines.forEach((l, i) => { const s = K.indexOf(i); if (s < 0 || s === K.length - 1) remove(c, l); else { l.a = nodes[i]; l.b = nodes[K[s + 1]]; } });
+    }
+    return [];
+  },
 };
+/** Cadeia de linhas/arcos ligados pelas pontas a partir de `id` (SolidWorks “Selecionar cadeia”). -> [ids].
+ *  o.tangent: só atravessa nó com exatamente 2 entidades e mudança de direção ≤ o.ang (20°); entre duas linhas, também
+ *  não entra numa linha mais de 4× maior que a maior já na cadeia (arredondado tessellado não escorre para as retas tangentes). */
+export function chainOf(sketch, solved, id, o = {}) {
+  const v = view(sketch, solved), es = (sketch.ents || []).filter(e => e.t === 'line' || e.t === 'arc'), e0 = es.find(e => e.id === id);
+  if (!e0) return (sketch.ents || []).some(e => e.id === id) ? [id] : [];
+  const at = new Map(); for (const e of es) for (const k of [e.a, e.b]) (at.get(k) || at.set(k, []).get(k)).push(e);
+  const lim = Math.cos((o.ang ?? 20) * D2R), L = e => { const s = v.S(e.id); return s.t === 'line' ? dist(s.a, s.b) : 0; };
+  const out = (e, p) => { const s = v.S(e.id); if (e.t === 'line') return unit(p === e.a ? sub(s.a, s.b) : sub(s.b, s.a));
+    const tg = left(unit(sub(p === e.a ? s.pa : s.pb, s.c))); return p === e.a ? mul(tg, -1) : tg; };   // direção saindo da entidade pelo nó
+  const seen = new Set([e0]), q = [e0]; let big = L(e0);
+  while (q.length) { const e = q.pop();
+    for (const p of [e.a, e.b]) { const nb = at.get(p); if (o.tangent && nb.length !== 2) continue;
+      for (const f of nb) { if (seen.has(f)) continue;
+        if (o.tangent && (-dot(out(e, p), out(f, p)) < lim || (e.t === 'line' && f.t === 'line' && L(f) > 4 * big))) continue;
+        seen.add(f); q.push(f); if (f.t === 'line') big = Math.max(big, L(f)); } } }
+  return [...seen].map(e => e.id);
+}
 /** Cada op: (sketch, args) -> {sketch, created:[ids], dropped:{cons,dims,feats}} ou {sketch: a própria entrada, err}.
  *  args.solved (opcional) grava antes as posições do solver. dropped = restrições/cotas removidas por perderem a referência
  *  ou por deixarem de valer na geometria nova; feats = recursos que apontam para entidade apagada (ficam, para o usuário corrigir). */

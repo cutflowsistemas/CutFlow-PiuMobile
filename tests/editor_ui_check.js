@@ -186,7 +186,14 @@ function product(){
   ok(!ST().ev.dims[`f:${F0().id}:x`].err&&ST().ev.dims[`f:${F0().id}:x`].v===-5,'posição de recurso aceita valor negativo (unit pos)');key(mi,'Escape');
   $('[data-tab="marc"]').click();$('[data-cmd="f:offset"]').click();const fo=ST().featEdit.f;const oi=$('[data-fp=d]');oi.value='-2';oi.dispatchEvent(new w.Event('input',{bubbles:true}));
   ok(!ST().ev.dims[`f:${fo.id}:d`].err,'offset de contorno aceita negativo (unit off)');$('[data-r=pbody] [data-pm=cancel]').click();
+  {const n0=ST().sk.ents.filter(e=>(e.t==='line'||e.t==='arc')&&!e.aux).length;$('[data-cmd="f:offset"]').click();const oi2=$('[data-fp=d]');oi2.value='3';oi2.dispatchEvent(new w.Event('input',{bubbles:true}));
+   $('[data-r=pbody] [data-c=featsk]').click();const cur=ST().sk.ents.filter(e=>(e.t==='line'||e.t==='arc')),aux=cur.filter(e=>e.aux).length;
+   ok(!ST().featEdit&&!ST().sk.feats.some(f=>f.t==='offset')&&aux>=n0&&cur.length-aux>=n0,'offset de contorno › Converter em esboço: '+$('[data-r=toast]').textContent);
+   $('[data-cmd=undo]').click();ok(ST().sk.ents.filter(e=>e.aux).length<aux,'desfazer a conversão em 1 passo')}
 
+  /* ---- origem ---- */
+  {const o=pt('o0');ok(o&&o.aux&&Math.abs(o.x)<1e-9&&Math.abs(o.y)<1e-9&&ST().sk.cons.some(c=>c.t==='fix'&&c.e[0]==='o0'),'origem: ponto fixo de construção em (0, 0)');
+   key(d.body,'a',{ctrlKey:true});ok(!ST().sel.has('o0'),'Selecionar tudo não pega a origem');key(d.body,'Escape')}
   /* ---- DXF de desenho (com cota acionada entre parênteses) ---- */
   $('[data-tab="aval"]').click();$('[data-r=ribbon] [data-cmd="exportdxf"]').click();await sleep(20);
   ok(exported.length===1&&/AC1009/.test(exported[0].text)&&/COTAS/.test(exported[0].text)&&/\.dxf$/.test(exported[0].name),'Exportar DXF de desenho chama drawingDXF e onExport: '+(exported[0]&&exported[0].name));
@@ -253,6 +260,38 @@ function product(){
   /* ---- menu de contexto ---- */
   ev($('[data-ent="l1"] .pe-hit'),'contextmenu',{button:2,clientX:100,clientY:100});ok(!!$('.pe-fly')&&/Excluir/.test($('.pe-fly').textContent),'botão direito abre menu de contexto da entidade');key(d.body,'Escape');
 
+  /* ---- cadeia, converter em arco e reduzir nós (canto r 40 tessellado em 12 segmentos) ---- */
+  {const ring=[[0,0],[600,0],[600,420]];for(let k=1;k<12;k++){const t=k/12*Math.PI/2;ring.push([560+40*Math.cos(t),420+40*Math.sin(t)])}ring.push([560,460],[0,460]);
+    ST().sk=G.fromRings([ring]);ST().sel=new Set();$('[data-r=qa] [data-cmd="rebuild"]').click();
+    const lines=()=>ST().sk.ents.filter(e=>e.t==='line').length,nArc=()=>ST().sk.ents.filter(e=>e.t==='arc').length,L8=ST().sk.ents.filter(e=>e.t==='line')[7].id,toastT=()=>$('[data-r=toast]').textContent;
+    ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});$$('.pe-fly button').find(b=>/Selecionar cadeia tangente/.test(b.textContent)).click();
+    ok(ST().sel.size===12,'Selecionar cadeia tangente pega só os 12 segmentos do arredondado: '+ST().sel.size);
+    const P7=ST().sk.ents.find(x=>x.id===L8).a;ST().sel=new Set();const cvE=$('[data-r=cv]'),o7={altKey:true,clientX:200,clientY:200};
+    const el1=$(`[data-ent="${P7}"] .pe-hitf`);ev(el1,'pointerdown',o7);ev(cvE,'pointerup',o7);const el2=$(`[data-ent="${P7}"] .pe-hitf`);
+    ok(el1!==el2&&!el1.isConnected,'1º clique redesenha o SVG (o dblclick nativo se perde)');ev(el2,'pointerdown',o7);ev(cvE,'pointerup',o7);
+    ok(ST().sel.size===12,'Alt + duplo clique (dois pointerdown) num nó do arredondado = cadeia tangente: '+ST().sel.size);
+    ev($(`[data-ent="${P7}"] .pe-hitf`),'contextmenu',{button:2,clientX:100,clientY:100});ok(ST().sel.size===12&&/Converter em arco/.test($('.pe-fly').textContent),'botão direito num nó da seleção mantém a seleção e oferece Converter em arco');key(d.body,'Escape');
+    ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});ok(ST().sel.size===12&&/Reduzir nós/.test($('.pe-fly').textContent),'botão direito numa linha da seleção mantém a seleção');key(d.body,'Escape');
+    ST().sel=new Set();
+    ev($(`[data-ent="${P7}"] .pe-hitf`),'contextmenu',{button:2,clientX:100,clientY:100});ok(/Selecionar cadeia tangente/.test($('.pe-fly').textContent),'menu de contexto do nó tem Selecionar cadeia');key(d.body,'Escape');
+    {const w0=ST().vb.w;for(let i=0;i<10;i++)$('[data-r=cv]').dispatchEvent(new w.WheelEvent('wheel',{deltaY:-100,bubbles:true,cancelable:true,clientX:300,clientY:300}));ok(w0/ST().vb.w>10,'10 cliques de roda aproximam > 10×: '+(w0/ST().vb.w).toFixed(1));$('[data-r=qa] [data-cmd="rebuild"]').click()}
+    ST().sel=new Set();ev($(`[data-ent="${L8}"] .pe-hit`),'dblclick',{altKey:true});ok(ST().sel.size===12,'Alt + duplo clique = cadeia tangente');
+    ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});$$('.pe-fly button').find(b=>/^Selecionar cadeia$/.test(b.textContent.trim())).click();ok(ST().sel.size===lines(),'Selecionar cadeia pega o contorno inteiro');
+    ST().sel=new Set(G.chainOf(ST().sk,null,L8,{tangent:true}));ev($(`[data-ent="${L8}"] .pe-hit`),'contextmenu',{button:2,clientX:100,clientY:100});
+    $$('.pe-fly button').find(b=>/Converter em arco \(ajuste\)/.test(b.textContent)).click();
+    ok(nArc()===1&&lines()===4&&/arco R 40/.test(toastT()),'Converter em arco (menu de contexto): '+toastT());
+    key(d.body,'z',{ctrlKey:true});ok(nArc()===0&&lines()===16,'desfazer volta os 12 segmentos em 1 passo');
+    ST().sel=new Set(G.chainOf(ST().sk,null,L8,{tangent:true}));$('[data-tab="esboco"]').click();$('[data-r=ribbon] .pe-car[data-fly="soffset,sfitarc,sreduce"]').click();$$('.pe-fly button')[1].click();
+    ok(ST().tool==='sfitarc'&&!!$('[data-r=pbody] [data-tp=ftol]'),'ferramenta Converter em arco com desvio no painel');
+    {const q=ST().sk.ents.find(x=>x.t==='pt'&&Math.abs(x.x-575.31)<0.1);q.x+=0.03;q.y+=0.03}   // nó fora do círculo: desvio ~0,04 mm
+    const ft=$('[data-r=pbody] [data-tp=ftol]');ft.value='0.01';ft.dispatchEvent(new w.Event('input',{bubbles:true}));ft.dispatchEvent(new w.Event('change',{bubbles:true}));
+    $('[data-r=pbody] [data-c=toolapply]').click();ok(nArc()===0&&/tolerância de 0,01/.test(toastT()),'desvio acima do editado recusa: '+toastT());
+    key(d.body,'Escape');ST().sel=new Set();$('[data-r=ribbon] .pe-car[data-fly="soffset,sfitarc,sreduce"]').click();$$('.pe-fly button')[2].click();ok(ST().tool==='sreduce','ferramenta Reduzir nós');
+    const rt=$('[data-r=pbody] [data-tp=rtol]');rt.value='2';rt.dispatchEvent(new w.Event('input',{bubbles:true}));rt.dispatchEvent(new w.Event('change',{bubbles:true}));
+    const n0=lines();$('[data-r=pbody] [data-c=toolapply]').click();ok(lines()<n0&&/\d+ nó\(s\) removido\(s\) \(peça toda\)/.test(toastT()),'Reduzir nós na peça toda: '+toastT());
+    key(d.body,'z',{ctrlKey:true});ok(lines()===n0,'desfazer Reduzir nós em 1 passo');key(d.body,'Escape')}
+
+
   /* ---- fechar: pergunta se há alterações, devolve o foco ---- */
   PE.close();$('#opener').focus();await PE.open(opts);const c0=closed;
   ST().sel=new Set(['l1','l2','l3','l4']);key(d.body,'c',{ctrlKey:true});ok(/Copiado: 4 entidade/.test($('[data-r=toast]').textContent),'Ctrl+C copia: '+$('[data-r=toast]').textContent);
@@ -282,12 +321,12 @@ function product(){
   $('[data-ptab=lib]').click();await sleep(20);ok(/Nenhum modelo/.test($('[data-r=pbody]').textContent),'aba Biblioteca lista (vazia)');
   $('[data-libname]').value='Travessa padrão';$('[data-r=pbody] [data-c=libadd]').click();await sleep(30);
   ok(LIBM.size===1&&[...LIBM.values()][0].part.sketch&&/Travessa padrão/.test($('[data-r=pbody]').textContent),'salvar peça atual como modelo (library.add)');
-  const n1=ST().sk.ents.length;$('[data-libins]').click();ok(ST().sk.ents.length===n1*2,'inserir modelo como nova geometria (+'+(ST().sk.ents.length-n1)+')');
+  const n1=ST().sk.ents.length;$('[data-libins]').click();ok(ST().sk.ents.length-1===(n1-1)*2,'inserir modelo como nova geometria (+'+(ST().sk.ents.length-n1)+'; a origem não duplica)');
   $('[data-librm]').click();ok(!$('[data-r=ask]').hidden,'remover pede confirmação');$('[data-r=ask] [data-ask="0"]').click();await sleep(30);ok(LIBM.size===0,'remover da biblioteca (library.remove)');
   /* ---- alças de seleção (escala, escala num eixo, rotação, inclinação) ---- */
   PE.close();await PE.open({product:product(),partId:2,calc:{makeParts,partSig},onSave:async()=>{},onClose:()=>{}});
   const L4=ST().sk.ents.filter(e=>e.t==='line').map(e=>e.id);ST().sel=new Set(L4);ST().hmode='scale';
-  const rr=()=>{const b={x0:1e9,y0:1e9,x1:-1e9,y1:-1e9};for(const e of ST().sk.ents)if(e.t==='pt'){b.x0=Math.min(b.x0,e.x);b.y0=Math.min(b.y0,e.y);b.x1=Math.max(b.x1,e.x);b.y1=Math.max(b.y1,e.y)}return b};
+  const rr=()=>{const b={x0:1e9,y0:1e9,x1:-1e9,y1:-1e9};for(const e of ST().sk.ents)if(e.t==='pt'&&e.id!=='o0'){b.x0=Math.min(b.x0,e.x);b.y0=Math.min(b.y0,e.y);b.x1=Math.max(b.x1,e.x);b.y1=Math.max(b.y1,e.y)}return b};
   const hh=()=>$$('[data-h]');
   $('[data-r=hud] [data-cmd="fit"]').click();ST().sel=new Set(L4);$('[data-r=hud] [data-cmd="showrel"]').click();$('[data-r=hud] [data-cmd="showrel"]').click();   // redesenha com a seleção
   ok(hh().length===8,'8 alças de escala na seleção');
@@ -299,7 +338,7 @@ function product(){
   B=rr();const cx=(B.x0+B.x1)/2,cy=(B.y0+B.y1)/2;hb=ST().hist.length;await drag('ne',[B.x1,B.y1],[cx-(B.y1-cy),cy+(B.x1-cx)]);
   B=rr();ok(Math.abs(B.x1-B.x0-160)<0.01&&Math.abs(B.y1-B.y0-600)<0.01&&ST().hist.length===hb+1,`alça de rotação gira 90° (${(B.x1-B.x0).toFixed(1)} × ${(B.y1-B.y0).toFixed(1)})`);
   key(d.body,'z',{ctrlKey:true});B=rr();const c2=[(B.x0+B.x1)/2,(B.y0+B.y1)/2];hb=ST().hist.length;
-  await drag('n',[c2[0],B.y1],[c2[0]+80,B.y1]);const pts=ST().sk.ents.filter(e=>e.t==='pt'),top=pts.filter(p=>Math.abs(p.y-B.y1)<1e-6),bot=pts.filter(p=>Math.abs(p.y-B.y0)<1e-6);
+  await drag('n',[c2[0],B.y1],[c2[0]+80,B.y1]);const pts=ST().sk.ents.filter(e=>e.t==='pt'&&e.id!=='o0'),top=pts.filter(p=>Math.abs(p.y-B.y1)<1e-6),bot=pts.filter(p=>Math.abs(p.y-B.y0)<1e-6);
   ok(top.length===2&&bot.length===2&&Math.abs(Math.min(...top.map(p=>p.x))-Math.min(...bot.map(p=>p.x))-80)<1e-3&&ST().hist.length===hb+1,'alça de inclinação desloca o topo 80 mm (paralelogramo)');
   key(d.body,'z',{ctrlKey:true});
   /* ---- barra de propriedades ---- */
@@ -366,7 +405,7 @@ function product(){
   /* 1) Modificar aberto + Inserir da biblioteca + Esc: a inserção fica (não é apagada pelo retrato do Modificar) */
   ev(dimEl('d2'),'dblclick');ok(!$('[data-r=modify]').hidden,'Modificar aberto');
   $('[data-ptab=lib]').click();await sleep(30);const ne0=ST().sk.ents.length;$('[data-libins]').click();
-  key(d.body,'Escape');ok(ST().sk.ents.length===ne0*2&&/alterado/.test(ed())&&$('[data-r=modify]').hidden,`inserir modelo com Modificar aberto vira ação real (${ne0} → ${ST().sk.ents.length}; ${ed()})`);
+  key(d.body,'Escape');ok(ST().sk.ents.length-1===(ne0-1)*2&&/alterado/.test(ed())&&$('[data-r=modify]').hidden,`inserir modelo com Modificar aberto vira ação real (${ne0} → ${ST().sk.ents.length}; ${ed()})`);
   /* 2) dois contornos externos: salvar recusa com mensagem clara */
   key(d.body,'s',{ctrlKey:true});await sleep(20);ok(!saved3.length&&/uma só|peças separadas/.test(T3()),'dois contornos externos: salvar recusa: '+T3());
   key(d.body,'z',{ctrlKey:true});ok(ST().sk.ents.length===ne0,'desfazer remove a inserção');

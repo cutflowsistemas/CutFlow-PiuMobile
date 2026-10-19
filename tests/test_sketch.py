@@ -372,6 +372,22 @@ class ReviewFixTests(unittest.TestCase):
         self.assertFalse((self.d / "product_pr1.json").exists())
 
 
+class SheetSketchTests(unittest.TestCase):
+    """Chapa desenhada no editor de peças: settings.sheets[].sketch tem a mesma validação do produto."""
+    def setUp(self):
+        self.d = fresh()
+
+    def test_sheet_sketch_validated(self):
+        sh = {"id": "sh1", "name": "Chapa", "outline": [[0, 0], [10, 0], [10, 10]], "holes": [], "sketch": sketch(), "params": [{"name": "L", "expr": "600"}]}
+        r = store.save({"settings": {"sheets": [sh]}}, 0)
+        self.assertEqual(r["rev"], 1)
+        bad = dict(sh, sketch={**sketch(), "ents": [{"id": "p1", "t": "pt", "x": float("nan"), "y": 0}]})
+        with self.assertRaises(ValueError):
+            store.save({"settings": {"sheets": [bad]}}, 1)
+        with self.assertRaises(ValueError):
+            store.save({"settings": {"sheets": [dict(sh, params=[{"name": "a", "expr": "a + 1"}])]}}, 1)
+
+
 class ServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
