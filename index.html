@@ -235,6 +235,14 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .st-planejado{--stc:color-mix(in srgb,var(--mu) 55%,var(--tx))}.st-encaixado{--stc:var(--ac)}.st-em_corte{--stc:var(--warn)}.st-cortado{--stc:var(--ok)}.st-entregue{--stc:var(--alt)}.st-atrasado{--stc:var(--bad)}
 .psum-hd .st-row{display:flex;flex-direction:row;gap:6px;flex-wrap:wrap}
 .sgrid{display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));gap:12px}.sgrid h2{font-size:var(--t-md)}.sgrid .sheet-leg{font-size:var(--t-xs)}
+.rmap>h2{font-size:18px;margin-bottom:2px}.rmap-sub,.rc-cap{color:#6b7280;font-size:12px;margin:0 0 8px}
+.rmap-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0 0 8px}
+.rs{color:#fff;border-radius:2px;padding:6px 8px;min-width:0}.rs small{display:block;font-size:10px;font-weight:700;letter-spacing:.02em;line-height:1.2}.rs b{display:block;font-size:13px;font-weight:700;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rs-blue{background:#2e61a8}.rs-green{background:#1c8552}.rs-orange{background:#d16121}
+.rcard{border:1px solid #d6dbe0;background:#fff;min-width:0;padding-bottom:6px}.rcard header{display:flex;justify-content:space-between;gap:8px;align-items:center;background:#262e3b;color:#fff;padding:6px 8px;margin-bottom:6px}
+.rcard header b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}.rcard header span{flex:0 0 auto;font-size:12px;font-weight:700}
+.rcard .rc-cap,.rcard .rmap-stats,.rcard .sheet-leg{margin-left:6px;margin-right:6px}.rcard .sheetcanvas{margin:4px 6px 0}
+@media(max-width:760px){.rmap .sgrid{grid-template-columns:1fr}}
 .sheet-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:4px 0 8px}.sheet-leg span{display:inline-flex;align-items:center}
 .cut-list{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}.cut-list label{font-size:var(--t-md)}
 .cut-bar{height:6px;border-radius:var(--pill);background:var(--sf3);overflow:hidden}.cut-bar i{display:block;height:100%;background:var(--ok)}
