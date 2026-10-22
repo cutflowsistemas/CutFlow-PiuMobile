@@ -820,7 +820,8 @@ def _sweep_pts(a, o, u, g, t):
         y0, y1 = min(p[1], p[1] + u[1] * t) - g, max(p[1], p[1] + u[1] * t) + g
         for i in o.near(k, *((y0, y1) if k == 1 else (x0, x1))):
             s0, s1 = o.segs[i]
-            if max(s0[0], s1[0]) < x0 or min(s0[0], s1[0]) > x1 or max(s0[1], s1[1]) < y0 or min(s0[1], s1[1]) > y1:
+            # espaço 0 não engorda a caixa: 1 ulp do giro deixa a aresta encostada de fora e o deslize atravessa
+            if max(s0[0], s1[0]) < x0 - 1e-4 or min(s0[0], s1[0]) > x1 + 1e-4 or max(s0[1], s1[1]) < y0 - 1e-4 or min(s0[1], s1[1]) > y1 + 1e-4:
                 continue
             t = min(t, _ray_seg(p, u, s0, s1, g, o))
             if t <= 0:
@@ -854,6 +855,15 @@ def _body_dist(a, o, r=math.inf):
     d = math.inf
     for p, q in ((a, o), (o, a)):
         for v in p.pts:
+            if q.inside(v):
+                # no miolo a distância sem sinal parecia folga; 1 ulp na aresta não conta (tolerância 0,01)
+                pen = math.inf
+                for i in q.near(1, v[1] - 0.05, v[1] + 0.05):
+                    s0, s1 = q.segs[i]
+                    c = _seg_point(v, s0, s1)
+                    pen = min(pen, math.hypot(v[0] - c[0], v[1] - c[1]))
+                if pen > 0.01:
+                    return -1.0
             for i in (q.near(1, v[1] - r, v[1] + r) if math.isfinite(r) else range(len(q.segs))):
                 s0, s1 = q.segs[i]
                 if max(s0[0], s1[0]) < v[0] - r or min(s0[0], s1[0]) > v[0] + r:

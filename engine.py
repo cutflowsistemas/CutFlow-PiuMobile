@@ -50,11 +50,22 @@ def _limits(payload: dict, workers: int) -> dict:
 
 
 def find_motor() -> str | None:
-    """Caminho do motor compilado: variável NEST_MOTOR, ao lado do programa ou na pasta de build."""
+    """Caminho do motor compilado: variável NEST_MOTOR, ao lado do programa ou na pasta de build.
+
+    Um exe mais velho que o fonte marca gap_ok com peças sobrepostas. Esse arquivo é ignorado
+    e o encaixe segue no nest.py até o próximo build.
+    """
     env = os.environ.get("NEST_MOTOR", "").strip()
+    src = ROOT / "motor" / "src" / "main.rs"
+    fresh = src.stat().st_mtime if src.is_file() else None
     for candidate in (env, ROOT / EXE, ROOT / "motor" / "target" / "release" / EXE):
-        if candidate and Path(candidate).is_file():
-            return str(candidate)
+        if not candidate or not Path(candidate).is_file():
+            continue
+        exe = Path(candidate)
+        if fresh is not None and fresh > exe.stat().st_mtime:
+            print("Ignorando %s: motor/src/main.rs é mais novo. Rode cargo build --release." % exe, file=sys.stderr)
+            continue
+        return str(exe)
     return None
 
 

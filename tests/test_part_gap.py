@@ -1,5 +1,5 @@
 """Espaço entre peças e margem da chapa por peça, nos dois motores (Rust e Python)."""
-import itertools, math, os, sys, unittest
+import itertools, json, math, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 import engine, nest
@@ -105,6 +105,104 @@ class ExactGapTests(unittest.TestCase):
         for gap in (0, 0.5, 3):
             with self.subTest(gap=gap):
                 self.run_case("rust", gap)
+
+
+class GridTouchTests(unittest.TestCase):
+    """Aresta girada 90° fica 1 ulp além da coordenada da grade. Com espaço 0 o deslize
+    tem de parar nessa aresta, não atravessar a peça."""
+
+    TURNED = nest.transform([[[0, 0], [80, 0], [80, 40], [0, 40]]], 90, False)[0]
+    MOVER = [[[0, 0], [30, 0], [30, 20], [0, 20]]]
+
+    def test_slide_stops_on_grid(self):
+        wall = nest._Body(self.TURNED, 20, 20, 0, 20)
+        gx = 20 + math.floor((wall.bb[2] - 20) / 2) * 2
+        piece = nest._Body(self.MOVER, gx, 20, 0, 20)
+        self.assertLess(nest._slide([wall, piece], 1, 0), 0.01)
+
+    def test_inside_vertex_is_negative(self):
+        outer = nest._Body([[[0, 0], [40, 0], [40, 40], [0, 40]]], 0, 0, 0, 0)
+        inner = nest._Body([[[10, 10], [20, 10], [20, 20], [10, 20]]], 0, 0, 0, 0)
+        self.assertLess(nest._body_dist(outer, inner, 1), 0)
+
+    def _nested(self, motor):
+        items = [
+            {"id": "w", "rings": self.TURNED, "area": 3200, "mirror": False, "rot": "0", "gid": ""},
+            {"id": "m", "rings": self.MOVER, "area": 600, "mirror": False, "rot": "0", "gid": ""},
+        ]
+        payload = {"seconds": 1, "gap": 0, "mar": 20, "rot": 0, "cs": 2, "workers": 1,
+                   "groups": {"G": {"w": 400, "h": 200, "items": items}}}
+        res = engine.nest_all(payload, workers=1, motor=motor)
+        polys = contours(res, {"w": self.TURNED, "m": self.MOVER})
+        self.assertEqual(len(polys), 2)
+        bodies = [nest._Body(r, 0, 0, 0, 0) for r in polys]
+        for i, a in enumerate(bodies):
+            for b in bodies[i + 1:]:
+                self.assertFalse(self._buried(a, b) or self._buried(b, a))
+        self.assertTrue(res["G"]["gap_ok"])
+
+    @staticmethod
+    def _buried(a, b):
+        """Vértice no miolo do outro, além da tolerância de 0,01 mm. Encostar na aresta não conta."""
+        for v in a.pts:
+            if not b.inside(v):
+                continue
+            pen = min(seg_dist(v, s0, s1) for s0, s1 in b.segs)
+            if pen > 0.01:
+                return True
+        return False
+
+    def test_python(self):
+        self._nested("python")
+
+    @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
+    def test_rust(self):
+        self._nested("rust")
+
+
+class RealCornerTests(unittest.TestCase):
+    """Peça 1 a 90° tem a aresta de cima na grade. Peça 5 não pode atravessar essa aresta
+    com espaço 0 (era uma invasão de 52 mm nas chapas 3 e 4)."""
+
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parent / "corner_parts.json"
+        parts = json.loads(path.read_text(encoding="utf-8"))
+        cls.r1, cls.r5 = parts["1"], parts["5"]
+
+    def _pair(self, dy):
+        wall = nest._Body(nest.transform(self.r1, 90, False)[0], 20, 20, 0, 20)
+        piece = nest._Body(nest.transform(self.r5, 90, False)[0], wall.bb[2] - 200, wall.bb[3] + dy, 0, 20)
+        return wall, piece
+
+    def test_slide_stops_on_top_edge(self):
+        wall, piece = self._pair(2)
+        down = nest._slide([wall, piece], 1, 1)
+        self.assertLess(down, 3)
+        piece.shift(0, -down)
+        self.assertFalse(GridTouchTests._buried(piece, wall))
+        self.assertFalse(GridTouchTests._buried(wall, piece))
+
+    def _nested(self, motor):
+        items = ([{"id": "a", "rings": self.r1, "area": 280000, "mirror": False, "rot": "90", "gid": ""}] * 4
+                 + [{"id": "b", "rings": self.r5, "area": 140000, "mirror": False, "rot": "90", "gid": ""}] * 4)
+        payload = {"seconds": 3, "gap": 0, "mar": 20, "rot": 90, "cs": 2, "workers": 1,
+                   "groups": {"G": {"w": 2750, "h": 1840, "items": items}}}
+        res = engine.nest_all(payload, workers=1, motor=motor)
+        polys = contours(res, {"a": self.r1, "b": self.r5})
+        self.assertEqual(len(polys), 8)
+        bodies = [nest._Body(r, 0, 0, 0, 0) for r in polys]
+        for i, a in enumerate(bodies):
+            for b in bodies[i + 1:]:
+                self.assertFalse(GridTouchTests._buried(a, b) or GridTouchTests._buried(b, a))
+        self.assertTrue(res["G"]["gap_ok"])
+
+    def test_python(self):
+        self._nested("python")
+
+    @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
+    def test_rust(self):
+        self._nested("rust")
 
 
 if __name__ == "__main__":

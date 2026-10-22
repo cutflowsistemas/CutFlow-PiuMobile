@@ -1383,7 +1383,8 @@ fn sweep_pts(a: &Body, o: &Body, u: Pt, g: f64, mut t: f64) -> f64 {
         for slot in o.near(k, lo, hi) {
             for &i in slot {
                 let (s0, s1) = o.segs[i as usize];
-                if s0.0.max(s1.0) < x0 || s0.0.min(s1.0) > x1 || s0.1.max(s1.1) < y0 || s0.1.min(s1.1) > y1 {
+                // espaço 0 não engorda a caixa: 1 ulp do giro deixa a aresta encostada de fora e o deslize atravessa
+                if s0.0.max(s1.0) < x0 - 1e-4 || s0.0.min(s1.0) > x1 + 1e-4 || s0.1.max(s1.1) < y0 - 1e-4 || s0.1.min(s1.1) > y1 + 1e-4 {
                     continue;
                 }
                 t = t.min(ray_seg(p, u, s0, s1, g, o));
@@ -1427,6 +1428,20 @@ fn body_dist(a: &Body, o: &Body, r: f64) -> f64 {
     let mut d = f64::INFINITY;
     for (p, q) in [(a, o), (o, a)] {
         for &v in &p.pts {
+            if q.inside(v) {
+                // no miolo a distância sem sinal parecia folga; 1 ulp na aresta não conta (tolerância 0,01)
+                let mut pen = f64::INFINITY;
+                for slot in q.near(1, v.1 - 0.05, v.1 + 0.05) {
+                    for &i in slot {
+                        let (s0, s1) = q.segs[i as usize];
+                        let c = seg_point(v, s0, s1);
+                        pen = pen.min(((v.0 - c.0).powi(2) + (v.1 - c.1).powi(2)).sqrt());
+                    }
+                }
+                if pen > 0.01 {
+                    return -1.0;
+                }
+            }
             for slot in q.near(1, v.1 - r, v.1 + r) {
                 for &i in slot {
                     let (s0, s1) = q.segs[i as usize];

@@ -1,5 +1,5 @@
 """Limites do encaixe vindos da página: prazo, núcleos, encaixes simultâneos e JSON válido."""
-import json, math, os, sys, threading, time, unittest
+import json, math, os, sys, tempfile, threading, time, unittest
 from unittest import mock
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
@@ -90,6 +90,27 @@ class EngineLimitsTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertIsNotNone(job.ended)
             self.assertLess(job.ended - job.started, 3.0)
+
+    def test_exe_older_than_source_is_not_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            src = root / "motor" / "src" / "main.rs"
+            exe = root / "motor" / "target" / "release" / engine.EXE
+            src.parent.mkdir(parents=True)
+            exe.parent.mkdir(parents=True)
+            src.write_text("fn main() {}")
+            exe.write_bytes(b"x")
+            os.utime(exe, (1_000, 1_000))
+            os.utime(src, (2_000, 2_000))
+            with mock.patch.object(engine, "ROOT", root), mock.patch.dict(os.environ, {"NEST_MOTOR": ""}):
+                self.assertIsNone(engine.find_motor())
+            os.utime(exe, (3_000, 3_000))
+            with mock.patch.object(engine, "ROOT", root), mock.patch.dict(os.environ, {"NEST_MOTOR": ""}):
+                self.assertEqual(engine.find_motor(), str(exe))
+            src.unlink()
+            os.utime(exe, (1_000, 1_000))
+            with mock.patch.object(engine, "ROOT", root), mock.patch.dict(os.environ, {"NEST_MOTOR": ""}):
+                self.assertEqual(engine.find_motor(), str(exe))  # instalado, sem fonte: o exe vale
 
 
 if __name__ == "__main__":

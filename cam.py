@@ -168,7 +168,9 @@ def _split_loops(pts):
         if len(cur) < 3:
             continue
         guard += 1
-        hit = _first_crossing(cur) if guard < 20000 else None
+        if guard > 20000:
+            continue  # ainda pode cruzar: não vira caminho de corte
+        hit = _first_crossing(cur)
         if hit is None:
             out.append(cur)
             continue
@@ -222,8 +224,7 @@ def offset(ring, d):
         if len(lp) < 3 or area(lp) <= 1e-6:
             continue
         # laço espúrio: algum ponto chega mais perto do contorno do que o raio da ferramenta
-        probe = lp[:: max(1, len(lp) // 12)]
-        if min(ring_dist(p, r) for p in probe) < abs(d) * 0.98:
+        if min(ring_dist(p, r) for p in lp) < abs(d) * 0.98:
             continue
         loops.append(lp)
     return loops
