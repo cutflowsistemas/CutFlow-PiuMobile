@@ -28,7 +28,13 @@ async function boot(){
     w.HTMLAnchorElement.prototype.click=function(){w.__dl=(w.__dl||[]);w.__dl.push(this.download)};
     w.addEventListener('error',e=>console.log('PAGE ERROR',e.message));
   }});
-  await new Promise(r=>setTimeout(r,1200));return dom.window}
+  const t0=Date.now();
+  while(Date.now()-t0<8000){
+    try{const S=dom.window.eval('S'),el=dom.window.document.querySelector('#saved');
+      if(S&&S.projectId&&el&&/salvo|servidor/.test(el.textContent))break}catch(e){}
+    await new Promise(r=>setTimeout(r,100));
+  }
+  return dom.window}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
 (async()=>{

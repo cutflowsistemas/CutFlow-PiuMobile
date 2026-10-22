@@ -2,7 +2,7 @@
 ; Inclui a janela Electron, o Python portatil, o motor Rust e o conversor DWG proprio (dwgconv, ACadSharp/MIT).
 ; O ODA File Converter deixou de ser necessario; se o cliente ja o tiver, o programa usa como reserva.
 
-#define AppName "Encaixe Chapa"
+#define AppName "CutFlow"
 #ifndef AppVersion
   #define AppVersion "2.0.0"
 #endif
@@ -36,6 +36,11 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"
 
 [Files]
 Source: "build\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+
+[InstallDelete]
+; atalhos do nome antigo (Encaixe Chapa); AppId, pasta e exe continuam os mesmos para atualizar sem perder dados
+Type: files; Name: "{autoprograms}\Encaixe Chapa.lnk"
+Type: files; Name: "{autodesktop}\Encaixe Chapa.lnk"
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\EncaixeChapa.exe"; WorkingDir: "{app}"

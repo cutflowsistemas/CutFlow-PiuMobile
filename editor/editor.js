@@ -182,11 +182,18 @@ function outline(C=ST){
 function rebuild(C=ST,o={}){
   normSketch(C.sk);reindex(C);
   if(!ST.ready){C.dl=dimList(C);C.ev={params:{},dims:{},order:[],err:''};return}
-  if(o.drag){solveStep(C,o.drag);measureAll(C);return}
+  if(o.drag){solveStep(C,o.drag);measureAll(C);followDims(C);return}
   evalAll(C);solveStep(C);const old=C.meas||{};measureAll(C);
   if(C.sk.dims.some(d=>d.driven&&!(Math.abs(old[d.id]-C.meas[d.id])<=1e-9))){evalAll(C);solveStep(C);measureAll(C)}
-  if(!o.light)outline(C);
+  followDims(C);if(!o.light)outline(C);
 }
+/* a posição do texto da cota acompanha a geometria: desloca at pelo quanto a âncora (média dos pontos medidos) andou.
+   A âncora fica na própria cota (_a): entra no desfazer junto com at; o servidor descarta o campo ao gravar. */
+function followDims(C){
+  for(const d of C.sk.dims){const g=(d.e||[]).map(id=>refPt(id,C)).filter(Boolean);if(!g.length)continue;
+    const a=[g.reduce((t,q)=>t+q[0],0)/g.length,g.reduce((t,q)=>t+q[1],0)/g.length],pv=d._a;
+    if(Array.isArray(pv)&&Array.isArray(d.at)){const dx=a[0]-pv[0],dy=a[1]-pv[1];if(Math.abs(dx)>1e-9||Math.abs(dy)>1e-9)d.at=[r2(+d.at[0]+dx),r2(+d.at[1]+dy)]}
+    d._a=a}}
 function ctxFrom(params,sk,o={}){const C={th:o.th,params:clone(params||[]),sk:normSketch(clone(sk)),variants:o.variants||[],variant:o.variant||null,ang:o.ang||'deg',meas:{},lastV:{},ev:{params:{},dims:{},order:[]},sol:null};rebuild(C);return C}
 function problems(C=ST){const out=[];
   if(!ST.ready)out.push('Solver não carregado'+(ST.initErr?': '+ST.initErr:''));
@@ -263,6 +270,7 @@ plane:'<path class="k" d="M3 9l6-5h12l-6 5zM3 9v11h12V9M15 20l6-5V4"/>',
 origin:'<path class="r" d="M5 19V6M5 19h13"/><path class="fr" d="M5 3l-2.5 4h5zM21 19l-4-2.5v5z"/>',
 mat:'<path class="k" d="M3 8l9-4 9 4-9 4z"/><path class="b" d="M3 8v8l9 4 9-4V8M12 12v8"/>',
 fit:'<path class="k" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect class="b" x="8" y="8" width="8" height="8"/>',
+dark:'<path class="k" d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
 zoomA:'<circle class="k" cx="10" cy="10" r="6"/><path class="k" d="M15 15l5 5"/><rect class="b" x="7" y="7" width="6" height="6"/>',
 normal:'<path class="k" d="M3 8l6-4h12l-6 4zM3 8v12h12V8"/><path class="b" d="M9 14l6 6"/>',
 showrel:'<rect class="f" x="4" y="7" width="10" height="9"/><path class="k" d="M6 11.5h6"/><path class="b" d="M16 12h5"/>',
@@ -314,7 +322,7 @@ const CMD={
   sfitarc:['Converter em arco (ajuste)','arc3','tool'],sreduce:['Reduzir nós','point','tool'],chainsel:['Selecionar cadeia','select'],chaintan:['Selecionar cadeia tangente','select'],
   rel:['Exibir/excluir relações','rel'],addrel:['Adicionar relação','addrel'],repair:['Reparar esboço','repair'],fully:['Definir totalmente','fully'],eq:['Equações','eq'],
   snap:['Snaps rápidos','snap'],'snap:end':['Ponto final e ponto de esboço','snap'],'snap:mid':['Ponto médio','snap'],'snap:center':['Centro','snap'],'snap:inter':['Interseção','snap'],'snap:tan':['Tangente','snap'],'snap:grid':['Grade','grid'],
-  showdim:['Exibir cotas','showdim'],dimname:['Exibir nomes de cotas','dimname'],showrel:['Exibir relações','showrel'],grid:['Grade / snaps','grid'],
+  showdim:['Exibir cotas','showdim'],dimname:['Exibir nomes de cotas','dimname'],showrel:['Exibir relações','showrel'],grid:['Grade / snaps','grid'],dark:['Modo escuro','dark'],
   fit:['Ajustar à tela','fit'],normal:['Normal a (em 2D: enquadrar)','normal'],zoomin:['Aproximar','zoomIn'],zoomout:['Afastar','zoomOut'],zoomsel:['Zoom na seleção','zoomA'],
   'f:hole':['Furo','hole'],'f:holeRow':['Furação em linha','holerow'],'f:holeCirc':['Furação circular','holecirc'],'f:slot':['Rasgo oblongo','slot'],'f:pocket':['Rebaixo','pocket'],'f:blind':['Furo cego','blind'],
   'f:fillet':['Arredondamento','fillet'],'f:chamfer':['Chanfro','chamfer'],'f:offset':['Offset de contorno','offset'],'f:lpattern':['Padrão linear','lpattern'],'f:cpattern':['Padrão circular','cpattern'],'f:mirror':['Espelhar','mirror'],
@@ -343,7 +351,7 @@ const TABS=[
 const MENUS=[
  ['Arquivo',['save','exportdxf','libsave','exit','discard','close']],
  ['Editar',['undo','redo','copyc','pastec','delete','selall','dup','construct','rebuild']],
- ['Exibir',['fit','normal','zoomin','zoomout','zoomsel','zoomarea','pan','showrel','showdim','dimname','grid']],
+ ['Exibir',['fit','normal','zoomin','zoomout','zoomsel','zoomarea','pan','showrel','showdim','dimname','grid','dark']],
  ['Inserir',['line','cline','midline','rect','rectc','rect3','parallelogram','slot','slotc','slota','circle','circlep','arcc','arct','arc3','point','dim','f:hole','f:holeRow','f:holeCirc','f:slot','f:pocket','f:blind','f:fillet','f:chamfer','f:offset','f:lpattern','f:cpattern','f:mirror']],
  ['Ferramentas',['node','dim','hdim','vdim','arcdim','addrel','rel','fully','repair','trim','trimn','extend','sfillet','schamfer','soffset','smirror','slpattern','scpattern','move','copy','rotate','scale','stretch','split','insnode','delnode','l2a','a2l','sfitarc','sreduce','chainsel','chaintan','convert','recognize','measure','area','check','eq','options']],
  ['Janela',['ptab:tree','ptab:pm','ptab:cfg','ptab:lib','toggleRight','variant']]
@@ -389,6 +397,7 @@ function skeleton(){return `<div id="pe" class="pe-app">
  <div class="pe-main" data-r="main">
   <aside class="pe-side"><div class="pe-ptabs" data-r="ptabs" role="tablist"></div><div class="pe-pbody" data-r="pbody"></div></aside>
   <section class="pe-gfx" data-r="gfx">
+   <div class="pe-toast" data-r="toast" hidden role="status" aria-live="polite"></div>
    <svg class="pe-cv" data-r="cv" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
    <div class="pe-rul pe-rulx" data-r="rulx" data-rul="h" title="Régua (mm): arraste para baixo para criar uma guia horizontal"></div><div class="pe-rul pe-ruly" data-r="ruly" data-rul="v" title="Régua (mm): arraste para a direita para criar uma guia vertical"></div><div class="pe-rulc" aria-hidden="true">mm</div>
    <div class="pe-crumb" data-r="crumb"></div>
@@ -434,7 +443,6 @@ function skeleton(){return `<div id="pe" class="pe-app">
      </div>
     </div>
    </div>
-   <div class="pe-toast" data-r="toast" hidden role="status" aria-live="polite"></div>
   </section>
   <aside class="pe-side pe-right" data-r="right"></aside>
  </div>
@@ -787,11 +795,11 @@ function openFly(x,y,items,o={}){closeFly();const f=document.createElement('div'
 const cmdItem=id=>({label:CMD[id][0],icon:CMD[id][1],on:isOn(id),run:()=>runCmd(id),key:KEYS[id]});
 const KEYS={undo:'Ctrl+Z',redo:'Ctrl+Y',save:'Ctrl+S',rebuild:'Ctrl+B',selall:'Ctrl+A',dup:'Ctrl+D',smirror:'Ctrl+M',copyc:'Ctrl+C',pastec:'Ctrl+V',delete:'Del',fit:'F4',line:'L',dim:'D',node:'F10',eq:'Ctrl+E'};
 function isOn(id){return ST.tool===id||id==='showdim'&&ST.showDim||id==='dimname'&&ST.showNames||id==='showrel'&&ST.showRel||id==='grid'&&ST.showGrid||id==='snap'&&ST.snapOn
-  ||id.startsWith('snap:')&&!!ST.snap[id.slice(5)]||id==='ang:'+ST.ang||id==='ptab:'+ST.ptab||id==='toggleRight'&&ST.rightOn}
+  ||id.startsWith('snap:')&&!!ST.snap[id.slice(5)]||id==='ang:'+ST.ang||id==='ptab:'+ST.ptab||id==='toggleRight'&&ST.rightOn||id==='dark'&&ST.dark}
 
 /* ---------- CommandManager ---------- */
 function renderTabs(){const R=ST.R;
-  R.tabs.innerHTML=TABS.filter(([id])=>!(ST.sheet&&id==='prod')).map(([id,n])=>`<button type="button" role="tab" aria-selected="${ST.tab===id}" data-tab="${id}">${esc(n)}</button>`).join('')+`<span class="pe-spacer"></span><span class="pe-hint">${esc(KEYHINT)}</span>`;
+  R.tabs.innerHTML=TABS.filter(([id])=>!(ST.sheet&&id==='prod')).map(([id,n])=>`<button type="button" role="tab" aria-selected="${ST.tab===id}" data-tab="${id}">${esc(n)}</button>`).join('')+`<span class="pe-spacer"></span><span class="pe-hint" title="${esc(KEYHINT)}">${esc(KEYHINT)}</span>`;
   const tab=TABS.find(t=>t[0]===ST.tab)[2];
   const btn=(it,mode)=>{const[first,fly]=Array.isArray(it)?it:[it];const id=fly&&ST.face[first]||first,c=CMD[id],on=isOn(id)?' pe-on':'';
     const car=fly?`<button type="button" class="pe-car" data-fly="${esc(fly.join(','))}" data-face="${esc(first)}" aria-label="Mais opções de ${esc(CMD[first][0])}" title="Mais opções">▼</button>`:'';
@@ -799,7 +807,7 @@ function renderTabs(){const R=ST.R;
     if(mode==='grid')return `<span class="pe-wrapbtn"><button type="button" class="pe-ico${on}" data-cmd="${esc(id)}" title="${esc(c[0])}" aria-label="${esc(c[0])}">${ic(c[1])}</button>${car}</span>`;
     return `<span class="pe-wrapbtn"><button type="button" class="pe-sm${on}" data-cmd="${esc(id)}">${ic(c[1],16)}${esc(c[0])}</button>${car}</span>`};
   R.ribbon.innerHTML=tab.map(g=>g.big?`<div class="pe-grp">${g.big.map(i=>btn(i,'big')).join('')}</div>`:g.grid?`<div class="pe-grp"><div class="pe-icogrid">${g.grid.map(i=>btn(i,'grid')).join('')}</div></div>`:`<div class="pe-grp"><div class="pe-stack">${g.list.map(i=>btn(i,'sm')).join('')}</div></div>`).join('')}
-function renderHud(){ST.R.hud.innerHTML=[['fit','Ajustar à tela (F)'],['zoomarea','Zoom por área'],0,['normal','Normal a: em 2D a vista já é normal ao plano, então enquadra a peça'],0,['showrel','Exibir relações'],['showdim','Exibir cotas'],['dimname','Exibir nomes de cotas'],['grid','Grade / snaps']]
+function renderHud(){ST.R.hud.innerHTML=[['fit','Ajustar à tela (F)'],['zoomarea','Zoom por área'],0,['normal','Normal a: em 2D a vista já é normal ao plano, então enquadra a peça'],0,['showrel','Exibir relações'],['showdim','Exibir cotas'],['dimname','Exibir nomes de cotas'],['grid','Grade / snaps'],0,['dark','Modo escuro']]
   .map(x=>x?`<button type="button" data-cmd="${x[0]}" title="${x[1]}" aria-label="${x[1]}" aria-pressed="${isOn(x[0])}" class="${isOn(x[0])?'pe-on':''}">${ic(CMD[x[0]][1],18)}</button>`:'<span class="pe-hsep"></span>').join('')}
 function setTool(id){
   if(ST.featEdit&&id!=='select')featCancel();
@@ -816,6 +824,7 @@ const RUN={
   repair:()=>{ST.ptab='pm';clearSel();ST.pmMode='repair';refresh({force:true})},
   rel:()=>{ST.ptab='pm';clearSel();ST.pmMode='rels';refresh({force:true})},
   addrel:()=>{ST.ptab='pm';ST.pmMode=null;ST.selDim=null;ST.selCons=null;refresh({force:true});if(!selEnts().length)toast('Selecione uma ou mais entidades para ver as relações possíveis.')},
+  dark:()=>{ST.dark=!ST.dark;try{localStorage.setItem('pe-dark',ST.dark?'1':'0')}catch(e){}ST.R.root.classList.toggle('pe-dark',ST.dark);refresh();toast(ST.dark?'Modo escuro ligado.':'Modo escuro desligado.')},
   showdim:()=>{ST.showDim=!ST.showDim;refresh()},dimname:()=>{ST.showNames=!ST.showNames;refresh()},showrel:()=>{ST.showRel=!ST.showRel;refresh()},
   grid:()=>{ST.showGrid=!ST.showGrid;ST.snap.grid=ST.showGrid;refresh();toast(ST.showGrid?`Grade de ${fmt(ST.grid)} mm visível; snap na grade ligado.`:'Grade oculta; snap na grade desligado.')},
   snap:()=>{ST.snapOn=!ST.snapOn;refresh();toast(ST.snapOn?'Snaps ligados.':'Snaps desligados.')},
@@ -1667,7 +1676,7 @@ function mergeSketch(src,dx,dy){const m=new Map(),sk=ST.sk,pre={pt:'p',line:'l',
   for(const g of src.groups||[])sk.groups.push({...clone(g),id:mp(g.id),e:g.e.map(mp)});
   for(const c of src.cons||[])if(!(c.t==='fix'&&c.e[0]===ORG))sk.cons.push({...clone(c),id:nid('k'),e:c.e.map(mp)});
   const ren=[];reindex();
-  for(const d of src.dims||[]){const nn=nextDimName(),o={...clone(d),id:nid('d'),name:nn,e:d.e.map(mp)};delete o.full;if(Array.isArray(d.at))o.at=[r2(d.at[0]+dx),r2(d.at[1]+dy)];sk.dims.push(o);ren.push([d.full||d.name+'@'+(src.name||'Esboço1'),nn+'@'+skName(),o])}
+  for(const d of src.dims||[]){const nn=nextDimName(),o={...clone(d),id:nid('d'),name:nn,e:d.e.map(mp)};delete o.full;delete o._a;if(Array.isArray(d.at))o.at=[r2(d.at[0]+dx),r2(d.at[1]+dy)];sk.dims.push(o);ren.push([d.full||d.name+'@'+(src.name||'Esboço1'),nn+'@'+skName(),o])}
   for(const[,,o]of ren)for(const[a,b]of ren)o.expr=String(o.expr).split('"'+a+'"').join('"'+b+'"');
   const fm=new Map();for(const f of src.feats||[]){let nm=f.name,k=2;while(sk.feats.some(x=>x.name.toLowerCase()===nm.toLowerCase()))nm=f.name+' ('+(k++)+')';const id=nid('f');fm.set(f.id,id);
     const o={...clone(f),id,name:nm};const P=FEAT[f.t]&&FEAT[f.t].pos;if(P)for(const[q,dd]of[[P[0],dx],[P[1],dy]])if(isLit(o.p[q]))o.p[q]=num(litVal(o.p[q])+dd);sk.feats.push(o)}
@@ -1737,6 +1746,7 @@ async function open(o){
   let host=document.getElementById('partEditor');if(!host){host=document.createElement('div');host.id='partEditor';host.className='part-editor';document.body.appendChild(host)}
   ST.host=host;ST.prevFocus=document.activeElement;host.innerHTML=skeleton();host.hidden=false;
   ST.R={root:host.querySelector('#pe')};host.querySelectorAll('[data-r]').forEach(el=>{ST.R[el.dataset.r]=el});ST.open=true;
+  try{ST.dark=localStorage.getItem('pe-dark')==='1'}catch(e){ST.dark=false}ST.R.root.classList.toggle('pe-dark',ST.dark);
   bindAll();fit();refresh({force:true});setPrompt(IDLE);ST.R.root.setAttribute('tabindex','-1');try{ST.R.root.focus()}catch(e){}
   if(part.sketch==null)toast('Peça sem esboço: o contorno foi convertido em linhas livres. Use Reconhecer retas e arcos (Ferramentas) ou cote as entidades.');
   return true}

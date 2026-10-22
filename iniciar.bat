@@ -1,7 +1,7 @@
 @echo off
-rem Liga o Encaixe/Chapa e abre no navegador. Feche esta janela para desligar.
+rem Liga o CutFlow e abre no navegador. Feche esta janela para desligar.
 cd /d "%~dp0"
-title Encaixe/Chapa - servidor (nao feche)
+title CutFlow - servidor (nao feche)
 
 rem Python: prefere o lancador "py -3"; depois o Python da pasta do usuario; por ultimo "python" do PATH.
 set "PY="

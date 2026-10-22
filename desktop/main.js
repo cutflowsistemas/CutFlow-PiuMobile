@@ -45,7 +45,7 @@ function stopServer() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600, show: false,
-    title: 'Encaixe Chapa', backgroundColor: '#0b0f14',
+    title: 'CutFlow', backgroundColor: '#0b0f14',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   // a página avisa ao sair com algo por gravar; aqui ela grava sozinha (keepalive), então a janela fecha

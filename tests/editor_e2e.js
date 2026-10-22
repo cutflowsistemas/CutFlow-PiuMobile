@@ -26,6 +26,7 @@ async function boot(){
     w.matchMedia=w.matchMedia||(q=>({matches:false,media:q,onchange:null,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){},dispatchEvent(){return false}}));
     w.Element.prototype.scrollIntoView=w.Element.prototype.scrollIntoView||function(){};
     Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});
+    w.File.prototype.arrayBuffer=function(){return new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>r(fr.result);fr.readAsArrayBuffer(this)})};
     w.TextDecoder=TextDecoder;w.URL.createObjectURL=b=>{w.__blobs=(w.__blobs||[]);w.__blobs.push(b);return 'blob:x'};w.URL.revokeObjectURL=()=>{};
     w.HTMLAnchorElement.prototype.click=function(){w.__dl=(w.__dl||[]);w.__dl.push(this.download)};
     w.addEventListener('error',e=>console.log('PAGE ERROR',e.message));

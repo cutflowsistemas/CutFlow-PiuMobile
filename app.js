@@ -1,4 +1,8 @@
 const $=s=>document.querySelector(s);
+// blocos de material recolhidos (só nesta sessão)
+const GMIN=new Set();
+// destaca por um instante o item que acabou de ser salvo
+const flash=sel=>{const el=document.querySelector(sel);if(!el)return;el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),800)};
 const PALETTE=['#ff6a1a','#4cc9f0','#7dce4a','#f7d154','#c792ea','#ff5d8f','#2dd4bf','#60a5fa','#fb923c','#f472b6','#a3e635','#e879f9'];
 const STORE='nest-presets-v1';
 const S={xOff:new Set(),parts:[],groups:{},res:null,tab:null,file:'peças',uid:0,sets:[],forbid:[],presetId:null,activePreset:null,snap:null,pdf:null,sheetMemory:{},prodStale:[]};
@@ -203,7 +207,7 @@ function impRender(){
   const src=(t)=>t?`<span class="tag ${t==='manual'?'':'inf'}">${esc(t)}</span>`:'';
   const B=IMP.bulk,nOn=IMP.rows.filter(r=>r.include&&!r.err).length;
   const bulk=IMP.rows.length<2?'':`<div class="imp imp-bulk"><div class="imp-hd"><div class="imp-name"><b>Mesma configuração para todos</b><span class="imp-meta">Aplica nos arquivos marcados (${nOn}).</span></div>
-      <button type="button" class="pri" data-bulk-apply ${nOn?'':'disabled'}>Aplicar aos marcados</button></div>
+      <button type="button" data-bulk-apply ${nOn?'':'disabled'}>Aplicar aos marcados</button></div>
     <div class="imp-fields">
       <label class="f">Material<select data-b="mat">${matOptions(B.mat)}</select></label>
       <label class="f">Espessura${thField(B.mat,B.th,'data-b="th"')}</label>
@@ -470,8 +474,8 @@ $('#nestSave').onclick=async()=>{
      pl.cutList=list.sort((a,b)=>String(a.nn).localeCompare(String(b.nn)));pl.cut={};if(!pl.status||pl.status==='planejado')pl.status='encaixado'}}
   hist('nest.save',{sheets,groups:Object.keys(S.res),plan:pl?pl.id:''});render();await flush();status(pl?'Encaixe salvo no planejamento '+pl.name+'.':'Encaixe salvo na área de encaixe.',false)};
 async function runNest(){
-  const run=++NEST.run;NEST.busy=true;$('#go').disabled=true;
-  try{await nestRun(run)}finally{if(run===NEST.run){NEST.busy=false;$('#go').disabled=!S.parts.some(p=>p.on)}}}
+  const run=++NEST.run;NEST.busy=true;$('#go').disabled=true;if(!S.res)render();
+  try{await nestRun(run)}finally{if(run===NEST.run){NEST.busy=false;$('#go').disabled=!S.parts.some(p=>p.on);if(!S.res)render()}}}
 async function nestRun(run){
   /* canto, sentido e peças paralelas: feitos no servidor (engine.py). shortcut: o motor do navegador ignora os três. */
   const o={gap:Math.max(0,+$('#gap').value||0),mar:Math.max(0,+$('#mar').value||0),rot:+$('#rot').value,cs:Math.max(0.5,+$('#res').value||2),fill:$('#fill').checked,start:$('#nStart').value,dir:$('#nDir').value,parallel:$('#par').checked,common:ccOpt(),rules:currentRules(),seq:!!(curProj()||{}).seq,near:!!(curProj()||{}).near};
@@ -650,24 +654,24 @@ $('#presetSave').onclick=async()=>{
   const bad=presetFieldsBad();if(bad){presetMsg(bad,true);return}
   const list=loadPresets();
   const hit=list.find(p=>p.name.toLowerCase()===name.toLowerCase());
-  if(hit && !await ask('Já existe um preset com o nome "'+name+'". Substituir as configurações salvas?','Substituir',true)) return;
+  if(hit && !await ask('Já existe um preset com o nome “'+name+'”. Substituir as configurações salvas?','Substituir',true)) return;
   const item=capturePreset(name,hit&&hit.id);
   const next=hit?list.map(p=>p.id===hit.id?item:p):list.concat(item);
   if(!savePresets(next)){presetMsg('Não foi possível gravar o preset neste navegador.',true);return}
   S.presetId=item.id;S.activePreset={id:item.id,name:item.name};
   if(S.snap&&S.res)S.snap.preset={id:item.id,name:item.name};
-  renderPresets();render();presetMsg('Preset "'+name+'" salvo.',false);
+  renderPresets();render();flash('#presetList .preset-item.on');presetMsg('Preset “'+name+'” salvo.',false);
 };
 $('#presetApply').onclick=async()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset.',true);return}
-  if(!await ask('Aplicar o preset "'+p.name+'" troca '+(p.mat?'a chapa de '+presetKey(p)+' e ':'')+'os parâmetros de Encaixar (espaço, margem, rotação, tempo). Modelos, cores e peças não mudam. Continuar?','Aplicar',false)) return;
+  if(!await ask('Aplicar o preset “'+p.name+'” troca '+(p.mat?'a chapa de '+presetKey(p)+' e ':'')+'os parâmetros de Encaixar (espaço, margem, rotação, tempo). Modelos, cores e peças não mudam. Continuar?','Aplicar',false)) return;
   applyPreset(p);
 };
 $('#presetUpdate').onclick=async()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset para atualizar.',true);return}
   const name=$('#presetName').value.trim()||p.name;
   const bad=presetFieldsBad();if(bad){presetMsg(bad,true);return}
-  if(!await ask('Substituir o preset "'+p.name+'" pelas configurações atuais?','Substituir',true)) return;
+  if(!await ask('Substituir o preset “'+p.name+'” pelas configurações atuais?','Substituir',true)) return;
   const list=loadPresets();
   const clash=list.find(x=>x.id!==p.id&&x.name.toLowerCase()===name.toLowerCase());
   if(clash){presetMsg('Já existe outro preset com esse nome.',true);return}
@@ -675,7 +679,7 @@ $('#presetUpdate').onclick=async()=>{
   if(!savePresets(list.map(x=>x.id===p.id?item:x))){presetMsg('Não foi possível gravar o preset neste navegador.',true);return}
   S.activePreset={id:item.id,name:item.name};
   if(S.snap&&S.res)S.snap.preset={id:item.id,name:item.name};
-  renderPresets();render();presetMsg('Preset "'+name+'" atualizado.',false);
+  renderPresets();render();flash('#presetList .preset-item.on');presetMsg('Preset “'+name+'” atualizado.',false);
 };
 $('#presetDup').onclick=()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset para duplicar.',true);return}
@@ -684,11 +688,11 @@ $('#presetDup').onclick=()=>{
   while(list.some(x=>x.name.toLowerCase()===name.toLowerCase())) name=p.name+' cópia '+n++;
   const item={...JSON.parse(JSON.stringify(p)),id:nid('p'),name,savedAt:new Date().toISOString()};
   if(!savePresets(list.concat(item))){presetMsg('Não foi possível gravar o preset neste navegador.',true);return}
-  S.presetId=item.id;$('#presetName').value=item.name;renderPresets();presetMsg('Preset duplicado como "'+name+'".',false);
+  S.presetId=item.id;$('#presetName').value=item.name;renderPresets();presetMsg('Preset duplicado como “'+name+'”.',false);
 };
 $('#presetDel').onclick=async()=>{
   const p=selectedPreset();if(!p){presetMsg('Selecione um preset para excluir.',true);return}
-  if(!await ask('Excluir o preset "'+p.name+'"? Essa ação não pode ser desfeita.','Excluir',true)) return;
+  if(!await ask('Excluir o preset “'+p.name+'”? Essa ação não pode ser desfeita.','Excluir',true)) return;
   if(!savePresets(loadPresets().filter(x=>x.id!==p.id))){presetMsg('Não foi possível gravar a exclusão neste navegador.',true);return}
   if(S.activePreset&&S.activePreset.id===p.id)S.activePreset=null;
   S.presetId=null;renderPresets();presetMsg('Preset excluído.',false);
@@ -785,10 +789,10 @@ $('#delPicked').onclick=()=>removeParts(picked(),'as peças marcadas');
 $('#parts').addEventListener('click',e=>{const b=e.target.closest('[data-del-part]');if(!b)return;const p=S.parts[+b.closest('.part').dataset.i];if(p)removeParts([p],'"'+p.name+'"')});
 $('#legend').onclick=async e=>{
   const dp=e.target.closest('[data-del-set-parts]');
-  if(dp){const s=S.sets.find(x=>x.id===dp.dataset.delSetParts);if(s)removeParts(S.parts.filter(p=>p.groupId===s.id),'todas as peças do modelo "'+s.name+'"');return}
+  if(dp){const s=S.sets.find(x=>x.id===dp.dataset.delSetParts);if(s)removeParts(S.parts.filter(p=>p.groupId===s.id),'todas as peças do modelo “'+s.name+'”');return}
   const btn=e.target.closest('[data-del-set]');if(!btn)return;
   const s=S.sets.find(x=>x.id===btn.dataset.delSet);if(!s)return;
-  if(!await ask('Excluir o modelo "'+s.name+'"? Ele some de todos os projetos. As peças permanecem, sem modelo.','Excluir',true))return;
+  if(!await ask('Excluir o modelo “'+s.name+'”? Ele some de todos os projetos. As peças permanecem, sem modelo.','Excluir',true))return;
   const at=S.sets.indexOf(s),pairs=S.forbid.filter(p=>p[0]===s.id||p[1]===s.id),n=S.setQty[s.id],pid=S.projectId,was=[];
   S.sets=S.sets.filter(x=>x.id!==s.id);
   S.forbid=S.forbid.filter(p=>p[0]!==s.id&&p[1]!==s.id);delete S.setQty[s.id];
@@ -891,23 +895,25 @@ function renderCore(){
      <button type="button" class="tile-del" data-del-part${ro}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir peça</button></div></details>
    </div></article>`}).join('')||`<div class="board-empty">${S.parts.length?'Nenhuma peça com esse filtro.':'<b>Nenhuma peça neste projeto.</b>Importe arquivos DXF, DWG ou SVG para começar.<button type="button" class="pri" data-go-import>Importar arquivos</button>'}</div>`;
   const fl=PV.f==='__pend'?'Sem modelo':(S.sets.find(s=>s.id===PV.f)||{}).name;
-  $('#pvInfo').textContent=S.parts.length&&(PV.q||PV.f)?'Mostrando '+shown+' de '+S.parts.length+' peças'+(fl?' · '+fl:'')+(PV.q?' · busca "'+PV.q+'"':''):'';
+  $('#pvInfo').textContent=S.parts.length&&(PV.q||PV.f)?'Mostrando '+shown+' de '+S.parts.length+' peças'+(fl?' · '+fl:'')+(PV.q?' · busca “'+PV.q+'”':''):'';
   if(fk){const el=$(`#parts .part[data-i="${fk[0]}"] [data-f="${fk[1]}"]`);if(el&&!el.disabled)el.focus({preventScroll:true})}$('#panel').scrollTop=pst;$('.mid').scrollTop=mst;
   const G=groupsOf();
   Object.keys(G).forEach(k=>{if(!S.groups[k]){const mem=S.sheetMemory&&S.sheetMemory[k];if(mem&&+mem.w>0&&+mem.h>0)S.groups[k]={w:+mem.w,h:+mem.h,...(mem.shape?{shape:mem.shape}:{})};else if(presetOfGroup(k)&&+presetOfGroup(k).w>0&&+presetOfGroup(k).h>0){const p=presetOfGroup(k);S.groups[k]={w:+p.w,h:+p.h,presetId:p.id}}else{const t=+k.split('· ')[1].replace(' mm','');const mdf=/mdf|mdp|compens/i.test(k);S.groups[k]=mdf?{w:2750,h:1840}:{w:3000,h:t>=6?1500:1250}}}});
   $('#groups').innerHTML=Object.keys(G).map(k=>{const g=S.groups[k],q=G[k].reduce((s,p)=>s+p.qty,0),a=G[k].reduce((s,p)=>s+p.A*p.qty,0)/1e6;
-   return`<div class="grp" data-k="${esc(k)}"><div class="t">${esc(k)} <span>${q} un · ${a.toFixed(2)} m²</span></div><label class="f">Chapa padrão<select data-preset>${sheetOptions(k,g)}</select></label><div class="row3"><label class="f">Comprimento<input type="number" data-g="w" value="${esc(g.w)}"${g.shape?' readonly':''} aria-label="Comprimento da chapa ${esc(k)}"></label><label class="f">Largura<input type="number" data-g="h" value="${esc(g.h)}"${g.shape?' readonly':''} aria-label="Largura da chapa ${esc(k)}"></label></div>
+   const mn=GMIN.has(k),m=gmOf(k);
+   return`<div class="grp${mn?' min':''}" data-k="${esc(k)}"><div class="t">${esc(k)} <span>${q} un · ${a.toFixed(2)} m²</span><button type="button" class="icon grp-min" data-gmin aria-expanded="${!mn}" aria-label="Mostrar ou recolher ${esc(k)}"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button></div><div class="grp-sum">Chapa ${esc(g.w)} × ${esc(g.h)} mm · espaço ${esc(m.gap)} mm · margem ${esc(m.mar)} mm</div><label class="f">Chapa padrão<select data-preset>${sheetOptions(k,g)}</select></label><div class="row3"><label class="f">Comprimento<input type="number" data-g="w" value="${esc(g.w)}"${g.shape?' readonly':''} aria-label="Comprimento da chapa ${esc(k)}"></label><label class="f">Largura<input type="number" data-g="h" value="${esc(g.h)}"${g.shape?' readonly':''} aria-label="Largura da chapa ${esc(k)}"></label></div>
      ${gmCard(k)}
      <div class="grp-sh">${g.shape?`<span>Desenhada: ${esc(g.shape.name)} · ${esc(nfmt(sheetArea(g)/1e6,2))} m² úteis</span><button type="button" data-sh-edit>Editar desenho</button>${sheetModels().some(x=>x.id===g.shape.id)?'<button type="button" data-sh-del>Excluir desenho</button>':''}`:''}${MODS.editor?'<button type="button" data-sh-new>Desenhar chapa…</button><button type="button" data-sh-imp>Importar contorno…</button>':''}</div></div>`}).join('')||'<div class="msg">Sem grupos ainda.</div>';
   renderLegend();updateColorButtons();
   const R=S.res,tabs=R?Object.keys(R):[];if(R&&!R[S.tab])S.tab=tabs[0];
   $('#tabs').innerHTML=tabs.map(k=>`<button type="button" class="tab ${k===S.tab?'on':''}" data-t="${esc(k)}">${esc(k)}</button>`).join('');
+  const npl=((S.store&&S.store.plans)||[]).find(p=>p.id===(curProj()||{}).plan);$('#nestPlan').innerHTML=npl?'Planejamento: <b>'+esc(npl.name)+'</b>':'Sem planejamento: peças enviadas direto ao encaixe.';
   const ready=!!(R&&S.snap);$('#xLock').hidden=ready;patPreview();renderXSheets();
   ['pdfPrev','pdfGo','lblGo'].forEach(id=>{const el=$('#'+id);if(el)el.disabled=!ready});document.querySelectorAll('[data-x]').forEach(b=>{b.disabled=!ready});
   $('#pdfDl').disabled=!S.pdf;$('#modalDl').disabled=!S.pdf;
   const sv=S.savedNest,old=savedNestStale();$('#nestSave').disabled=!ready;$('#nestOpen').disabled=!sv||old;
   $('#nestInfo').className='msg'+(old?' w':'');$('#nestInfo').textContent=sv?'Encaixe salvo em '+whenLabel(sv.savedAt)+' · '+sv.sheets+' chapa(s).'+(old?' As peças ou chapas mudaram desde então: ele não pode mais ser aberto.':''):'Nenhum encaixe salvo neste projeto.';
-  if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else stage.innerHTML='<div class="empty"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</div>';return}
+  if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else if(NEST.busy)stage.innerHTML='<div class="empty"><b>Calculando o encaixe…</b>As chapas aparecem aqui quando o cálculo terminar.</div>';else stage.innerHTML='<div class="empty"><span class="ev ev-encaixe"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</span><span class="ev ev-export"><b>Nada para exportar ainda.</b>Encaixe as peças para liberar os arquivos de corte.</span><span class="ev ev-presets"><b>Presets de encaixe.</b>Cada preset guarda a chapa, o espaço entre peças e a margem de um material.</span></div>';return}
   const gr=R[S.tab],g=S.groups[S.tab];let tot=0,ar=0,ns=0;Object.keys(R).forEach(k=>{ns+=R[k].sheets.length;const gg=S.groups[k];ar+=R[k].sheets.length*sheetArea(gg);tot+=used(R[k])});
   /* folga medida pelo motor do servidor depois da compactação (o motor do navegador não mede) */
   const fol=gr.gapMin!=null?` · folga medida <b>${esc(nfmt(gr.gapMin,2))} mm</b>`+(gr.marMin!=null?` · margem <b>${esc(nfmt(gr.marMin,2))} mm</b>`:''):'';
@@ -979,15 +985,15 @@ const ringArea=r=>r.reduce((a,p,i)=>{const q=r[(i+1)%r.length];return a+p[0]*q[1
 const sheetArea=g=>g.shape?Math.abs(ringArea(g.shape.outline))-(g.shape.holes||[]).reduce((a,h)=>a+Math.abs(ringArea(h)),0):g.w*g.h;
 const shapeOf=m=>{const xs=m.outline.map(p=>p[0]),ys=m.outline.map(p=>p[1]);return{w:Math.max(...xs),h:Math.max(...ys),shape:{id:m.id,name:m.name,outline:m.outline.map(p=>[+p[0],+p[1]]),holes:(m.holes||[]).map(r=>r.map(p=>[+p[0],+p[1]]))}}};
 function gmCard(k){const m=gmOf(k),ro=m.locked?' readonly':'',p=m.preset;
-  return `<div class="grp-gm-hd"><span>${p?(m.locked?'Espaço e margem do preset "'+esc(p.name)+'"':'Editado neste encaixe (preset: '+esc(+p.gap)+' / '+esc(+p.mar)+' mm)'):'Sem preset para este material: valores deste encaixe'}</span>${p?`<button type="button" data-gm-edit>${m.locked?'Editar':'Voltar ao preset'}</button>`:''}</div>
+  return `<div class="grp-gm-hd"><span>${p?(m.locked?'Espaço e margem do preset “'+esc(p.name)+'”':'Editado neste encaixe (preset: '+esc(+p.gap)+' / '+esc(+p.mar)+' mm)'):'Sem preset para este material: valores deste encaixe'}</span>${p?`<button type="button" data-gm-edit>${m.locked?'Editar':'Voltar ao preset'}</button>`:''}</div>
     <div class="row3 grp-gm"><label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-gm="gap" value="${esc(m.gap)}"${ro} aria-label="Espaço entre peças em ${esc(k)}"></label><label class="f">Margem da chapa (mm)<input type="number" min="0" step="1" data-gm="mar" value="${esc(m.mar)}"${ro} aria-label="Margem da chapa em ${esc(k)}"></label></div>`}
-$('#groups').addEventListener('click',async e=>{const ed=e.target.closest('[data-gm-edit]'),gc=ed&&ed.closest('.grp');
+$('#groups').addEventListener('click',async e=>{const mb=e.target.closest('[data-gmin]');if(mb){const gc=mb.closest('.grp'),on=gc.classList.toggle('min');GMIN[on?'add':'delete'](gc.dataset.k);mb.setAttribute('aria-expanded',!on);return}const ed=e.target.closest('[data-gm-edit]'),gc=ed&&ed.closest('.grp');
   if(gc){const k=gc.dataset.k,g=S.groups[k],m=gmOf(k);if(m.locked){g.edit=true;g.gap=m.gap;g.mar=m.mar}else{delete g.edit;delete g.gap;delete g.mar}
     S.res=null;S.snap=null;S.pdf=null;render();if(g.edit){const el=gc.isConnected?gc:document.querySelector(`#groups .grp[data-k="${CSS.escape(k)}"]`);const i=el&&el.querySelector('[data-gm="gap"]');if(i){i.focus();i.select()}}return}const b=e.target.closest('[data-sh-new],[data-sh-edit],[data-sh-imp],[data-sh-del]'),gr=b&&b.closest('.grp');if(!gr)return;
   const k=gr.dataset.k,g=S.groups[k];
   if(b.hasAttribute('data-sh-imp')){$('#shFile').dataset.k=k;$('#shFile').click();return}
   if(b.hasAttribute('data-sh-del')){const m=g&&g.shape&&sheetModels().find(x=>x.id===g.shape.id);if(!m)return;
-    if(!await ask('Excluir o desenho "'+m.name+'"? As chapas que já usam este desenho continuam com ele até trocar.','Excluir',true))return;
+    if(!await ask('Excluir o desenho “'+m.name+'”? As chapas que já usam este desenho continuam com ele até trocar.','Excluir',true))return;
     S.store.settings.sheets=sheetModels().filter(x=>x!==m);render();return}
   openSheetEditor(k,b.hasAttribute('data-sh-edit')&&g&&g.shape?g.shape.id:null)});
 /* chapa no editor de peças em modo chapa: sem produto nem variantes; o esboço fica no modelo da chapa */
@@ -1192,9 +1198,9 @@ document.addEventListener('change',e=>{
   if(pr&&t.hasAttribute('data-preset')&&t.value.startsWith('p:')){const p=loadPresets().find(x=>x.id===t.value.slice(2));if(!p)return render();
     const k=pr.dataset.k;S.groups[k]={w:+p.w,h:+p.h,presetId:p.id};S.sheetMemory[k]=S.groups[k];presetParams(p);
     S.activePreset={id:p.id,name:p.name};S.presetId=p.id;S.res=null;S.snap=null;S.pdf=null;render();renderPresets();
-    toast('Preset "'+p.name+'" aplicado: chapa '+(+p.w)+'×'+(+p.h)+' mm, espaço '+(+p.gap)+', margem '+(+p.mar)+'.','ok');return}
+    toast('Preset “'+p.name+'” aplicado: chapa '+(+p.w)+'×'+(+p.h)+' mm, espaço '+(+p.gap)+', margem '+(+p.mar)+'.','ok');return}
   if(pr&&t.hasAttribute('data-preset')&&t.value.startsWith('s:')){const m=sheetModels().find(x=>x.id===t.value.slice(2));if(!m)return render();
-    const k=pr.dataset.k;S.groups[k]={...shapeOf(m),...keepGm(S.groups[k])};S.sheetMemory[k]=S.groups[k];S.res=null;S.snap=null;S.pdf=null;render();toast('Chapa desenhada "'+m.name+'" em '+k+'.','ok');return}
+    const k=pr.dataset.k;S.groups[k]={...shapeOf(m),...keepGm(S.groups[k])};S.sheetMemory[k]=S.groups[k];S.res=null;S.snap=null;S.pdf=null;render();toast('Chapa desenhada “'+m.name+'” em '+k+'.','ok');return}
   if(pr&&t.hasAttribute('data-preset')&&!t.value&&S.groups[pr.dataset.k].shape){const g=S.groups[pr.dataset.k];S.groups[pr.dataset.k]={w:g.w,h:g.h,...keepGm(g)};S.sheetMemory[pr.dataset.k]=S.groups[pr.dataset.k];S.res=null;S.snap=null;S.pdf=null;render();return}
   if(pr&&t.hasAttribute('data-preset')&&t.value){const[w,hh]=t.value.split('x').map(Number);S.groups[pr.dataset.k]={w,h:hh,...keepGm(S.groups[pr.dataset.k])};S.sheetMemory[pr.dataset.k]={w,h:hh};S.res=null;S.snap=null;S.pdf=null;render();return}
   /* depois do Tab: o foco já está no próximo campo e renderCore o devolve no campo recriado */
@@ -1243,7 +1249,7 @@ function audit(){
 function reportModel(){
   const issues=audit();
   if(issues.length) throw Error('Relatório bloqueado. '+issues.slice(0,3).join(' '));
-  const snap=S.snap,when=new Date();
+  const snap=S.snap,when=new Date(),fseq=sheetSeq();   // nome da chapa = nome do arquivo exportado
   const groups=[];
   let sheetN=0,sheetA=0,occA=0,reqN=0,placeN=0,failN=0;
   for(const k of Object.keys(S.res)){
@@ -1252,7 +1258,7 @@ function reportModel(){
       const occ=sh.placed.reduce((s,p)=>s+p.it.A,0);
       const by={};
       for(const p of sh.placed){const id=p.it.id;if(!by[id])by[id]={id,name:p.it.name,n:0,color:partColor(p.it)};by[id].n++}
-      return {n:i+1,w:g.w,h:g.h,shape:g.shape||null,rem:remnantOf(k,sh),pcs:sh.placed.length,occ,area:perSheet,waste:perSheet-occ,util:perSheet?occ/perSheet*100:null,extent:gr.ext&&gr.ext[i]!=null?gr.ext[i]:null,counts:Object.values(by),raw:sh};
+      return {n:i+1,file:sheetFile(k,i,fseq),w:g.w,h:g.h,shape:g.shape||null,rem:remnantOf(k,sh),pcs:sh.placed.length,occ,area:perSheet,waste:perSheet-occ,util:perSheet?occ/perSheet*100:null,extent:gr.ext&&gr.ext[i]!=null?gr.ext[i]:null,counts:Object.values(by),raw:sh};
     });
     const occ=sheets.reduce((s,sh)=>s+sh.occ,0);
     const parts=(groupsOf()[k]||[]).map(p=>{
@@ -1354,7 +1360,7 @@ function modelHtml(m){
   for(const g of m.groups){
     h+=`<h2>${esc(g.key)}</h2><p>Comprimento ${mmxt(g.w)} mm · largura ${mmxt(g.h)} mm · ${g.sheets.length} chapa(s) · área ${m2txt(g.sheetArea)} · ocupada ${m2txt(g.occ)} · sobra ${m2txt(g.waste)} · aproveitamento ${pctxt(g.util)}</p>`;
     h+=`<table><thead><tr><th>Chapa</th><th>Comp.</th><th>Larg.</th><th>Peças</th><th>m² chapa</th><th>m² peças</th><th>Sobra</th><th>%</th><th>Usado</th></tr></thead><tbody>`;
-    for(const s of g.sheets) h+=`<tr><td>${s.n}</td><td>${mmxt(s.w)}</td><td>${mmxt(s.h)}</td><td>${esc(s.pcs)}</td><td>${m2txt(s.area)}</td><td>${m2txt(s.occ)}</td><td>${m2txt(s.waste)}</td><td>${pctxt(s.util)}</td><td>${s.extent==null?'—':esc(mmxt(s.extent))+' mm'}</td></tr>`;
+    for(const s of g.sheets) h+=`<tr><td>${esc(s.file)}</td><td>${mmxt(s.w)}</td><td>${mmxt(s.h)}</td><td>${esc(s.pcs)}</td><td>${m2txt(s.area)}</td><td>${m2txt(s.occ)}</td><td>${m2txt(s.waste)}</td><td>${pctxt(s.util)}</td><td>${s.extent==null?'—':esc(mmxt(s.extent))+' mm'}</td></tr>`;
     h+=`<tr><th>Total</th><td></td><td></td><th>${g.sheets.reduce((a,s)=>a+s.pcs,0)}</th><th>${m2txt(g.sheetArea)}</th><th>${m2txt(g.occ)}</th><th>${m2txt(g.waste)}</th><th>${pctxt(g.util)}</th><td></td></tr></tbody></table>`;
     h+=`<table><thead><tr><th>Peça</th><th>Qtd</th><th>Encaix.</th><th>Medida</th><th>m² un.</th><th>Conjunto</th></tr></thead><tbody>`;
     for(const p of g.parts) h+=`<tr><td><i class="sw" style="background:${esc(p.color)}"></i>${esc(p.name)}</td><td>${esc(p.qty)}</td><td>${esc(p.placed)}</td><td>${mmxt(p.w)}×${mmxt(p.h)} mm${p.holes?' · '+esc(p.holes)+' furo'+(p.holes>1?'s':''):''}</td><td>${m2txt(p.area)}</td><td>${esc(p.group)}</td></tr>`;
@@ -1362,7 +1368,7 @@ function modelHtml(m){
     if(g.fail.length){h+=`<p>Fora do encaixe: ${g.fail.map(f=>esc(f.name)+' × '+f.n+' ('+(f.why==='junto'?'não coube na mesma chapa do conjunto':'não cabe na chapa')+')').join('; ')}.</p>`}
     h+=`<div class="sgrid" style="--c:${(PER_GRID[pdfPer()]||[1])[0]}">`;   // mesmas colunas do PDF (chapas por folha)
     for(const s of g.sheets){
-      h+=`<div><h2>Chapa ${s.n} · ${esc(g.key)}</h2><p class="sheet-leg">${s.counts.map(c=>`<span><i class="sw" style="background:${esc(c.color)}"></i>${esc(c.name)} × ${esc(c.n)}</span>`).join('')||'—'}</p><div data-fig="${esc(g.key)}:${s.n}"></div></div>`;
+      h+=`<div><h2>${esc(s.file)} · ${esc(g.key)}</h2><p class="sheet-leg">${s.counts.map(c=>`<span><i class="sw" style="background:${esc(c.color)}"></i>${esc(c.name)} × ${esc(c.n)}</span>`).join('')||'—'}</p><div data-fig="${esc(g.key)}:${s.n}"></div></div>`;
     }
     h+='</div>';
   }
@@ -1439,6 +1445,10 @@ $('#modalDl').onclick=downloadReady;
 $('#modalX').onclick=()=>hideModal('modal');
 $('#modal').onclick=e=>{if(e.target.id==='modal')hideModal('modal')};
 $('#ask').onclick=e=>{if(e.target.id==='ask'&&$('#askNo').onclick)$('#askNo').click()};
+document.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const m=document.querySelector('#ask:not([hidden])')||[...document.querySelectorAll('.modal:not([hidden])')].pop();if(!m)return;
+  const f=[...m.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x=>!x.disabled&&x.offsetParent);if(!f.length)return;
+  const a=f[0],z=f[f.length-1],el=document.activeElement;
+  if(!m.contains(el)){e.preventDefault();a.focus()}else if(e.shiftKey&&el===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&el===z){e.preventDefault();a.focus()}});
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('#ask').hidden&&$('#askNo').onclick){$('#askNo').click();return}
   if(!$('#impModal').hidden){$('#impNo').click();return}hideModal('modal')});
 
@@ -1558,16 +1568,16 @@ function modelPdf(m){
   push(paraBlock(m.rulesText,9,'F1'));
   push(paraBlock('Área líquida é a área já calculada da peça, com furos descontados. A sobra é chapa menos essa área: margem, espaçamento, furos e vazio.',8,'F1'));
   if(m.legend.length){push(headBlock('Conjuntos'));push(legendBlock(m.legend))}
-  const colS=[28,58,58,42,70,68,62,46,83];
+  const colS=[130,46,46,34,56,56,50,40,57];   // 1ª coluna: nome do arquivo da chapa
   const colP=[130,40,52,100,60,133];
   for(const g of m.groups){
     push(headBlock(g.key));
     push(paraBlock('Comprimento '+mmxt(g.w)+' mm · largura '+mmxt(g.h)+' mm · '+g.sheets.length+' chapa(s).',9,'F1'));
-    push(tableBlocks(['Chapa','Comp.','Larg.','Peças','m² chapa','m² peças','Sobra','%','Usado'],g.sheets.map(s=>[String(s.n),mmxt(s.w),mmxt(s.h),String(s.pcs),m2txt(s.area),m2txt(s.occ),m2txt(s.waste),pctxt(s.util),s.extent==null?'—':mmxt(s.extent)+' mm']),colS));
+    push(tableBlocks(['Chapa','Comp.','Larg.','Peças','m² chapa','m² peças','Sobra','%','Usado'],g.sheets.map(s=>[s.file,mmxt(s.w),mmxt(s.h),String(s.pcs),m2txt(s.area),m2txt(s.occ),m2txt(s.waste),pctxt(s.util),s.extent==null?'—':mmxt(s.extent)+' mm']),colS));
     push(tableBlocks(['Peça','Qtd','Encaix.','Medida','m² un.','Conjunto'],g.parts.map(p=>[p.name,String(p.qty),String(p.placed),mmxt(p.w)+' × '+mmxt(p.h)+(p.holes?' · '+p.holes+' furo'+(p.holes>1?'s':''):''),m2txt(p.area),p.group]),colP));
     if(g.fail.length) push(paraBlock('Fora do encaixe: '+g.fail.map(f=>f.name+' × '+f.n+' ('+(f.why==='junto'?'não coube na mesma chapa do conjunto':'não cabe na chapa')+')').join('; ')+'.',9,'F1'));
     const per=pdfPer(),cells=g.sheets.map(s=>{const im=canvasJpeg(drawSheet(s.raw,{w:s.w,h:s.h,shape:s.shape},m.opt.mar,s.rem));im.idx=images.length;images.push(im);
-      return{im,title:'Chapa '+s.n+' · '+g.key,caption:'Chapa '+s.n+' · '+g.key+' · '+s.counts.map(c=>c.name+' × '+c.n).join(', '),legend:s.counts.map(c=>({color:c.color,name:c.name,pcs:c.n}))}});
+      return{im,title:s.file+' · '+g.key,caption:s.file+' · '+g.key+' · '+s.counts.map(c=>c.name+' × '+c.n).join(', '),legend:s.counts.map(c=>({color:c.color,name:c.name,pcs:c.n}))}});
     if(per===1)cells.forEach(c=>push(imageBlock(c.im,c.caption)));else{push(gapBlock(10));push(sheetGrid(cells,per))}
   }
   push(gapBlock(8));
@@ -1642,9 +1652,9 @@ const xIdx=key=>S.res[key].sheets.map((_,i)=>i).filter(i=>!S.xOff.has(key+'|'+i)
 function renderXSheets(){const box=$('#xSheets');if(!S.res||!S.tab||!S.res[S.tab]){box.innerHTML='';return}
   const q=sheetSeq();
   box.innerHTML=xKeys().filter(k=>S.res[k]).map(k=>{const g=S.groups[k],L=S.res[k].sheets,on=xIdx(k).length;
-    return `<div class="xsh-grp"><div class="xsh-hd"><b>${esc(k)}</b><span>${esc(on)} de ${esc(L.length)}</span><button type="button" data-xall="${esc(k)}">Todas</button><button type="button" data-xnone="${esc(k)}">Nenhuma</button></div>
+    return `<div class="xsh-grp"><div class="xsh-hd"><b>${esc(k)}</b><span>${esc(on)} de ${esc(L.length)}</span><span class="xsh-act"><button type="button" data-xall="${esc(k)}">Todas</button><button type="button" data-xnone="${esc(k)}">Nenhuma</button></span></div>
       <div class="xsh-list">${L.map((sh,i)=>{const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/sheetArea(g)*100;
-        return `<label class="f chk xsh"><input type="checkbox" data-xs="${esc(k+'|'+i)}" ${S.xOff.has(k+'|'+i)?'':'checked'}><span><b>${esc(q.get(k+'|'+i))}</b> · Chapa ${i+1} · ${esc(sh.placed.length)} peça(s) · ${esc(u.toFixed(1))}%</span></label>`}).join('')}</div></div>`}).join('')}
+        return `<label class="f chk xsh"><input type="checkbox" data-xs="${esc(k+'|'+i)}" ${S.xOff.has(k+'|'+i)?'':'checked'}><span><b>${esc(sheetFile(k,i,q))}</b> · ${esc(sh.placed.length)} peça(s) · ${esc(u.toFixed(1))}%</span></label>`}).join('')}</div></div>`}).join('')}
 $('#xSheets').addEventListener('change',e=>{const t=e.target.closest('[data-xs]');if(!t)return;if(t.checked)S.xOff.delete(t.dataset.xs);else S.xOff.add(t.dataset.xs);renderXSheets()});
 $('#xSheets').addEventListener('click',e=>{const a=e.target.closest('[data-xall]'),z=e.target.closest('[data-xnone]'),k=(a||z)&&(a||z).getAttribute(a?'data-xall':'data-xnone');if(!k||!S.res[k])return;
   S.res[k].sheets.forEach((_,i)=>{if(a)S.xOff.delete(k+'|'+i);else S.xOff.add(k+'|'+i)});renderXSheets()});
@@ -1740,6 +1750,7 @@ function showView(v,toggle){
   if(v==='cnc')renderCnc();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
   mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same);
+  $('#go').classList.toggle('pri',v==='encaixe'||v==='export');
   const open=!mainEl.classList.contains('nopanel');
   document.querySelectorAll('.sec[data-view]').forEach(el=>{el.hidden=el.dataset.view!==v});
   document.querySelectorAll('.nav[data-view]').forEach(b=>{const on=open&&b.dataset.view===v;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
@@ -1795,7 +1806,7 @@ document.addEventListener('change',e=>{const el=e.target.closest('[data-ct]');if
 $('#cTools').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(!b)return;CNC.tool=b.dataset.tool;renderCncPanel()});
 $('#cToolNew').onclick=()=>{const c=camCfg(),id=nid('t'),num=Math.max(0,...c.tools.map(t=>+t.num||0))+1;c.tools.push({id,name:'Nova fresa',kind:'fresa',dia:6,num,rpm:18000,feed:5000,plunge:1500,step:6,stepover:40,flutes:2});CNC.tool=id;renderCncPanel();camChanged()};
 $('#cToolDel').onclick=async()=>{const c=camCfg(),t=c.tools.find(x=>x.id===CNC.tool);if(!t||c.tools.length<2)return;
-  if(!await ask('Excluir a ferramenta "'+t.name+'"?','Excluir',true))return;c.tools=c.tools.filter(x=>x!==t);
+  if(!await ask('Excluir a ferramenta “'+t.name+'”?','Excluir',true))return;c.tools=c.tools.filter(x=>x!==t);
   for(const k of['profile_tool','pocket_tool'])if(c.strategy[k]===t.id)c.strategy[k]=c.tools[0].id;CNC.tool=c.tools[0].id;renderCncPanel();camChanged()};
 $('#cPostReset').onclick=()=>{camCfg().post={...CAM_POST};renderCncPanel();camChanged()};
 function camKeys(){return S.res?Object.keys(S.res).filter(k=>S.res[k].sheets.length):[]}
@@ -1812,9 +1823,10 @@ function renderCnc(){const keys=camKeys();renderCncPanel();
   const n=CNC.group?S.res[CNC.group].sheets.length:0;if(CNC.sheet>=n)CNC.sheet=0;
   $('#cSheet').innerHTML=Array.from({length:n},(_,i)=>`<option value="${i}" ${i===CNC.sheet?'selected':''}>Chapa ${i+1} de ${n}</option>`).join('');
   $('#cCount').textContent=keys.length?keys.reduce((a,k)=>a+S.res[k].sheets.length,0)+' chapa(s)':'';
-  [$('#cGroup'),$('#cSheet'),$('#cCalc'),$('#cGen'),$('#cSim')].forEach(el=>{el.disabled=!keys.length});
+  [$('#cGroup'),$('#cSheet'),$('#cCalc'),$('#cGen'),$('#cSim')].forEach(el=>{el.disabled=!keys.length});$('.cnc-legend').hidden=!keys.length;
   if(!keys.length){$('#cPrev').innerHTML='<div class="board-empty"><b>Nada para usinar ainda.</b><span>Encaixe as peças primeiro; as chapas encaixadas aparecem aqui com os caminhos da fresa.</span><button type="button" class="pri" data-goto="encaixe">Ir para Encaixar</button></div>';
-    $('#cStats').innerHTML='';$('#cWarn').innerHTML='';$('#cFiles').innerHTML='';$('#cMsg').textContent='';return}
+    $('#cGroup').innerHTML='<option>Encaixe primeiro</option>';$('#cSheet').innerHTML='<option>—</option>';
+    $('#cStats').innerHTML='';$('#cWarn').innerHTML='';$('#cFiles').innerHTML='';$('#cMsg').textContent='Encaixe as peças para gerar os caminhos da fresa.';return}
   camCalc()}
 async function camCalc(){if(!CNC.group||!S.res||!S.res[CNC.group])return;const run=++CNC.run,{sheets,warns}=camSheets(CNC.group,CNC.sheet);
   $('#cMsg').className='msg';$('#cMsg').textContent='Calculando caminhos…';
@@ -1871,6 +1883,8 @@ const matKey=p=>(String(p.mat||'').trim()||'Sem material')+' · '+p.th+' mm';
 /* Cor fixa por material (pelo nome), só para identificar na tela. */
 function matColor(p){const k=String(p.mat||'').trim().toLowerCase();let h=0;for(const ch of k)h=(h*31+ch.charCodeAt(0))>>>0;return PALETTE[h%PALETTE.length]}
 const initials=t=>String(t||'?').trim().split(/[\s_-]+/).filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase()||'?';
+// marcas iguais na mesma lista ganham ·2, ·3… na ordem de criação (ex.: PLANEJAMENTO-3 e a cópia)
+const marks=names=>{const n={};return names.map(t=>{const m=initials(t);n[m]=(n[m]||0)+1;return n[m]>1?m+'·'+n[m]:m})};
 /* params/variants/origin: Editor de Peças (docs/EDITOR-CONTRATO.md §3); ausentes = produto antigo, o JSON os omite */
 const prodPayload=()=>({name:PR.doc.name,uid:PR.doc.uid,files:PR.doc.files,parts:PR.doc.parts,createdAt:PR.doc.createdAt,params:PR.doc.params,variants:PR.doc.variants,origin:PR.doc.origin});
 function prodSyncIdx(){const ix=prodIdx().find(x=>x.id===PR.id);if(!ix)return;const P=PR.doc.parts;
@@ -1892,19 +1906,20 @@ function renderProducts(){const home=!PR.id;$('#prodHome').hidden=!home;$('#prod
   const L=prodIdx(),dt=v=>{const d=new Date(v);return isNaN(d)?'':d.toLocaleDateString('pt-BR')};
   $('#prodCount').textContent=L.length?L.length+' no total':'';
   if(home){const q=($('#prodFilter').value||'').trim().toLowerCase(),ord=L.filter(p=>!q||String(p.name).toLowerCase().includes(q)).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
-    $('#prodList').innerHTML=ord.map((p,k)=>`<article class="pcard" style="--i:${k}">
-      <button type="button" class="pcard-open" data-prod="${esc(p.id)}" aria-label="Abrir produto ${esc(p.name)}"><span class="pcard-mark" aria-hidden="true">${esc(initials(p.name))}</span>
+    const mk=marks(ord.map(p=>p.name).reverse()).reverse();$('#prodList').innerHTML=ord.map((p,k)=>`<article class="pcard" style="--i:${k}">
+      <button type="button" class="pcard-open" data-prod="${esc(p.id)}" aria-label="Abrir produto ${esc(p.name)}"><span class="pcard-mark" aria-hidden="true">${esc(mk[k])}</span>
         <span class="pcard-txt"><b>${esc(p.name)}</b><span>${esc(p.parts||0)} peça(s) · ${esc(p.units||0)} unidade(s)</span></span></button>
       <div class="pcard-meta">${p.createdAt?`<span>Criado em ${esc(dt(p.createdAt))}</span>`:''}</div>
       <div class="pcard-foot"><span class="pcard-hint">Abrir →</span><button type="button" class="icon pcard-del" data-del-prod="${esc(p.id)}" aria-label="Excluir produto ${esc(p.name)}" title="Excluir produto"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`).join('')
-      ||`<div class="board-empty">${L.length?'Nenhum produto com esse nome.':'<b>Nenhum produto ainda.</b>Crie o primeiro e importe as peças dele.<button type="button" class="pri" data-new-prod>Novo produto</button>'}</div>`;
+      ||`<div class="board-empty">${L.length?'Nenhum produto com esse nome.<button type="button" class="ghost" data-clear-q="prodFilter">Limpar busca</button>':'<b>Nenhum produto ainda.</b>Crie o primeiro e importe as peças dele.<button type="button" class="pri" data-new-prod>Novo produto</button>'}</div>`;
     const old=S.store.projects.filter(p=>p.id!==MESA);$('#oldProj').hidden=!old.length;
     $('#oldList').innerHTML=old.map(p=>`<div class="plan-item"><span class="pcard-mark" aria-hidden="true">${esc(initials(p.code))}</span><span><b>${esc(p.code)} · ${esc(p.product)}</b><small>${p.createdAt?'Criado em '+esc(dt(p.createdAt)):''}</small></span><button type="button" data-old="${esc(p.id)}">Importar como produto</button></div>`).join('');
-    $('#prodSide').innerHTML=`<div class="msg">${L.length?'Abra um produto para ver e editar as peças.':'Crie um produto para começar a base.'}</div>`;return}
+    const tot=k=>L.reduce((a,p)=>a+(+p[k]||0),0);
+    $('#prodSide').innerHTML=L.length?`<div class="psum"><dl class="psum-dl"><div><dt>Produtos</dt><dd>${esc(L.length)}</dd></div><div><dt>Peças</dt><dd>${esc(tot('parts'))}</dd></div><div><dt>Unidades</dt><dd>${esc(tot('units'))}</dd></div></dl><div class="msg">Abra um produto para ver e editar as peças.</div></div>`:'<div class="msg">Crie um produto para começar a base.</div>';return}
   renderProduct()}
 function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),ro=PR.edit?'':' disabled';
   if(document.activeElement!==$('#prodName'))$('#prodName').value=d.name;
-  $('#prodEdit').checked=PR.edit;$('#prodName').readOnly=!PR.edit;$('#prodImport').disabled=!PR.edit;$('#prodDetail').classList.toggle('locked',!PR.edit);
+  $('#prodEdit').checked=PR.edit;$('#prodLock').hidden=PR.edit;$('#prodName').readOnly=!PR.edit;$('#prodImport').disabled=!PR.edit;$('#prodDetail').classList.toggle('locked',!PR.edit);
   $('#prodInfo').textContent=P.length+' peça(s) · '+un+' unidade(s)';
   // visualização por material: filtro no topo e um bloco por material · espessura (os dados não mudam)
   const groups=new Map();for(const p of P){const k=matKey(p);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
@@ -1950,7 +1965,7 @@ async function newProduct(){await prodFlush();
   prodIdx().push({id,name,parts:0,units:0,createdAt:now});autosave();hist('product.create',{id,name});
   await openProduct(id);PR.edit=true;renderProduct();const el=$('#prodName');el.focus();el.select()}
 async function deleteProduct(id){const p=prodIdx().find(x=>x.id===id);if(!p)return;
-  if(!await ask('Excluir o produto "'+p.name+'" ('+(p.parts||0)+' peça(s))?\n\nEle sai da base. O arquivo fica guardado na pasta data/ marcado como excluído e pode ser recuperado depois.','Excluir produto',true))return;
+  if(!await ask('Excluir o produto “'+p.name+'” ('+(p.parts||0)+' peça(s))?\n\nEle sai da base. O arquivo fica guardado na pasta data/ marcado como excluído e pode ser recuperado depois.','Excluir produto',true))return;
   if(PR.id===id){clearTimeout(PR.t);PR.id=null;PR.doc=null}
   try{await api('/api/product/'+id+'/delete',{})}catch(e){toast(e.message,'bad');return}
   S.store.products=prodIdx().filter(x=>x.id!==id);autosave();hist('product.delete',{id,name:p.name});renderProducts();toast('Produto '+p.name+' excluído.','ok')}
@@ -1962,6 +1977,7 @@ $('#prodEdit').onchange=e=>{PR.edit=e.target.checked;renderProduct()};
 $('#prodFile').onchange=e=>{const fl=[...e.target.files];e.target.value='';startProdImport(fl).catch(x=>toast(x.message,'bad'))};
 $('#prodName').addEventListener('input',e=>{if(!PR.doc||!PR.edit)return;PR.doc.name=e.target.value.slice(0,120);prodChanged();$('#prodSide b').textContent=PR.doc.name});
 $('#prodName').addEventListener('change',e=>{if(PR.doc&&!PR.doc.name.trim()){PR.doc.name='Produto sem nome';e.target.value=PR.doc.name;prodChanged()}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-clear-q]');if(!b)return;const i=$('#'+b.dataset.clearQ);i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));i.focus()});
 $('#prodboard').addEventListener('click',e=>{
   const o=e.target.closest('[data-prod]');if(o){openProduct(o.dataset.prod).catch(x=>toast(x.message,'bad'));return}
   if(e.target.closest('[data-new-prod]')){newProduct();return}
@@ -1969,7 +1985,7 @@ $('#prodboard').addEventListener('click',e=>{
   const mc=e.target.closest('[data-mat]');if(mc){PR.mat=mc.dataset.mat;renderProduct();return}
   const ed=e.target.closest('[data-pedit]');if(ed&&PR.doc&&PR.edit){openPartEditor(+ed.closest('[data-pp]').dataset.pp).catch(x=>toast(x.message,'bad'));return}
   const del=e.target.closest('[data-pdel]');if(del&&PR.doc&&PR.edit){const id=+del.closest('[data-pp]').dataset.pp,p=PR.doc.parts.find(x=>x.id===id);if(!p)return;
-    ask('Excluir a peça "'+p.name+'" deste produto?','Excluir',true).then(ok=>{if(!ok)return;PR.doc.parts=PR.doc.parts.filter(x=>x!==p);renderProduct();prodChanged()})}});
+    ask('Excluir a peça “'+p.name+'” deste produto?','Excluir',true).then(ok=>{if(!ok)return;PR.doc.parts=PR.doc.parts.filter(x=>x!==p);renderProduct();prodChanged()})}});
 $('#prodParts').addEventListener('change',e=>{const el=e.target.closest('[data-pf]');if(!el||!PR.doc||!PR.edit)return;const p=PR.doc.parts.find(x=>x.id===+el.closest('[data-pp]').dataset.pp);if(!p)return;
   const f=el.dataset.pf;if(f==='qty')p.qty=Math.max(1,Math.round(+el.value||1));else if(f==='mirror')p.mirror=el.checked;else if(f==='rot')p.rot=el.value;else if(f==='name')p.name=el.value.trim().slice(0,120)||p.name;
   else if(f==='gap'||f==='mar')p[f]=el.value.trim()===''?null:Math.max(0,Math.min(500,+el.value||0));   // vazio = valor global do encaixe
@@ -1998,13 +2014,14 @@ function renderPlan(){const pl=curPlan();$('#planHome').hidden=!!pl;$('#planDeta
     $('#planCount').textContent=L.length?L.length+' no total':'';
     const cnt={};L.forEach(p=>{const k=planStatus(p);cnt[k]=(cnt[k]||0)+1});
     $('#planStatusChips').innerHTML=L.length?`<button type="button" class="mat-chip" data-stf="" aria-pressed="${!PL.stf}">Todos <small>${L.length}</small></button>`+PLAN_ST.filter(([k])=>cnt[k]).map(([k,t])=>`<button type="button" class="mat-chip" data-stf="${k}" aria-pressed="${PL.stf===k}">${t} <small>${cnt[k]}</small></button>`).join('')+(L.some(late)?`<button type="button" class="mat-chip" data-stf="atrasado" aria-pressed="${PL.stf==='atrasado'}">Atrasados <small>${L.filter(late).length}</small></button>`:''):'';
-    $('#planCards').innerHTML=L.filter(p=>(!q||[p.name,p.client,p.op].join(' ').toLowerCase().includes(q))&&(!PL.stf||(PL.stf==='atrasado'?late(p):planStatus(p)===PL.stf))).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).map((p,k)=>`<article class="pcard" style="--i:${k}">
-      <button type="button" class="pcard-open" data-plan="${esc(p.id)}" aria-label="Abrir planejamento ${esc(p.name)}"><span class="pcard-mark" aria-hidden="true">${esc(initials(p.name))}</span>
+    const PC=L.filter(p=>(!q||[p.name,p.client,p.op].join(' ').toLowerCase().includes(q))&&(!PL.stf||(PL.stf==='atrasado'?late(p):planStatus(p)===PL.stf))).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));const mk=marks(PC.map(p=>p.name).reverse()).reverse();
+    $('#planCards').innerHTML=PC.map((p,k)=>`<article class="pcard" style="--i:${k}">
+      <button type="button" class="pcard-open" data-plan="${esc(p.id)}" aria-label="Abrir planejamento ${esc(p.name)}"><span class="pcard-mark" aria-hidden="true">${esc(mk[k])}</span>
         <span class="pcard-txt"><b>${esc(p.name)}</b><span>${esc(planItems(p).length)} produto(s) · ${esc(planUnits(p))} peça(s)</span></span></button>
       <div class="pcard-meta">${stTag(p)}${p.client?`<span>${esc(p.client)}</span>`:''}${p.op?`<span>OP ${esc(p.op)}</span>`:''}${p.due?`<span>Entrega ${esc(dueTxt(p.due))}</span>`:''}${p.createdAt?`<span>Criado em ${esc(dt(p.createdAt))}</span>`:''}</div>
       <div class="pcard-foot"><span class="pcard-hint">Abrir →</span><button type="button" class="icon pcard-del" data-del-plan="${esc(p.id)}" aria-label="Excluir planejamento ${esc(p.name)}" title="Excluir planejamento"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`).join('')
-      ||`<div class="board-empty">${L.length?'Nenhum planejamento com esse nome.':'<b>Nenhum planejamento ainda.</b>Crie um e escolha os produtos e quantidades.<button type="button" class="pri" data-new-plan>Novo planejamento</button>'}</div>`;
-    $('#planSide').innerHTML=`<div class="msg">${L.length?'Abra um planejamento para editar e enviar ao encaixe.':'Crie um planejamento para começar.'}</div>`;return}
+      ||`<div class="board-empty">${L.length?'Nenhum planejamento com esse nome.<button type="button" class="ghost" data-clear-q="planSearch">Limpar busca</button>':'<b>Nenhum planejamento ainda.</b>Crie um e escolha os produtos e quantidades.<button type="button" class="pri" data-new-plan>Novo planejamento</button>'}</div>`;
+    $('#planSide').innerHTML=L.length?`<div class="psum"><dl class="psum-dl"><div><dt>Planejamentos</dt><dd>${esc(L.length)}</dd></div>${PLAN_ST.filter(([k])=>cnt[k]).map(([k,t])=>`<div><dt>${esc(t)}</dt><dd>${esc(cnt[k])}</dd></div>`).join('')}</dl><div class="msg">Abra um planejamento para editar e enviar ao encaixe.</div></div>`:'<div class="msg">Crie um planejamento para começar.</div>';return}
   const L=planItems(pl),P=prodIdx(),q=($('#planFilter').value||'').trim().toLowerCase();
   if(document.activeElement!==$('#planName'))$('#planName').value=pl.name;
   document.querySelectorAll('[data-plf]').forEach(el=>{if(document.activeElement!==el)el.value=el.dataset.plf==='status'?planStatus(pl):(pl[el.dataset.plf]||'')});
@@ -2036,7 +2053,7 @@ function newPlan(){let n=plans().length+1,name='PLANEJAMENTO-'+n;while(plans().s
   const p={id:nid('pl'),name,createdAt:new Date().toISOString(),items:[]};plans().push(p);PL.id=p.id;hist('plan.create',{id:p.id,name});planSave();
   const el=$('#planName');el.focus();el.select()}
 async function deletePlan(id){const p=plans().find(x=>x.id===id);if(!p)return;
-  if(!await ask('Excluir o planejamento "'+p.name+'" ('+planItems(p).length+' produto(s))?\n\nOs produtos continuam na base; só o planejamento sai.','Excluir planejamento',true))return;
+  if(!await ask('Excluir o planejamento “'+p.name+'” ('+planItems(p).length+' produto(s))?\n\nOs produtos continuam na base; só o planejamento sai.','Excluir planejamento',true))return;
   S.store.plans=plans().filter(x=>x!==p);if(PL.id===id)PL.id=null;hist('plan.delete',{id,name:p.name});planSave();toast('Planejamento '+p.name+' excluído.','ok')}
 $('#planNew').onclick=newPlan;
 $('#planSearch').addEventListener('input',renderPlan);
@@ -2063,13 +2080,13 @@ $('#planRows').addEventListener('change',e=>{const pl=curPlan(),cl=e.target.clos
     r.color=cl.value;planSave();return}
   const el=e.target.closest('[data-plan-qty]');if(!el||!pl)return;const r=planItems(pl).find(x=>x.id===el.closest('[data-plan-row]').dataset.planRow);if(!r)return;
   r.qty=Math.max(1,Math.min(100000,Math.round(+el.value||1)));planSave()});
-$('#planClear').onclick=async()=>{const pl=curPlan();if(pl&&await ask('Tirar todos os produtos de "'+pl.name+'"?','Limpar',true)){pl.items=[];planSave()}};
+$('#planClear').onclick=async()=>{const pl=curPlan();if(pl&&await ask('Tirar todos os produtos de “'+pl.name+'”?','Limpar',true)){pl.items=[];planSave()}};
 async function sendPlan(){const pl=curPlan();if(!pl)return;const L=planItems(pl);if(!L.length)return;
   await prodFlush();
   const docs=[];for(const r of L){try{docs.push({r,d:await api('/api/product/'+r.id)})}catch(e){toast('Não foi possível ler o produto: '+e.message,'bad');return}}
   const n=docs.reduce((a,{r,d})=>a+(d.parts||[]).reduce((q,p)=>q+Math.max(1,Math.round(num(p.qty,1)))*r.qty,0),0),old=S.parts.filter(p=>!p.guest).length;
   if(!n){toast('Os produtos deste planejamento não têm peças.','bad');return}
-  if(!await ask(`Enviar "${pl.name}" para o encaixe: ${n} peça(s) de ${L.length} produto(s)?`+(old?`\n\nAs ${old} peça(s) que estão hoje na área de encaixe saem e o encaixe calculado é descartado.`:''),'Enviar',!!old))return;
+  if(!await ask(`Enviar “${pl.name}” para o encaixe: ${n} peça(s) de ${L.length} produto(s)?`+(old?`\n\nAs ${old} peça(s) que estão hoje na área de encaixe saem e o encaixe calculado é descartado.`:''),'Enviar',!!old))return;
   cancelNest();
   const parts=[];let uid=0;
   for(const[rank,{r,d}]of docs.entries()){const pn=String(d.name||'Produto');
@@ -2086,7 +2103,7 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-plan-open]'))op
 /* Abre o encaixe salvo do planejamento: peças, chapas e posições voltam para a área de encaixe. */
 async function openPlanNest(){const pl=curPlan();if(!pl||!pl.nestAt)return;
   const old=S.parts.filter(p=>!p.guest).length,same=(curProj()||{}).plan===pl.id;
-  if(old&&!same&&!await ask('Abrir o encaixe salvo de "'+pl.name+'"? As '+old+' peça(s) da área de encaixe saem.','Abrir',true))return;
+  if(old&&!same&&!await ask('Abrir o encaixe salvo de “'+pl.name+'”? As '+old+' peça(s) da área de encaixe saem.','Abrir',true))return;
   let d;try{d=await api('/api/plan/'+pl.id)}catch(e){toast(e.message,'bad');return}
   if(!d.nest||!Array.isArray(d.parts)){toast('Este planejamento não tem encaixe salvo no servidor.','bad');return}
   cancelNest();
@@ -2119,7 +2136,7 @@ function simpleHead(m,top){const t=m.totals,st=simpleStats(t.occ,t.sheetArea);
   return o+statBoxes(ML,top-38,CW,34,12,[['ÁREA DE CHAPA UTILIZADA',st.occ+' de '+m2txt(t.sheetArea),'blue'],['APROVEITAMENTO',st.util,'green'],['REFUGO',st.ref,'orange']])}
 /* Cartão da chapa: faixa com nome de exportação e número, etiquetas de área/aproveitamento/refugo, produtos com a cor
    (em linha, quebrando) e o desenho com as cotas sobre fundo claro. */
-function simpleCard(o,im,x,top,w,h,fs){const pad=6,bh=fs*2.2,st=simpleStats(o.occ,o.area),num=o.key+'  ·  '+o.nn+' / '+o.total;
+function simpleCard(o,im,x,top,w,h,fs){const pad=6,bh=fs*2.2,st=simpleStats(o.occ,o.area),num=o.file+'  ·  '+o.nn+' / '+o.total;
   let s=rect(x,top-h,w,h,'1 1 1')+rect(x,top-h,w,h,RGB.line,true)+rect(x,top-bh,w,bh,RGB.dark)+'1 1 1 rg\n'+T(x+pad,top-bh/2-fs*0.38,clipText(o.file,w-tw(num,fs)-3*pad,fs*1.05),fs*1.05,'F2')+T(x+w-pad-tw(num,fs),top-bh/2-fs*0.38,num,fs,'F2');
   let y=top-bh-pad;
   const sh=fs*2.6;s+=statBoxes(x+pad,y,w-2*pad,sh,fs,[['USADO',st.occ,'blue'],['APROVEITAMENTO',st.util,'green'],['REFUGO',st.ref,'orange']]);y-=sh+pad;
@@ -2154,7 +2171,7 @@ async function oldToProduct(pid){const p=S.store.projects.find(x=>x.id===pid);if
   let d;try{d=await api('/api/project/'+pid)}catch(e){toast(e.message,'bad');return}
   const parts=(d.parts||[]).map(normPart).filter(q=>!q.guest);if(!parts.length){toast('O projeto '+p.code+' não tem peças.','bad');return}
   const name=(p.code+' · '+p.product).slice(0,120);
-  if(!await ask('Criar o produto "'+name+'" com as '+parts.length+' peça(s) do projeto antigo?\n\nO projeto continua guardado em data/.','Importar',false))return;
+  if(!await ask('Criar o produto “'+name+'” com as '+parts.length+' peça(s) do projeto antigo?\n\nO projeto continua guardado em data/.','Importar',false))return;
   await prodFlush();const id=nid('pr'),now=new Date().toISOString();let uid=0;
   const P=parts.map(q=>({rings:q.rings,w:q.w,h:q.h,A:q.A,holes:q.holes,...(q.pk?{pk:q.pk}:{}),id:++uid,sig:q.sig,qty:q.qty,mirror:!!q.mirror,rot:PROD_ROT.some(r=>r[0]===q.rot)?q.rot:'auto',gap:null,mar:null,mat:q.mat,th:q.th,name:q.name,fileId:q.fileId||''}));
   try{await api('/api/product/'+id,{name,uid,files:d.files||[],parts:P,createdAt:now})}catch(e){toast(e.message,'bad');return}
@@ -2260,7 +2277,7 @@ async function genVariants(pid,list){
       if(!q||q.err||!Array.isArray(q.rings))throw Error('Variante '+r.name+', peça '+p.name+': '+(q&&q.err||'não foi possível recalcular'));return withGeo(p,q)});
     return{r,parts,params:(base.params||[]).map(p=>set[p.name.toLowerCase()]!=null?{...p,expr:set[p.name.toLowerCase()]}:p)}});
   const nNew=todo.filter(r=>!r.upd).length,nUpd=todo.length-nNew;
-  if(!await ask([nNew?'Criar '+nNew+' produto(s) de variante de "'+base.name+'"?':'',nUpd?'Atualizar '+nUpd+' variante(s) já criada(s)? As peças e os parâmetros delas serão sobrescritos pelos da base.':''].filter(Boolean).join('\n\n'),nUpd?'Atualizar':'Criar',!!nUpd))return[];
+  if(!await ask([nNew?'Criar '+nNew+' produto(s) de variante de “'+base.name+'”?':'',nUpd?'Atualizar '+nUpd+' variante(s) já criada(s)? As peças e os parâmetros delas serão sobrescritos pelos da base.':''].filter(Boolean).join('\n\n'),nUpd?'Atualizar':'Criar',!!nUpd))return[];
   // ordem: variantes primeiro, base (com variants[].product) por último; falha em qualquer passo desfaz o que já foi gravado
   const prevV=base.variants,nextV=[...old.filter(o=>!rows.some(r=>r.id===o.id)),...rows.map(({upd,same,...r})=>r)];
   const baseRev=PR.rev+(JSON.stringify(nextV)!==JSON.stringify(prevV)?1:0),done=[];
@@ -2301,7 +2318,7 @@ function prodPiece(it){const full=String(it.name||''),pn=it.product?((prodIdx().
   if(pn&&full.startsWith(pn+' · '))return{prod:pn,piece:full.slice(pn.length+3)};return{prod:pn,piece:full}}
 /* Chapa do relatório simples: título, legenda só com os produtos desta chapa (cor, nome, peças nela) e o desenho,
    tudo num bloco só (não se separam entre páginas). */
-function sheetLegend(o,im){const rowH=12,cols=2,legH=Math.ceil(o.legend.length/cols)*rowH+6,head=16,title='Chapa '+o.nn+' · '+o.key+' · perda '+pctxt(o.loss);
+function sheetLegend(o,im){const rowH=12,cols=2,legH=Math.ceil(o.legend.length/cols)*rowH+6,head=16,title=o.file+' · '+o.key+' · perda '+pctxt(o.loss);
   const maxH=PH-MT-MB-30-head-legH;let dw=CW,dh=im.h*(CW/im.w);if(dh>maxH){dh=maxH;dw=im.w*(dh/im.h)}
   return{h:head+legH+dh+8,draw(top){let s='0.1 0.1 0.1 rg\n'+T(ML,top-11,title,9,'F2');
     o.legend.forEach((l,i)=>{const cx=ML+(i%cols)*(CW/cols),y=top-head-10-Math.floor(i/cols)*rowH,rgb=hexRgb(l.color);

@@ -54,7 +54,7 @@ def build_eps(sheet: dict, title: str = "Encaixe", use_colors: bool = False, fra
     out = [
         "%!PS-Adobe-3.0 EPSF-3.0",
         "%%%%Title: %s" % safe_title,
-        "%%Creator: Encaixe/Chapa",
+        "%%Creator: CutFlow",
         "%%%%BoundingBox: 0 0 %d %d" % (math.ceil(W - 1e-9), math.ceil(H - 1e-9)),
         "%%%%HiResBoundingBox: 0 0 %s %s" % (_num(W), _num(H)),
         "%%Pages: 1",

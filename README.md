@@ -1,4 +1,6 @@
-# Encaixe/Chapa (NESTING V2)
+# CutFlow (Encaixe/Chapa · NESTING V2)
+
+Encaixe e corte da estrutura de estofados. Identidade visual em `docs/marca/` (abra `identidade.html`).
 
 Aplicativo web local para **encaixe de peças em chapa** (nesting). Você importa os desenhos, organiza as peças por projeto e por modelo, o programa distribui tudo nas chapas e exporta os arquivos para a máquina de corte.
 

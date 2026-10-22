@@ -1,0 +1,341 @@
+<title>CutFlow Identidade Visual</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: guia de marca em coluna única; blocos em "tile" escuro como as chapas do app. Cores = tokens do index.html */
+:root{
+  --bg:#F3F6F9; --surface:#FFFFFF; --fg:#0b0f14; --mu:#556476; --rule:#DCE3EA;
+  --tile:#151d27; --line:#f1f5f9; --mark:#38bdf8; --ac:#0369a1; --alt:#4f46e5;
+  --f-disp:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body:"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0b0f14; --surface:#101720; --fg:#f1f5f9; --mu:#9aa9ba; --rule:#283444;
+  --tile:#1b2633; --line:#f1f5f9; --mark:#38bdf8; --ac:#38bdf8; --alt:#818cf8; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0b0f14; --surface:#101720; --fg:#f1f5f9; --mu:#9aa9ba; --rule:#283444;
+  --tile:#1b2633; --line:#f1f5f9; --mark:#38bdf8; --ac:#38bdf8; --alt:#818cf8; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 var(--f-body);margin:0}
+.wrap{max-width:1040px;margin:0 auto;padding-block:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+section{padding-block:72px;border-top:1px solid var(--rule)}
+h1,h2,h3{font-family:var(--f-disp);text-wrap:balance;margin:0;letter-spacing:-.02em}
+h2{font-size:clamp(28px,4vw,40px);font-weight:700;line-height:1.1}
+h3{font-size:20px;font-weight:700}
+p{margin:0;max-width:62ch}
+.eyebrow{font:500 12px/1 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ac);margin-bottom:14px}
+.lead{font-size:19px;color:var(--mu);margin-top:16px}
+.mono{font-family:var(--f-mono);font-size:13px;color:var(--mu);font-variant-numeric:tabular-nums}
+
+/* svg roles */
+.t{fill:var(--tile)} .l{fill:none;stroke:var(--line);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.a{fill:var(--mark)} .al{fill:none;stroke:var(--mark);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.d{fill:var(--line)}
+.mono-mark .t{fill:none;stroke:var(--fg);stroke-width:2.5} .mono-mark .l{stroke:var(--fg)} .mono-mark .a{fill:var(--fg)} .mono-mark .al{stroke:var(--fg)} .mono-mark .d{fill:var(--fg)}
+
+/* hero */
+.hero{padding-block:88px 72px;display:grid;grid-template-columns:auto 1fr;gap:40px;align-items:center}
+.hero svg.mark{width:clamp(120px,20vw,200px);height:auto}
+.hero h1{font-size:clamp(56px,11vw,128px);font-weight:800;line-height:.9;letter-spacing:-.05em}
+.hero h1 span{color:var(--ac)}
+.hero .tag{font-family:var(--f-disp);font-size:clamp(20px,2.6vw,28px);font-weight:500;margin-top:18px;max-width:28ch}
+.hero .mono{margin-top:18px}
+@media (max-width:640px){.hero{grid-template-columns:1fr;gap:24px}}
+
+/* purpose */
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin-top:40px}
+.cols > div{min-width:0;display:flex;flex-direction:column;gap:10px}
+.cols p{color:var(--mu)}
+@media (max-width:800px){.cols{grid-template-columns:1fr}}
+.manifesto{margin-top:48px;font-family:var(--f-disp);font-size:clamp(22px,3vw,30px);font-weight:500;line-height:1.3;max-width:34ch}
+.manifesto em{font-style:normal;color:var(--ac)}
+
+/* construction */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center;margin-top:40px}
+@media (max-width:800px){.split{grid-template-columns:1fr}}
+.construct{background:var(--surface);border:1px solid var(--rule);border-radius:16px;padding:24px}
+.construct svg{width:100%;height:auto;display:block}
+.steps{display:flex;flex-direction:column;gap:20px}
+.steps div{display:grid;grid-template-columns:28px 1fr;gap:12px}
+.steps b{font:500 13px/1.6 var(--f-mono);color:var(--ac)}
+.steps p{color:var(--mu)}
+.steps strong{color:var(--fg);font-weight:600}
+
+/* lockups */
+.lockups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:40px}
+@media (max-width:700px){.lockups{grid-template-columns:1fr}}
+.lk{border-radius:16px;padding:40px 28px;display:flex;flex-direction:column;gap:20px;min-height:200px;justify-content:space-between;border:1px solid var(--rule);background:var(--surface)}
+.lk .cap{font:500 12px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mu)}
+.horiz{display:flex;align-items:center;gap:14px}
+.horiz svg{width:56px;height:56px;flex:none}
+.horiz .wm{font:800 44px/1 var(--f-disp);letter-spacing:-.045em}
+.horiz .wm span{color:var(--ac)}
+.lk.dark{background:#0b0f14;border-color:#283444}
+.lk.dark .cap{color:#9aa9ba} .lk.dark .wm{color:#f1f5f9} .lk.dark .wm span{color:#38bdf8}
+.lk.dark .t{fill:#1b2633} .lk.dark .l{stroke:#f1f5f9} .lk.dark .d{fill:#f1f5f9} .lk.dark .a{fill:#38bdf8}
+.lk.light{background:#F3F6F9;border-color:#DCE3EA}
+.lk.light .cap{color:#556476} .lk.light .wm{color:#0b0f14} .lk.light .wm span{color:#0369a1}
+.lk.light .t{fill:#151d27} .lk.light .l{stroke:#f1f5f9} .lk.light .d{fill:#f1f5f9} .lk.light .a{fill:#38bdf8}
+.lk.sky{background:#38bdf8;border-color:#38bdf8}
+.lk.sky .cap{color:#04121c} .lk.sky .wm{color:#04121c} .lk.sky .wm span{color:#f1f5f9}
+.lk.sky .t{fill:#04121c} .lk.sky .l{stroke:#f1f5f9} .lk.sky .d{fill:#f1f5f9} .lk.sky .a{fill:#38bdf8}
+.sizes{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap}
+.sizes figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px}
+.sizes figcaption{font:12px var(--f-mono);color:var(--mu)}
+
+/* colors */
+.swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:40px}
+@media (max-width:700px){.swatches{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sw{border-radius:14px;overflow:hidden;border:1px solid var(--rule);background:var(--surface)}
+.sw .chip{height:110px}
+.sw .info{padding:14px;display:flex;flex-direction:column;gap:4px}
+.sw .info b{font-family:var(--f-disp);font-size:17px}
+.sw .info span{font:13px var(--f-mono);color:var(--mu)}
+.sw .info small{color:var(--mu);font-size:13px;line-height:1.4}
+.sem{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.sem span{display:inline-flex;align-items:center;gap:8px;font:13px var(--f-mono);color:var(--mu);border:1px solid var(--rule);border-radius:999px;padding:6px 12px;background:var(--surface)}
+.sem i{width:10px;height:10px;border-radius:50%;display:inline-block}
+
+/* type */
+.typo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:40px}
+@media (max-width:800px){.typo{grid-template-columns:1fr}}
+.tc{background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.tc .big{font-size:52px;line-height:1;overflow-wrap:anywhere}
+.tc .role{font:500 12px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ac)}
+
+/* modules */
+.mods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:40px}
+@media (max-width:900px){.mods{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.mods{grid-template-columns:1fr}}
+.mod{background:var(--surface);border:1px solid var(--rule);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.mod svg{width:72px;height:72px}
+.mod .nm{font:700 19px/1.2 var(--f-disp);letter-spacing:-.01em}
+.mod .nm small{display:block;font:500 12px/1.4 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mu);margin-bottom:4px}
+.mod p{color:var(--mu);font-size:14.5px;line-height:1.5}
+.modrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:28px;align-items:center}
+.modrow svg{width:32px;height:32px}
+.modrow .mono{margin-left:8px}
+
+/* voice */
+.voice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:40px}
+@media (max-width:700px){.voice{grid-template-columns:1fr}}
+.vc{border-radius:14px;padding:24px;background:var(--surface);border:1px solid var(--rule);display:flex;flex-direction:column;gap:12px}
+.vc .role{font:500 12px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase}
+.vc.yes .role{color:var(--ac)} .vc.no .role{color:var(--alt)}
+.vc ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px}
+footer{padding-block:40px 64px;border-top:1px solid var(--rule);color:var(--mu);font-size:14px}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- Símbolo CutFlow: tile + grade de capitonê; o losango azul é a peça encaixada -->
+    <symbol id="m-cutflow" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <path class="a" d="M32 16 40 24 32 32 24 24Z"/>
+      <path class="l" d="M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32"/>
+      <g class="d"><circle cx="16" cy="16" r="2.4"/><circle cx="32" cy="16" r="2.4"/><circle cx="16" cy="32" r="2.4"/><circle cx="32" cy="32" r="2.4"/><circle cx="24" cy="24" r="2.4"/></g>
+    </symbol>
+    <!-- Módulos: mesmo tile 48, traço 2.5, um elemento azul -->
+    <symbol id="m-produtos" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <rect class="a" x="18" y="24.5" width="12" height="5" rx="1.5"/>
+      <path class="l" d="M16 22v-5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v5M12 31v-6a3 3 0 0 1 6 0v4.5h12V25a3 3 0 0 1 6 0v6ZM15 31v3M33 31v3"/>
+    </symbol>
+    <symbol id="m-planejamento" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <rect class="a" x="26.5" y="26.5" width="5" height="5" rx="1"/>
+      <path class="l" d="M15 14h18a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2ZM13 21h22M19 11v5M29 11v5M17.5 26h4M17.5 30.5h4"/>
+    </symbol>
+    <symbol id="m-encaixar" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <path class="a" d="M29 23.5 34.5 29 29 34.5 23.5 29Z"/>
+      <path class="l" d="M14 12h20a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2ZM17 17h7v6h-3v9h-4Z"/>
+      <circle class="l" cx="30" cy="19" r="3.5"/>
+    </symbol>
+    <symbol id="m-exportar" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <path class="a" d="M27 11v6.5h6.5Z"/>
+      <path class="l" d="M27 11H17a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V17.5M24 22v9M20 27.5l4 4 4-4"/>
+    </symbol>
+    <symbol id="m-cnc" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <path class="al" d="M11 35h8l5-4.5 5 4.5h8"/>
+      <path class="l" d="M19 10h10v10H19ZM21.5 20h5L25 27h-2ZM16 14h3M29 14h3"/>
+    </symbol>
+    <symbol id="m-presets" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <path class="l" d="M12 16h24M12 24h24M12 32h24"/>
+      <circle class="t" cx="18" cy="16" r="4"/><circle class="l" cx="18" cy="16" r="3.2"/>
+      <circle class="a" cx="30" cy="24" r="4.2"/>
+      <circle class="t" cx="22" cy="32" r="4"/><circle class="l" cx="22" cy="32" r="3.2"/>
+    </symbol>
+    <symbol id="m-editor" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <path class="l" d="M13 34c4-14 12-2 16-12s4-9 6-10M13 38h22"/>
+      <rect class="t" x="10" y="31" width="6" height="6" rx="1"/><rect class="l" x="10.5" y="31.5" width="5" height="5" rx="1"/>
+      <rect class="a" x="32" y="9" width="6" height="6" rx="1"/>
+      <rect class="t" x="21" y="23" width="5" height="5" rx="1"/><rect class="l" x="21.2" y="23.2" width="4.6" height="4.6" rx="1"/>
+    </symbol>
+    <symbol id="m-etiquetas" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <path class="l" d="M11 13.5v8.3a2 2 0 0 0 .6 1.4l13.2 13.2a2 2 0 0 0 2.8 0l8.6-8.6a2 2 0 0 0 0-2.8L23 11.6a2 2 0 0 0-1.4-.6h-8.1a2.5 2.5 0 0 0-2.5 2.5Z"/>
+      <circle class="d" cx="17" cy="17" r="2.2"/>
+      <g class="a"><rect x="24" y="22" width="3.4" height="3.4" rx=".6" transform="rotate(45 25.7 23.7)"/><rect x="28.6" y="26.6" width="3.4" height="3.4" rx=".6" transform="rotate(45 30.3 28.3)"/><rect x="24" y="31.2" width="3.4" height="3.4" rx=".6" transform="rotate(45 25.7 32.9)"/></g>
+    </symbol>
+  </defs>
+</svg>
+
+<main class="wrap">
+
+  <header class="hero">
+    <svg class="mark" viewBox="0 0 48 48" role="img" aria-label="Símbolo CutFlow"><use href="#m-cutflow"/></svg>
+    <div>
+      <h1>Cut<span>Flow</span></h1>
+      <p class="tag">Do desenho da peça ao corte da chapa, num fluxo só, para quem faz estofado.</p>
+      <p class="mono">Identidade visual · sistema de encaixe e corte para fábricas de estofados · v2 · out/2026</p>
+    </div>
+  </header>
+
+  <section>
+    <div class="eyebrow">Nome e propósito</div>
+    <h2>O corte da estrutura do estofado como um fluxo contínuo</h2>
+    <p class="lead"><b>Cut</b> é o corte da chapa. <b>Flow</b> é o caminho que a peça faz sem parar: produto, lote, encaixe, arquivo, CNC e etiqueta. A estrutura do sofá, em MDF, compensado ou madeira, sai do projeto e chega à montagem sem retrabalho no meio.</p>
+    <div class="cols">
+      <div><h3>Propósito</h3><p>Fazer cada chapa render mais. Menos sobra de MDF por lote, menos erro no corte e uma armação que chega certa à montagem.</p></div>
+      <div><h3>Para quem</h3><p>Fábricas de sofás, poltronas, cabeceiras e puffs: o projetista que desenha a armação, o PCP que fecha o lote e o operador da CNC que corta.</p></div>
+      <div><h3>Como fala</h3><p>Como o encarregado da marcenaria: direto, com a medida certa. Fala em chapa, lote, peça, espessura e milímetro, nunca em jargão de software.</p></div>
+    </div>
+    <p class="manifesto">Um bom estofado começa antes da espuma. Começa numa chapa <em>bem encaixada</em>.</p>
+  </section>
+
+  <section>
+    <div class="eyebrow">Símbolo</div>
+    <h2>Capitonê que vira grade de encaixe</h2>
+    <div class="split">
+      <div class="construct">
+        <svg viewBox="0 0 240 240" role="img" aria-label="Construção do símbolo sobre grade de 8 unidades">
+          <g stroke="var(--rule)" stroke-width="1">
+            <path d="M0 40H240M0 80H240M0 120H240M0 160H240M0 200H240M40 0V240M80 0V240M120 0V240M160 0V240M200 0V240"/>
+          </g>
+          <g transform="scale(5)"><use href="#m-cutflow"/></g>
+          <g fill="none" stroke="var(--mark)" stroke-width="1" stroke-dasharray="3 3">
+            <path d="M120 40 200 120 120 200 40 120Z"/>
+          </g>
+          <g font-family="IBM Plex Mono, monospace" font-size="9" fill="var(--mu)">
+            <text x="4" y="236">0</text><text x="112" y="236">24</text><text x="222" y="236">48</text>
+          </g>
+        </svg>
+      </div>
+      <div class="steps">
+        <div><b>1</b><p><strong>Tile de 48 unidades, canto de 12.</strong> A chapa. Mesmo formato para o símbolo e para todos os módulos, então o conjunto lê como família.</p></div>
+        <div><b>2</b><p><strong>Losango e cruz a 45°.</strong> O ponto de capitonê: as costuras que afundam o estofado formam uma grade, igual à grade em que o encaixe distribui as peças.</p></div>
+        <div><b>3</b><p><strong>Cinco botões.</strong> Os botões do capitonê marcam os nós da grade, e também os pontos de origem e furação da CNC.</p></div>
+        <div><b>4</b><p><strong>Um losango em azul céu.</strong> A peça já encaixada, no mesmo azul de destaque do app. É o único elemento de cor, e a regra que todos os ícones de módulo seguem.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Versões</div>
+    <h2>Assinatura, fundos e tamanhos</h2>
+    <div class="lockups">
+      <div class="lk dark">
+        <div class="horiz"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cutflow"/></svg><span class="wm">Cut<span>Flow</span></span></div>
+        <span class="cap">Principal · fundo noite, como o app</span>
+      </div>
+      <div class="lk light">
+        <div class="horiz"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cutflow"/></svg><span class="wm">Cut<span>Flow</span></span></div>
+        <span class="cap">Fundo claro · relatório PDF e documentos</span>
+      </div>
+      <div class="lk sky">
+        <div class="horiz"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cutflow"/></svg><span class="wm">Cut<span>Flow</span></span></div>
+        <span class="cap">Fundo céu · peças promocionais</span>
+      </div>
+      <div class="lk">
+        <div class="horiz"><svg class="mono-mark" viewBox="-2 -2 52 52" aria-hidden="true"><use href="#m-cutflow"/></svg><span class="wm" style="color:var(--fg)">CutFlow</span></div>
+        <span class="cap">Uma cor · gravação a laser, etiqueta térmica, carimbo</span>
+      </div>
+    </div>
+    <div class="lk" style="margin-top:16px;min-height:0">
+      <div class="sizes">
+        <figure><svg width="128" height="128" viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cutflow"/></svg><figcaption>128 · instalador</figcaption></figure>
+        <figure><svg width="64" height="64" viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cutflow"/></svg><figcaption>64 · atalho</figcaption></figure>
+        <figure><svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cutflow"/></svg><figcaption>32 · barra</figcaption></figure>
+        <figure><svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cutflow"/></svg><figcaption>16 · aba</figcaption></figure>
+      </div>
+      <span class="cap">Área de respiro mínima: 1 botão (8 unidades) em volta do tile. Abaixo de 24 px, use o símbolo sem a palavra.</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Cores</div>
+    <h2>A paleta azul que o app já usa</h2>
+    <p class="lead">Os mesmos valores dos tokens do <span class="mono">index.html</span>, então a marca e a tela nunca divergem.</p>
+    <div class="swatches">
+      <div class="sw"><div class="chip" style="background:#0b0f14"></div><div class="info"><b>Noite</b><span>#0b0f14 · --bg</span><small>Fundo do app e da assinatura principal.</small></div></div>
+      <div class="sw"><div class="chip" style="background:#1b2633"></div><div class="info"><b>Chapa</b><span>#1b2633 · --sheet</span><small>O tile do símbolo e dos módulos. A cor da chapa no encaixe.</small></div></div>
+      <div class="sw"><div class="chip" style="background:#38bdf8"></div><div class="info"><b>Céu</b><span>#38bdf8 · --ac</span><small>Única cor de destaque. A peça encaixada, a ação principal.</small></div></div>
+      <div class="sw"><div class="chip" style="background:#6366f1"></div><div class="info"><b>Índigo</b><span>#6366f1 · --alt</span><small>Apoio: seleção, segundo nível e gráficos.</small></div></div>
+      <div class="sw"><div class="chip" style="background:#9aa9ba"></div><div class="info"><b>Névoa</b><span>#9aa9ba · --mu</span><small>Textos secundários, grades e cotas.</small></div></div>
+      <div class="sw"><div class="chip" style="background:#f1f5f9;border-bottom:1px solid var(--rule)"></div><div class="info"><b>Gelo</b><span>#f1f5f9 · --tx</span><small>Texto sobre escuro, linhas e botões do símbolo.</small></div></div>
+    </div>
+    <div class="sem">
+      <span><i style="background:#34d399"></i>#34d399 · --ok · conferido</span>
+      <span><i style="background:#fbbf24"></i>#fbbf24 · --warn · atenção</span>
+      <span><i style="background:#fb7185"></i>#fb7185 · --bad · não coube</span>
+    </div>
+    <p class="mono" style="margin-top:20px">Proporção de uso: 60 noite/chapa · 25 névoa/gelo · 10 índigo · 5 céu. Em fundo claro, texto em céu escurece para #0369a1 para manter contraste.</p>
+  </section>
+
+  <section>
+    <div class="eyebrow">Tipografia</div>
+    <h2>Três faces, três funções</h2>
+    <div class="typo">
+      <div class="tc"><span class="role">Títulos e assinatura</span><span class="big" style="font-family:var(--f-disp);font-weight:800;letter-spacing:-.04em">Aa CutFlow</span><span class="mono">Bricolage Grotesque · 500 / 700 / 800</span></div>
+      <div class="tc"><span class="role">Interface e texto</span><span class="big" style="font-family:var(--f-body);font-weight:500">Aa Lote</span><span class="mono">Inter · 400 / 500 / 600 · a mesma do app</span></div>
+      <div class="tc"><span class="role">Medidas e códigos</span><span class="big" style="font-family:var(--f-mono)">18 MM</span><span class="mono">IBM Plex Mono · 01-18MM-LOTE1010.eps</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Módulos</div>
+    <h2>Uma família de ícones, um para cada etapa do fluxo</h2>
+    <p class="lead">Mesmo tile, mesmo traço de 2,5 unidades, um único elemento em azul céu. O azul marca o que o módulo entrega.</p>
+    <div class="mods">
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-produtos"/></svg><div class="nm"><small>Início</small>Produtos</div><p>A base de modelos. Cada sofá, poltrona ou cabeceira com suas peças, material e espessura. O azul é o assento.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-planejamento"/></svg><div class="nm"><small>Produção</small>Planejamento</div><p>Junta modelos e quantidades num lote. O azul é o dia do lote fechado.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-encaixar"/></svg><div class="nm"><small>Produção</small>Encaixar</div><p>Distribui as peças na chapa com o motor Rust. O azul é a peça que achou seu lugar.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-exportar"/></svg><div class="nm"><small>Produção</small>Exportar</div><p>EPS, DXF, DWG, SVG, G-code e relatório. O azul é a dobra do arquivo pronto.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-cnc"/></svg><div class="nm"><small>Produção</small>Usinagem CNC</div><p>Ferramentas, estratégias, rebaixos, furos e pontes. O azul é o percurso da fresa.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-editor"/></svg><div class="nm"><small>Ferramenta</small>Editor de Peças</div><p>Desenha e ajusta a peça com cotas e restrições. O azul é o nó que está sendo editado.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-etiquetas"/></svg><div class="nm"><small>Ferramenta</small>Etiquetas</div><p>Uma etiqueta por peça, com QR code, para a montagem achar cada parte. O azul é o código.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-presets"/></svg><div class="nm"><small>Configurações</small>Presets</div><p>Chapas, espaço entre peças, margens e acesso pela rede. O azul é o ajuste ativo.</p></div>
+    </div>
+    <div class="modrow" aria-label="Ícones em 32 px">
+      <svg viewBox="0 0 48 48"><use href="#m-produtos"/></svg><svg viewBox="0 0 48 48"><use href="#m-planejamento"/></svg><svg viewBox="0 0 48 48"><use href="#m-encaixar"/></svg><svg viewBox="0 0 48 48"><use href="#m-exportar"/></svg><svg viewBox="0 0 48 48"><use href="#m-cnc"/></svg><svg viewBox="0 0 48 48"><use href="#m-editor"/></svg><svg viewBox="0 0 48 48"><use href="#m-etiquetas"/></svg><svg viewBox="0 0 48 48"><use href="#m-presets"/></svg>
+      <span class="mono">32 px · menu lateral</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Voz</div>
+    <h2>Como o CutFlow escreve</h2>
+    <div class="voice">
+      <div class="vc yes"><span class="role">Assim</span><ul>
+        <li>“Lote 1010 encaixado em 7 chapas de 18 mm. Aproveitamento de 86%.”</li>
+        <li>“3 peças não couberam: a chapa de 1830 × 2750 é pequena para o encosto.”</li>
+        <li>“Arquivo conferido. Pode mandar para a CNC.”</li>
+      </ul></div>
+      <div class="vc no"><span class="role">Não assim</span><ul>
+        <li>“Otimização inteligente concluída com sucesso!”</li>
+        <li>“Erro 0x12 no processamento de geometria.”</li>
+        <li>“Revolucione sua produção com IA.”</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <footer>CutFlow · sistema de encaixe e corte para estofados · os SVGs de cada logo ficam em <span class="mono">docs/marca/svg/</span></footer>
+</main>

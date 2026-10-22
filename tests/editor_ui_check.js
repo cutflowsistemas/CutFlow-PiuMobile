@@ -194,6 +194,14 @@ function product(){
   /* ---- origem ---- */
   {const o=pt('o0');ok(o&&o.aux&&Math.abs(o.x)<1e-9&&Math.abs(o.y)<1e-9&&ST().sk.cons.some(c=>c.t==='fix'&&c.e[0]==='o0'),'origem: ponto fixo de construção em (0, 0)');
    key(d.body,'a',{ctrlKey:true});ok(!ST().sel.has('o0'),'Selecionar tudo não pega a origem');key(d.body,'Escape')}
+  /* ---- cotas acompanham a geometria (mudar o valor da Largura) ---- */
+  {const E=id=>ST().sk.ents.find(x=>x.id===id),P=id=>{const e=E(id);return e.t==='pt'?[e.x,e.y]:e.t==='line'?[(E(e.a).x+E(e.b).x)/2,(E(e.a).y+E(e.b).y)/2]:[E(e.c).x,E(e.c).y]};
+   const anc=d=>{const g=d.e.map(P);return[g.reduce((t,q)=>t+q[0],0)/g.length,g.reduce((t,q)=>t+q[1],0)/g.length]};
+   const ds=ST().sk.dims.filter(d=>Array.isArray(d.at)),at0=ds.map(d=>[...d.at]),an0=ds.map(anc),W=ds.find(d=>d.name==='Largura');
+   const ex0=W.expr;W.expr=String(+(ST().ev.dims[W.id]?ST().ev.dims[W.id].v:600)+100);key(d.body,'b',{ctrlKey:true});
+   const mv=ds.map((x,i)=>{const a1=anc(x);return[a1[0]-an0[i][0],a1[1]-an0[i][1],x.at[0]-at0[i][0],x.at[1]-at0[i][1]]});
+   ok(mv.some(m=>Math.abs(m[0])>1)&&mv.every(m=>Math.abs(m[0]-m[2])<0.02&&Math.abs(m[1]-m[3])<0.02),'cotas acompanham a geometria ao mudar o parâmetro: '+mv.filter(m=>Math.abs(m[0])>1).length+' cota(s) deslocada(s)');
+   W.expr=ex0;key(d.body,'b',{ctrlKey:true})}
   /* ---- DXF de desenho (com cota acionada entre parênteses) ---- */
   $('[data-tab="aval"]').click();$('[data-r=ribbon] [data-cmd="exportdxf"]').click();await sleep(20);
   ok(exported.length===1&&/AC1009/.test(exported[0].text)&&/COTAS/.test(exported[0].text)&&/\.dxf$/.test(exported[0].name),'Exportar DXF de desenho chama drawingDXF e onExport: '+(exported[0]&&exported[0].name));

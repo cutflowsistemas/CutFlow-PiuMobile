@@ -1,36 +1,53 @@
-"""Gera installer/icone.ico (chapa com pecas encaixadas) so com a biblioteca padrao.
+"""Gera installer/icone.ico (simbolo CutFlow: capitone sobre a chapa) so com a biblioteca padrao.
 
+Mesmo desenho de docs/marca/svg/cutflow.svg, em grade de 48 unidades.
 Uso: python installer/icone.py
 """
 import struct
 import zlib
 from pathlib import Path
 
-BG, SHEET, AC, ALT, OK = (11, 15, 20), (27, 38, 51), (56, 189, 248), (99, 102, 241), (52, 211, 153)
-# retangulos em fracao do lado: (x0, y0, x1, y1, cor)
-SHAPES = [
-    (0.12, 0.12, 0.88, 0.88, SHEET),
-    (0.20, 0.20, 0.52, 0.50, AC),
-    (0.58, 0.20, 0.80, 0.62, ALT),
-    (0.20, 0.56, 0.52, 0.80, OK),
-    (0.58, 0.68, 0.80, 0.80, AC),
-]
+SHEET, AC, TX = (27, 38, 51), (56, 189, 248), (241, 245, 249)
+SEGS = [((24, 8), (40, 24)), ((40, 24), (24, 40)), ((24, 40), (8, 24)), ((8, 24), (24, 8)),
+        ((16, 16), (32, 32)), ((32, 16), (16, 32))]
+DOTS = [(16, 16), (32, 16), (16, 32), (32, 32), (24, 24)]
+SS = 4  # amostras por eixo (antisserrilhado)
+
+
+def _seg_d2(x, y, a, b):
+    (ax, ay), (bx, by) = a, b
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+    return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2
+
+
+def sample(x, y):
+    """Cor RGBA do simbolo no ponto (x, y) em unidades 0..48, ou None fora do tile."""
+    cx, cy = min(max(x, 12), 36), min(max(y, 12), 36)
+    if (x - cx) ** 2 + (y - cy) ** 2 > 144:
+        return None
+    if any((x - a) ** 2 + (y - b) ** 2 <= 2.4 ** 2 for a, b in DOTS):
+        return TX
+    if any(_seg_d2(x, y, a, b) <= 1.25 ** 2 for a, b in SEGS):
+        return TX
+    if abs(x - 32) + abs(y - 24) <= 8:
+        return AC
+    return SHEET
 
 
 def png(size: int) -> bytes:
     rows = []
-    r = size * 0.18  # raio do canto do fundo
-    for y in range(size):
+    k = 48 / size / SS
+    for py in range(size):
         row = bytearray([0])
-        for x in range(size):
-            cx = min(max(x + 0.5, r), size - r)
-            cy = min(max(y + 0.5, r), size - r)
-            inside = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r
-            color, alpha = BG, 255 if inside else 0
-            for x0, y0, x1, y1, c in SHAPES:
-                if x0 * size <= x < x1 * size and y0 * size <= y < y1 * size:
-                    color = c
-            row += bytes(color) + bytes([alpha])
+        for px in range(size):
+            r = g = b = n = 0
+            for sy in range(SS):
+                for sx in range(SS):
+                    c = sample((px * SS + sx + 0.5) * k, (py * SS + sy + 0.5) * k)
+                    if c:
+                        r += c[0]; g += c[1]; b += c[2]; n += 1
+            row += bytes((r // n, g // n, b // n, 255 * n // (SS * SS))) if n else bytes(4)
         rows.append(bytes(row))
 
     def chunk(tag, data):

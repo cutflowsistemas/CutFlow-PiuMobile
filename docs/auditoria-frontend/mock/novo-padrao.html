@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CutFlow · novo padrão (mock)</title>
+<style>
+/* Mock isolado do plano de melhorias: tokens do index.html + tokens novos do 05-design-system.md */
+:root{--bg:#0b0f14;--bg2:#101720;--sf:#151d27;--sf2:#1b2633;--sf3:#243244;--ln:#283444;--ln2:#3a4a60;--fld:#0d131b;
+--tx:#f1f5f9;--mu:#9aa9ba;--ac:#38bdf8;--alt:#6366f1;--on:#04121c;--ok:#34d399;--warn:#fbbf24;--bad:#fb7185;
+--r2:6px;--r:8px;--r3:12px;--pill:999px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--h:36px;
+--t-xs:11px;--t-sm:12px;--t-md:13px;--t-base:14px;--t-lg:16px;--t-xl:20px;--t-2xl:24px;
+--motion-fast:120ms;--motion-base:200ms;--motion-slow:280ms;--ease:cubic-bezier(.2,.8,.2,1);
+--focus:0 0 0 2px var(--bg),0 0 0 4px var(--ac);--dis:.45;
+--sans:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--tx);font:var(--t-base)/1.45 var(--sans);font-variant-numeric:tabular-nums}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:0;box-shadow:var(--focus)}
+/* botões */
+.btn{height:var(--h);padding:0 var(--s4);border-radius:var(--r2);border:1px solid var(--ln2);background:var(--sf2);display:inline-flex;align-items:center;gap:var(--s2);font-weight:500;cursor:pointer;
+  transition:background-color var(--motion-fast),border-color var(--motion-fast),transform var(--motion-fast) var(--ease)}
+.btn:hover:not(:disabled){background:var(--sf3)}.btn:active:not(:disabled){transform:scale(.98)}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:var(--on);font-weight:600}.btn.pri:hover:not(:disabled){background:#7dd3fc}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--ac)}.btn.ghost:hover:not(:disabled){background:color-mix(in srgb,var(--ac) 12%,transparent)}
+.btn.danger{background:transparent;border-color:color-mix(in srgb,var(--bad) 45%,transparent);color:var(--bad)}
+.btn.icon{width:40px;padding:0;justify-content:center}
+.btn:disabled{opacity:var(--dis);cursor:not-allowed}
+/* layout */
+.app{display:grid;grid-template-columns:216px 1fr;min-height:100vh}
+.rail{background:var(--bg2);border-right:1px solid var(--ln);padding:var(--s3);display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;align-items:center;gap:10px;height:32px;font-weight:700;margin-bottom:var(--s4)}.brand b{color:var(--ac)}
+.navlbl{font-size:var(--t-xs);font-weight:600;color:var(--mu);padding:var(--s3) 10px var(--s1)}
+.nav{height:38px;display:flex;align-items:center;gap:12px;padding:0 10px;border-radius:var(--r2);color:var(--mu);border:0;background:none;text-align:left;cursor:pointer}
+.nav.on{background:color-mix(in srgb,var(--ac) 12%,transparent);color:var(--ac)}
+.main{display:grid;grid-template-rows:56px 1fr;min-width:0}
+.top{display:flex;align-items:center;justify-content:flex-end;gap:var(--s3);padding:0 var(--s4);border-bottom:1px solid var(--ln)}
+.saved{color:var(--ok);font-size:var(--t-sm)}.chip{border:1px solid var(--ln2);border-radius:var(--pill);padding:3px 12px;font-size:var(--t-sm);color:var(--mu)}
+.body{display:grid;grid-template-columns:1fr 340px;min-width:0}
+.center{padding:var(--s5);min-width:0;display:flex;flex-direction:column;gap:var(--s4)}
+.aside{border-left:1px solid var(--ln);padding:var(--s5) var(--s4);display:flex;flex-direction:column;gap:var(--s4)}
+.hd{display:flex;align-items:center;gap:var(--s3)}.hd h1{font-size:var(--t-2xl);font-weight:700}.hd .cnt{color:var(--mu);font-size:var(--t-md)}.hd .sp{flex:1}
+.help{color:var(--mu);font-size:var(--t-md)}
+.search{height:var(--h);width:min(340px,100%);border-radius:var(--r2);border:1px solid var(--ln2);background:var(--fld);padding:0 var(--s3)}
+/* cards de produto */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:var(--s3)}
+.pcard{display:flex;align-items:center;gap:var(--s3);background:var(--sf);border:1px solid var(--ln);border-radius:var(--r);padding:var(--s3);
+  transition:border-color var(--motion-fast),background-color var(--motion-fast);animation:in var(--motion-base) var(--ease) both;animation-delay:calc(var(--i,0)*40ms)}
+.pcard:hover{border-color:var(--ln2);background:var(--sf2)}
+.mark{width:40px;height:40px;border-radius:var(--r);background:var(--sf3);color:var(--ac);display:grid;place-items:center;font-weight:700;font-size:var(--t-md);flex:none}
+.pc-txt{flex:1;min-width:0;display:flex;flex-direction:column}.pc-txt b{font-size:var(--t-base);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pc-txt span{color:var(--mu);font-size:var(--t-sm)}
+.pc-act{display:flex;gap:var(--s1)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+/* painel resumo */
+.sec-t{font-size:var(--t-xl);font-weight:700;display:flex;gap:var(--s2);align-items:center}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
+.stat{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r);padding:var(--s3)}.stat span{display:block;color:var(--mu);font-size:var(--t-sm)}.stat b{font-size:var(--t-xl)}
+/* switch */
+.sw{display:inline-flex;align-items:center;gap:var(--s2);cursor:pointer;font-weight:500}
+.sw input{appearance:none;width:36px;height:20px;border-radius:var(--pill);background:var(--sf3);border:1px solid var(--ln2);position:relative;cursor:pointer;transition:background-color var(--motion-fast)}
+.sw input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--tx);transition:transform var(--motion-fast) var(--ease)}
+.sw input:checked{background:var(--ac);border-color:var(--ac)}.sw input:checked::after{transform:translateX(16px);background:var(--on)}
+.lock{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 8%,transparent);border-radius:var(--r2);font-size:var(--t-md);color:#fde68a}
+/* cards de peça */
+.parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s3)}
+.part{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r);padding:var(--s3);display:flex;flex-direction:column;gap:var(--s2)}
+.thumb{height:110px;border-radius:var(--r2);background:var(--sf2);display:grid;place-items:center}
+.part h3{font-size:var(--t-base)}.meta{color:var(--mu);font-size:var(--t-sm)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
+label.f{display:flex;flex-direction:column;gap:var(--s1);font-size:var(--t-sm);color:var(--mu);min-width:0}
+.f input,.f select{height:var(--h);border-radius:var(--r2);border:1px solid var(--ln2);background:var(--fld);padding:0 var(--s2);color:var(--tx);min-width:0;width:100%}
+.f input:disabled,.f select:disabled{background:transparent;border-style:dashed;color:var(--mu);cursor:not-allowed}
+.chk{display:inline-flex;align-items:center;gap:var(--s2)}.chk input{accent-color:var(--ac)}
+.pfoot{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s1)}.pfoot .sp{flex:1}
+/* CNC */
+.tools{display:flex;align-items:flex-end;gap:var(--s3);flex-wrap:wrap}
+.why{color:var(--mu);font-size:var(--t-sm);display:flex;gap:var(--s2);align-items:center}
+.empty{border:1px dashed var(--ln2);border-radius:var(--r3);padding:var(--s6);display:flex;flex-direction:column;align-items:center;gap:var(--s3);text-align:center}
+.empty h2{font-size:var(--t-lg)}
+/* seletor do mock */
+.mockbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:2px;background:var(--sf2);border:1px solid var(--ln2);border-radius:var(--pill);padding:3px;z-index:9}
+.mockbar button{border:0;background:none;border-radius:var(--pill);padding:6px 14px;cursor:pointer;color:var(--mu)}.mockbar button[aria-pressed=true]{background:var(--ac);color:var(--on);font-weight:600}
+.hic{width:24px;height:24px;color:var(--ac)}.sec-t .ic{color:var(--ac)}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg hidden aria-hidden="true"><defs>
+<symbol id="i-mark" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633" stroke="none"/><path d="M32 16 40 24 32 32 24 24Z" fill="#38bdf8" stroke="none"/><path d="M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32" stroke="#f1f5f9" stroke-width="2.5"/></symbol>
+<symbol id="i-box" viewBox="9 9 30 30" stroke-width="2.3"><rect x="18" y="24.5" width="12" height="5" rx="1.5" fill="var(--ac)" stroke="none"/><path d="M16 22v-5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v5M12 31v-6a3 3 0 0 1 6 0v4.5h12V25a3 3 0 0 1 6 0v6ZM15 31v3M33 31v3"/></symbol><symbol id="i-plan" viewBox="9 9 30 30" stroke-width="2.3"><rect x="26.5" y="26.5" width="5" height="5" rx="1" fill="var(--ac)" stroke="none"/><path d="M15 14h18a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2ZM13 21h22M19 11v5M29 11v5M17.5 26h4M17.5 30.5h4"/></symbol><symbol id="i-nest" viewBox="9 9 30 30" stroke-width="2.3"><path d="M29 23.5 34.5 29 29 34.5 23.5 29Z" fill="var(--ac)" stroke="none"/><path d="M14 12h20a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2ZM17 17h7v6h-3v9h-4Z"/><circle cx="30" cy="19" r="3.5"/></symbol><symbol id="i-export" viewBox="9 9 30 30" stroke-width="2.3"><path d="M27 11v6.5h6.5Z" fill="var(--ac)" stroke="none"/><path d="M27 11H17a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V17.5M24 22v9M20 27.5l4 4 4-4"/></symbol><symbol id="i-cnc" viewBox="9 9 30 30" stroke-width="2.3"><path d="M11 35h8l5-4.5 5 4.5h8" stroke="var(--ac)"/><path d="M19 10h10v10H19ZM21.5 20h5L25 27h-2ZM16 14h3M29 14h3"/></symbol><symbol id="i-presets" viewBox="9 9 30 30" stroke-width="2.3"><path d="M12 16h2.8M21.2 16H36M12 24h13.8M34.2 24H36M12 32h6.8M25.2 32H36"/><circle cx="18" cy="16" r="3.2"/><circle cx="22" cy="32" r="3.2"/><circle cx="30" cy="24" r="4.2" fill="var(--ac)" stroke="none"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+</defs></svg>
+
+<div class="app">
+  <nav class="rail" aria-label="Etapas do trabalho">
+    <div class="brand"><svg class="ic" style="width:24px;height:24px"><use href="#i-mark"/></svg><span>Cut<b>Flow</b></span></div>
+    <span class="navlbl">Início</span><button class="nav on" data-go="lista"><svg class="ic" aria-hidden="true"><use href="#i-box"/></svg>Produtos</button>
+    <span class="navlbl">Produção</span><button class="nav"><svg class="ic" aria-hidden="true"><use href="#i-plan"/></svg>Planejamento</button><button class="nav"><svg class="ic" aria-hidden="true"><use href="#i-nest"/></svg>Encaixar</button><button class="nav"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg>Exportar</button><button class="nav" data-go="cnc"><svg class="ic" aria-hidden="true"><use href="#i-cnc"/></svg>Usinagem CNC</button>
+    <span class="navlbl">Configurações</span><button class="nav"><svg class="ic" aria-hidden="true"><use href="#i-presets"/></svg>Presets</button>
+  </nav>
+  <div class="main">
+    <header class="top"><span class="saved">● salvo 07:39</span><span class="chip">pronto para encaixar</span>
+      <!-- GLB-001: secundária fora de Encaixar/Exportar; mesma ação e lugar -->
+      <button class="btn" id="go">Encaixar</button></header>
+
+    <!-- Tela 1 · Produtos (lista) -->
+    <div class="body" data-screen="lista">
+      <section class="center">
+        <div class="hd"><svg class="ic hic" aria-hidden="true"><use href="#i-box"/></svg><h1>Produtos</h1><span class="cnt">5 no total</span><span class="sp"></span><button class="btn pri"><svg class="ic"><use href="#i-plus"/></svg>Novo produto</button></div>
+        <input class="search" type="search" placeholder="Buscar produto…" aria-label="Buscar produto">
+        <div class="grid">
+          <article class="pcard" style="--i:0"><span class="mark">T0</span><span class="pc-txt"><b>teste 01</b><span>52 peças · 101 unidades</span><span>Criado em 20/10/2026</span></span><span class="pc-act"><button class="btn ghost">Abrir</button><button class="btn icon" aria-label="Excluir produto teste 01"><svg class="ic"><use href="#i-trash"/></svg></button></span></article>
+          <article class="pcard" style="--i:1"><span class="mark">B</span><span class="pc-txt"><b>BRAVO</b><span>5 peças · 81 unidades</span><span>Criado em 15/10/2026</span></span><span class="pc-act"><button class="btn ghost">Abrir</button><button class="btn icon" aria-label="Excluir produto BRAVO"><svg class="ic"><use href="#i-trash"/></svg></button></span></article>
+          <article class="pcard" style="--i:2"><span class="mark">AS</span><span class="pc-txt"><b>AMY SB ILHA</b><span>52 peças · 101 unidades</span><span>Criado em 15/10/2026</span></span><span class="pc-act"><button class="btn ghost">Abrir</button><button class="btn icon" aria-label="Excluir produto AMY SB ILHA"><svg class="ic"><use href="#i-trash"/></svg></button></span></article>
+          <article class="pcard" style="--i:3"><span class="mark">AC</span><span class="pc-txt"><b>AMY CTO</b><span>38 peças · 83 unidades</span><span>Criado em 15/10/2026</span></span><span class="pc-act"><button class="btn ghost">Abrir</button><button class="btn icon" aria-label="Excluir produto AMY CTO"><svg class="ic"><use href="#i-trash"/></svg></button></span></article>
+          <article class="pcard" style="--i:4"><span class="mark">A1</span><span class="pc-txt"><b>AMY 1B ILHA</b><span>53 peças · 102 unidades</span><span>Criado em 15/10/2026</span></span><span class="pc-act"><button class="btn ghost">Abrir</button><button class="btn icon" aria-label="Excluir produto AMY 1B ILHA"><svg class="ic"><use href="#i-trash"/></svg></button></span></article>
+        </div>
+      </section>
+      <!-- GLB-003: painel com resumo útil em vez de "Abra um produto…" -->
+      <aside class="aside"><div class="sec-t"><svg class="ic" aria-hidden="true"><use href="#i-box"/></svg>Base de produtos</div>
+        <div class="stats"><div class="stat"><span>Produtos</span><b>5</b></div><div class="stat"><span>Peças</span><b>200</b></div><div class="stat"><span>Unidades</span><b>468</b></div><div class="stat"><span>Materiais</span><b>2</b></div></div>
+        <p class="help">Abra um produto para ver e editar as peças.</p></aside>
+    </div>
+
+    <!-- Tela 2 · Produto aberto, edição desligada -->
+    <div class="body" data-screen="produto" hidden>
+      <section class="center" style="grid-column:1/-1">
+        <div class="hd"><button class="btn ghost" data-go="lista">‹ Produtos</button><h1>teste 01</h1><span class="cnt">52 peças · 101 unidades</span><span class="sp"></span>
+          <!-- PRO-001: mesmo <input type=checkbox id=prodEdit>, desenhado como switch -->
+          <label class="sw"><input type="checkbox" id="prodEdit" role="switch"> Edição</label>
+          <button class="btn" id="prodImport" disabled>Importar peças</button></div>
+        <div class="lock" id="lockMsg"><svg class="ic"><use href="#i-lock"/></svg>Somente leitura. Ligue <b>Edição</b> para mudar quantidades, giro e espaço ou importar peças.</div>
+        <div class="parts">
+          <div class="part"><div class="thumb"><svg width="70" height="90" viewBox="0 0 70 90"><path d="M60 5H30C12 5 5 18 5 45s7 40 25 40h30V70H32c-8 0-12-8-12-25s4-25 12-25h28z" fill="#c86dd7"/></svg></div>
+            <h3>POLT CERTA 1</h3><span class="meta">335 × 670 mm · comp15 15 mm</span>
+            <div class="row"><label class="f">Quantidade<input data-pf type="number" value="2" disabled></label><label class="f">Giro<select data-pf disabled><option>Giro padrão</option></select></label></div>
+            <div class="row"><label class="f">Espaço entre peças (mm)<input data-pf placeholder="global" disabled></label><label class="f">Margem da chapa (mm)<input data-pf placeholder="global" disabled></label></div>
+            <div class="pfoot"><label class="chk"><input type="checkbox" data-pf disabled>Espelhar</label><span class="sp"></span><button class="btn" data-pf disabled>Editar peça</button><button class="btn icon" data-pf disabled aria-label="Excluir peça POLT CERTA 1"><svg class="ic"><use href="#i-trash"/></svg></button></div></div>
+          <div class="part"><div class="thumb"><svg width="80" height="70" viewBox="0 0 80 70"><path d="M5 65V30a35 25 0 0 1 70 0v35z" fill="#c86dd7"/></svg></div>
+            <h3>POLT CERTA 3</h3><span class="meta">310 × 289 mm · comp15 15 mm</span>
+            <div class="row"><label class="f">Quantidade<input data-pf type="number" value="1" disabled></label><label class="f">Giro<select data-pf disabled><option>Giro padrão</option></select></label></div>
+            <div class="row"><label class="f">Espaço entre peças (mm)<input data-pf placeholder="global" disabled></label><label class="f">Margem da chapa (mm)<input data-pf placeholder="global" disabled></label></div>
+            <div class="pfoot"><label class="chk"><input type="checkbox" data-pf disabled>Espelhar</label><span class="sp"></span><button class="btn" data-pf disabled>Editar peça</button><button class="btn icon" data-pf disabled aria-label="Excluir peça POLT CERTA 3"><svg class="ic"><use href="#i-trash"/></svg></button></div></div>
+          <div class="part"><div class="thumb"><svg width="90" height="50" viewBox="0 0 90 50"><path d="M5 15q40-18 80 0l-8 30q-32-12-64 0z" fill="#c86dd7"/></svg></div>
+            <h3>POLT CERTA 7</h3><span class="meta">420 × 127 mm · comp15 15 mm · 2 furos</span>
+            <div class="row"><label class="f">Quantidade<input data-pf type="number" value="1" disabled></label><label class="f">Giro<select data-pf disabled><option>Giro padrão</option></select></label></div>
+            <div class="row"><label class="f">Espaço entre peças (mm)<input data-pf placeholder="global" disabled></label><label class="f">Margem da chapa (mm)<input data-pf placeholder="global" disabled></label></div>
+            <div class="pfoot"><label class="chk"><input type="checkbox" data-pf disabled>Espelhar</label><span class="sp"></span><button class="btn" data-pf disabled>Editar peça</button><button class="btn icon" data-pf disabled aria-label="Excluir peça POLT CERTA 7"><svg class="ic"><use href="#i-trash"/></svg></button></div></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Tela 3 · Usinagem CNC sem encaixe -->
+    <div class="body" data-screen="cnc" hidden>
+      <section class="center">
+        <div class="hd"><svg class="ic hic" aria-hidden="true"><use href="#i-cnc"/></svg><h1>Usinagem CNC</h1><span class="sp"></span><button class="btn pri" disabled aria-describedby="whyCnc">Gerar G-code</button></div>
+        <!-- CNC-001 + GLB-009: rótulos visíveis e motivo ao lado dos bloqueados -->
+        <div class="tools">
+          <label class="f" style="width:200px">Material<select disabled><option>Encaixe primeiro</option></select></label>
+          <label class="f" style="width:160px">Chapa<select disabled><option>—</option></select></label>
+          <button class="btn" disabled aria-describedby="whyCnc">Recalcular caminhos</button><button class="btn" disabled aria-describedby="whyCnc">Simular 2D / 3D</button>
+        </div>
+        <p class="why" id="whyCnc"><svg class="ic"><use href="#i-info"/></svg>Encaixe as peças para gerar os caminhos da fresa.</p>
+        <div class="empty"><h2>Nada para usinar ainda</h2><p class="help">As chapas encaixadas aparecem aqui com os caminhos da fresa.</p><button class="btn pri">Ir para Encaixar</button></div>
+      </section>
+      <aside class="aside"><div class="sec-t"><svg class="ic" aria-hidden="true"><use href="#i-cnc"/></svg>Máquina e pós-processador</div>
+        <label class="f">Pós-processador<select><option>NCStudio (mm)</option></select></label>
+        <div class="row"><label class="f">Zero Z<select><option>Topo da chapa</option></select></label><label class="f">Altura segura (mm)<input value="15"></label></div>
+        <p class="help">Origem X0 Y0 no canto inferior esquerdo da chapa.</p></aside>
+    </div>
+  </div>
+</div>
+
+<div class="mockbar" role="group" aria-label="Telas do mock">
+  <button data-go="lista" aria-pressed="true">1 · Produtos</button><button data-go="produto">2 · Produto aberto</button><button data-go="cnc">3 · Usinagem CNC</button>
+</div>
+<script>
+const show=s=>{document.querySelectorAll('[data-screen]').forEach(e=>e.hidden=e.dataset.screen!==s);document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('on',n.dataset.go===(s==='produto'?'lista':s)));document.querySelectorAll('.mockbar button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===s))};
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)show(g.dataset.go);if(e.target.closest('.pcard .ghost'))show('produto')});
+// PRO-001: o switch só troca o estado, como o #prodEdit atual
+document.getElementById('prodEdit').addEventListener('change',e=>{const on=e.target.checked;document.querySelectorAll('[data-pf],#prodImport').forEach(el=>el.disabled=!on);document.getElementById('lockMsg').hidden=on});
+</script>
+</body>
+</html>
