@@ -1507,15 +1507,16 @@ function dxfSheets(list){let o='0\nSECTION\n2\nENTITIES\n';
     cg.cut.forEach(l=>ln(l,'CORTE',oy));cg.common.forEach(l=>ln(l,'CORTE_COMUM',oy));oy+=g.h+200}
   return o+'0\nENDSEC\n0\nEOF\n'}
 const cur=()=>{const gr=S.res[S.tab],g=S.groups[S.tab];return gr.sheets.map(sh=>({sh,g}))};
-/* Nome padrão de exportação: NN-<espessura>MM-<planejamento>. NN é a ordem de corte entre todas as chapas
+/* Nome padrão de exportação: NN-<espessura>MM-<material>-<planejamento>. NN é a ordem de corte entre todas as chapas
    do encaixe: primeiro as chapas com o produto que vem antes no planejamento (menor posição na lista). */
 function sheetSeq(){const L=[],keys=Object.keys(S.res||{});
   keys.forEach((k,gi)=>S.res[k].sheets.forEach((sh,i)=>L.push({k,i,gi,r:Math.min(1e9,...sh.placed.map(q=>Number.isFinite(q.it.rank)?q.it.rank:1e9))})));
   L.sort((a,b)=>a.r-b.r||a.gi-b.gi||a.i-b.i);
   const w=Math.max(2,String(L.length).length);return new Map(L.map((x,n)=>[x.k+'|'+x.i,String(n+1).padStart(w,'0')]))}
 const planLabel=()=>{const m=curProj()||{};return plain(String(m.plan&&m.product||'ENCAIXE').trim()||'ENCAIXE')};   // sem planejamento enviado: ENCAIXE
-function sheetFile(k,i,seq){const th=String(k.split(' · ')[1]||'').replace(/\s*mm$/,'').replace(',','.');
-  return safeName((seq||sheetSeq()).get(k+'|'+i)+'-'+th+'MM-'+planLabel())}
+function sheetTag(k){const[mat,thTxt]=String(k).split(' · '),th=String(thTxt||'').replace(/\s*mm$/,'').replace(',','.');
+  return th+'MM-'+(plain(String(mat||'').trim())||'Material')}
+function sheetFile(k,i,seq){return safeName((seq||sheetSeq()).get(k+'|'+i)+'-'+sheetTag(k)+'-'+planLabel())}
 const safeName=s=>String(s||'encaixe').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w.-]+/g,'_').replace(/^_+|_+$/g,'')||'encaixe';
 const nm=()=>safeName((($('#job').value||S.file)||'pecas')+'_'+S.tab);
 /* Exportação igual em todos os formatos: chapa por chapa ou todas em um arquivo (chapas empilhadas, 200 mm entre elas),
@@ -1533,8 +1534,7 @@ $('#xSheets').addEventListener('change',e=>{const t=e.target.closest('[data-xs]'
 $('#xSheets').addEventListener('click',e=>{const a=e.target.closest('[data-xall]'),z=e.target.closest('[data-xnone]'),k=(a||z)&&(a||z).getAttribute(a?'data-xall':'data-xnone');if(!k||!S.res[k])return;
   S.res[k].sheets.forEach((_,i)=>{if(a)S.xOff.delete(k+'|'+i);else S.xOff.add(k+'|'+i)});renderXSheets()});
 $('#xScope').addEventListener('change',renderXSheets);
-function allName(key,keys){const[mat,thTxt]=key.split(' · '),th=String(thTxt||'').replace(/\s*mm$/,''),dup=keys.filter(k=>String(k.split(' · ')[1])===String(thTxt)).length>1;
-  return safeName('TODAS-'+th+'MM-'+planLabel()+(dup?'-'+plain(mat):''))}
+function allName(key){return safeName('TODAS-'+sheetTag(key)+'-'+planLabel())}
 function stacked(key,idx){const g=S.groups[key],L=(idx||S.res[key].sheets.map((_,i)=>i)).map(i=>S.res[key].sheets[i]);let oy=0;const placed=[];
   L.forEach((sh,i)=>{for(const q of sh.placed)placed.push({...q,y:q.y+oy});oy+=g.h+(i<L.length-1?200:0)});
   return{sh:{placed},g:{w:g.w,h:oy}}}
@@ -1546,7 +1546,7 @@ async function exportAs(fmt,mode){if(!S.res||!S.tab){toast('Encaixe antes de exp
   if(fmt==='eps')return exportEps(keys,mode);
   status('Gerando '+fmt.toUpperCase()+'…',false);
   try{for(const key of keys){const g=S.groups[key],idx=xIdx(key),L=idx.map(i=>({sh:S.res[key].sheets[i],g,rem:remnantOf(key,S.res[key].sheets[i])}));
-      const files=mode==='one'?[{name:allName(key,keys),list:L,one:stacked(key,idx)}]:L.map((c,n)=>({name:sheetFile(key,idx[n],q),list:[c],one:c}));
+      const files=mode==='one'?[{name:allName(key),list:L,one:stacked(key,idx)}]:L.map((c,n)=>({name:sheetFile(key,idx[n],q),list:[c],one:c}));
       for(const f of files){
         if(fmt==='dxf')dl(f.name+'.dxf',dxfSheets(f.list),'text/plain');
         else if(fmt==='svg')dl(f.name+'.svg',svgOf(f.one.sh,f.one.g,f.one.rem),'image/svg+xml');
@@ -1555,6 +1555,10 @@ async function exportAs(fmt,mode){if(!S.res||!S.tab){toast('Encaixe antes de exp
     hist('export',{format:fmt,mode,keys,files:n});status(n+' arquivo(s) '+fmt.toUpperCase()+' gerado(s).',false)}
   catch(e){status(e.message,true)}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(b)exportAs(b.dataset.x,b.dataset.xm).catch(x=>status(x.message,true))});
+document.querySelectorAll('[data-fmt]').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('[data-fmt]').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
+  $('#xGo').dataset.x=b.dataset.fmt}));
+$('#xMode').addEventListener('change',()=>{$('#xGo').dataset.xm=$('#xMode').value});
 renderPresets();render();
 /* ---------- exportação EPS ---------- */
 function plain(t){return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
@@ -1563,7 +1567,7 @@ const epsCut=sh=>{const cg=cutGeometry(sh),lines=cg.cut.concat(cg.common);return
 function epsPlan(keys,mode){
   const q=sheetSeq(),items=[],used={};
   for(const key of keys){const[mat,thTxt]=key.split(' · '),th=thTxt.replace(' mm',''),sk=[S.projectId,mat,th].join('|');
-    if(mode==='one'){const{sh,g}=stacked(key,xIdx(key));items.push({key,sk,n:0,name:allName(key,keys)+'.eps',mat,th,one:true,sheet:{w:g.w,h:g.h,...epsCut(sh)},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]});continue}
+    if(mode==='one'){const{sh,g}=stacked(key,xIdx(key));items.push({key,sk,n:0,name:allName(key)+'.eps',mat,th,one:true,sheet:{w:g.w,h:g.h,...epsCut(sh)},parts:sh.placed.length,src:[...new Set(sh.placed.map(q=>fileName(q.it.fileId)).filter(Boolean))]});continue}
     for(const[i,sh]of S.res[key].sheets.entries()){if(S.xOff.has(key+'|'+i))continue;const n=(used[sk]??(S.seq[sk]||0))+1;used[sk]=n;
       const name=sheetFile(key,i,q)+'.eps',g=S.groups[key];
       const rem=remnantOf(key,sh);
@@ -1589,8 +1593,8 @@ async function exportEps(keys,mode){
   status(bad.length?`${ok} de ${log.length} EPS gerados. Falha em: ${bad.map(b=>b.name+' ('+b.issues.join('; ')+')').join(' | ')}`:`${ok} EPS gerado(s) e conferido(s): medidas e contornos iguais ao desenho.`,!!bad.length);
   flush()}
 /* Prévia do nome com o projeto e a chapa da aba aberta (sequência ilustrativa 001). */
-function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 mm',th=String(k.split(' · ')[1]||'').replace(/\s*mm$/,'');
-  $('#patPrev').textContent=safeName('01-'+th+'MM-'+planLabel())+'.eps'}
+function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 mm';
+  $('#patPrev').textContent=safeName('01-'+sheetTag(k)+'-'+planLabel())+'.eps'}
 
 /* ---------- início ---------- */
 (async()=>{
@@ -1639,6 +1643,7 @@ $('.rail').addEventListener('click',e=>{const b=e.target.closest('.nav[data-view
   showView(b.dataset.view,!back)});   // voltando para a lista: não recolhe o painel
 $('#go').addEventListener('click',()=>{if(['pecas','produtos','planejamento'].includes(mainEl.dataset.view))showView('encaixe')},true);
 $('#panelToggle').onclick=()=>showView(mainEl.dataset.view,true);
+$('#xClose').onclick=()=>showView(mainEl.dataset.view,true);
 $('#railToggle').onclick=()=>{const wide=$('.rail').offsetWidth>100;appEl.classList.toggle('rail-min',wide);appEl.classList.toggle('rail-max',!wide);
   $('#railToggle').querySelector('span').textContent=wide?'Expandir menu':'Recolher menu'};
 const ZOOMS=[1,1.5,2,3,4,6,8];let zf=1;

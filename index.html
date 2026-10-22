@@ -227,7 +227,29 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .plan-ord{display:flex;flex-direction:column;gap:2px;align-items:center}.plan-ord button{width:26px;height:20px;padding:0;font-size:var(--t-xs);line-height:1}.plan-ord b{font-size:var(--t-xs);color:var(--mu);font-weight:600}
 .plan-opts{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:var(--r2);background:var(--bg2);font-size:var(--t-md)}
 .plan-row input[type=color]{width:44px;height:36px;padding:3px;cursor:pointer}
-.xfmt{display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;align-items:center}.xfmt b{font-size:var(--t-base)}
+/* Painel direito de Exportar: só esta tela. Os outros painéis não usam estas classes. */
+main[data-view="export"] .panel{padding:0;gap:0}
+.xdock{display:flex;flex-direction:column;min-width:0}
+.xd-hd{display:flex;align-items:flex-start;gap:10px;padding:var(--s4) var(--s4) var(--s2)}
+.xd-hd .ic{color:var(--ac);margin-top:2px}
+.xd-title{flex:1;min-width:0}
+.xd-title h2{font-size:var(--t-lg);font-weight:650;letter-spacing:-.01em}
+.xd-title p{margin:2px 0 0;font-size:var(--t-sm);color:var(--mu);line-height:1.4}
+.xdock .body{padding:0 var(--s4) var(--s4);gap:0}
+.xdock .xstep{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-top:1px solid var(--ln)}
+.xdock .xstep h3{margin:0;display:flex;align-items:center;gap:8px;font:650 var(--t-base)/1.3 var(--sans);color:var(--tx)}
+.xdock .xn{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--ac);color:var(--on);font-size:var(--t-xs);font-weight:700;flex:0 0 auto}
+.xdock .xd-name{display:block;min-height:36px;padding:7px 10px;background:var(--fld);border:1px solid var(--ln);border-radius:var(--r2);color:var(--tx);font-size:var(--t-base);font-weight:500;overflow-wrap:anywhere}
+.xdock .xseg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--ln);border-radius:var(--r2);overflow:hidden;background:var(--fld)}
+.xdock .xseg button{border:0;border-radius:0;background:transparent;box-shadow:none;min-width:0;padding:8px 4px;font-weight:650}
+.xdock .xseg button+button{box-shadow:inset 1px 0 0 var(--ln)}
+.xdock .xseg button[aria-pressed=true]{background:color-mix(in srgb,var(--ac) 14%,var(--fld));color:var(--ac);box-shadow:inset 0 0 0 1px var(--ac)}
+.xdock .xseg button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--ac)}
+.xd-ft{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px;padding:12px var(--s4);border-top:1px solid var(--ln);background:var(--bg2)}
+@media(min-width:761px){
+main[data-view="export"] .panel{overflow:hidden}
+main[data-view="export"] .xdock{flex:1;min-height:0}
+main[data-view="export"] .xdock .body{flex:1;overflow:auto;min-height:0}}
 .nav[hidden]{display:none}
 .plan-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.plan-fields .plan-notes{grid-column:1/-1}
 @media (max-width:900px){.plan-fields{grid-template-columns:1fr 1fr}}
@@ -444,6 +466,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   <symbol id="i-box" viewBox="9 9 30 30" stroke-width="2.3"><rect x="18" y="24.5" width="12" height="5" rx="1.5" fill="var(--ac)" stroke="none"/><path d="M16 22v-5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v5M12 31v-6a3 3 0 0 1 6 0v4.5h12V25a3 3 0 0 1 6 0v6ZM15 31v3M33 31v3"/></symbol>
   <symbol id="i-cnc" viewBox="9 9 30 30" stroke-width="2.3"><path d="M11 35h8l5-4.5 5 4.5h8" stroke="var(--ac)"/><path d="M19 10h10v10H19ZM21.5 20h5L25 27h-2ZM16 14h3M29 14h3"/></symbol>
   <symbol id="i-export" viewBox="9 9 30 30" stroke-width="2.3"><path d="M27 11v6.5h6.5Z" fill="var(--ac)" stroke="none"/><path d="M27 11H17a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V17.5M24 22v9M20 27.5l4 4 4-4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-presets" viewBox="9 9 30 30" stroke-width="2.3"><path d="M12 16h2.8M21.2 16H36M12 24h13.8M34.2 24H36M12 32h6.8M25.2 32H36"/><circle cx="18" cy="16" r="3.2"/><circle cx="22" cy="32" r="3.2"/><circle cx="30" cy="24" r="4.2" fill="var(--ac)" stroke="none"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-rail" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
@@ -528,29 +551,45 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <div class="msg" id="nestInfo"></div>
   
   </div></section>
-  <section class="sec" data-view="export" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg><h2>Exportar</h2></header><div class="body">
+  <section class="sec xdock" data-view="export" hidden>
+    <header class="xd-hd">
+      <svg class="ic" aria-hidden="true"><use href="#i-export"/></svg>
+      <div class="xd-title"><h2>Exportar</h2><p>Realize o encaixe e exporte os arquivos de corte no formato desejado.</p></div>
+      <button type="button" class="icon" id="xClose" aria-label="Fechar painel"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </header>
+    <div class="body">
     <div class="msg w" id="xLock">Encaixe as peças para liberar a exportação.</div>
-    <div class="xcard">
+    <div class="xstep">
+      <h3><span class="xn" aria-hidden="true">1</span> Seleção do Trabalho</h3>
       <label class="f">Trabalho<input id="job" autocomplete="off" maxlength="120" placeholder="Nome do trabalho"></label>
       <input type="hidden" id="namePat" value="{projeto}_{material}_{espessura}MM_{seq}">
-      <div class="x-prev">Nome dos arquivos (padrão): <b id="patPrev"></b></div>
-      <div class="msg">Sempre NN-espessuraMM-planejamento. NN é a ordem de corte do planejamento. “Todas em um arquivo” sai como TODAS-espessuraMM-planejamento.</div>
+      <label class="f">Nome do arquivo (padrão)<b class="xd-name" id="patPrev"></b></label>
+      <p class="msg">Sempre NN-espessuraMM-material-planejamento. NN é a ordem de corte do planejamento.</p>
     </div>
-    <div class="xcard">
-      <div class="xcard-hd"><b>Arquivos de corte</b><span>EPS conferido contra o desenho</span></div>
-      <label class="f chk"><input type="checkbox" id="xScope"> Todas as espessuras (todas as abas do encaixe)</label>
-      <div class="xsheets" id="xSheets" role="group" aria-label="Chapas a exportar"></div>
-      <div class="row"><label class="f chk"><input type="checkbox" id="epsColors"> EPS com cores</label><label class="f chk"><input type="checkbox" id="epsFrame"> EPS com contorno da chapa</label></div>
-      <div class="xfmt">
-        <b>EPS</b><button type="button" class="pri" data-x="eps" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="eps" data-xm="one" disabled>Todas em um arquivo</button>
-        <b>DXF</b><button type="button" data-x="dxf" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="dxf" data-xm="one" disabled>Todas em um arquivo</button>
-        <b>DWG</b><button type="button" data-x="dwg" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="dwg" data-xm="one" disabled>Todas em um arquivo</button>
-        <b>SVG</b><button type="button" data-x="svg" data-xm="each" disabled>Chapa por chapa</button><button type="button" data-x="svg" data-xm="one" disabled>Todas em um arquivo</button>
+    <div class="xstep">
+      <h3><span class="xn" aria-hidden="true">2</span> Formato de Arquivo</h3>
+      <p class="msg">Escolha o formato de saída.</p>
+      <div class="xseg" role="group" aria-label="Formato de saída">
+        <button type="button" data-fmt="eps" aria-pressed="true">EPS</button>
+        <button type="button" data-fmt="dxf" aria-pressed="false">DXF</button>
+        <button type="button" data-fmt="dwg" aria-pressed="false">DWG</button>
+        <button type="button" data-fmt="svg" aria-pressed="false">SVG</button>
       </div>
-      <div class="msg">Em “todas em um arquivo” as chapas ficam uma acima da outra, com 200 mm entre elas.</div>
-      <div class="row row-wide"><label class="f">Seccionar a sobra<select id="remMode"><option value="">Não seccionar</option><option value="reto">Corte reto</option><option value="L">Corte em L (degrau)</option></select></label>
-        <label class="f">Sobra mínima (mm)<input id="remMin" type="number" min="1" step="10" value="300"></label></div>
-      <div class="msg">A linha de corte da sobra aparece nas chapas e no relatório e sai na camada CORTE_SOBRA do DXF/DWG, no SVG e no EPS. Sobra com um lado menor que a mínima não é cortada.</div>
+      <p class="msg">Formato vetorial para máquinas CNC e plotters.</p>
+    </div>
+    <div class="xstep">
+      <h3><span class="xn" aria-hidden="true">3</span> Configurações de Corte</h3>
+      <p class="msg">Personalize as seções de corte e exportação.</p>
+      <label class="f chk"><input type="checkbox" id="xScope"> Todas as espessuras (todas as abas do encaixe)</label>
+      <label class="f chk"><input type="checkbox" id="epsColors"> EPS com cores (por chapa)</label>
+      <label class="f chk"><input type="checkbox" id="epsFrame"> EPS com contorno da chapa</label>
+      <div class="row">
+        <label class="f">Chapas por arquivo<select id="xMode"><option value="each" selected>1 por arquivo</option><option value="one">Todas em um arquivo</option></select></label>
+        <label class="f">Corte da sobra<select id="remMode"><option value="">Não seccionar</option><option value="reto">Corte reto</option><option value="L">Corte em L (degrau)</option></select></label>
+      </div>
+      <label class="f">Sobra mínima (mm)<input id="remMin" type="number" min="1" step="10" value="300"></label>
+      <p class="msg">“Todas em um arquivo” empilha as chapas com 200 mm entre elas. A sobra sai na camada CORTE_SOBRA. Sobra menor que a mínima não é cortada.</p>
+      <div class="xsheets" id="xSheets" role="group" aria-label="Chapas a exportar"></div>
     </div>
     <div class="xcard" id="lblCard" hidden>
       <div class="xcard-hd"><b>Etiquetas</b><span>uma por peça, com QR code</span></div>
@@ -558,14 +597,19 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
       <div class="btns"><button type="button" class="pri" id="lblGo" disabled>Gerar etiquetas (PDF)</button></div>
       <div class="msg">Cada etiqueta traz produto, peça, chapa na ordem de corte, material, medida e planejamento; o QR guarda os mesmos dados.</div>
     </div>
-    <div class="xcard">
-      <div class="xcard-hd"><b>Relatório</b><span>PDF com chapas e lista de peças</span></div>
-      <label class="f">Tipo<select id="pdfKind"><option value="full">Detalhado: peça por peça</option><option value="simple">Simples: produtos, chapas e perdas</option></select></label>
-      <label class="f">Chapas por folha<select id="pdfPer"><option value="auto" selected>Automático (até 8 por folha)</option><option value="1">1 por folha</option><option value="2">2 por folha</option><option value="4">4 por folha</option><option value="6">6 por folha</option><option value="8">8 por folha</option></select></label>
-      <div class="btns"><button type="button" id="pdfPrev" disabled>Prévia</button><button type="button" class="pri" id="pdfGo" disabled>Gerar PDF</button><button type="button" id="pdfDl" disabled>Baixar</button></div>
+    <div class="xstep">
+      <h3><span class="xn" aria-hidden="true">4</span> Relatório</h3>
+      <p class="msg">Escolha o tipo de relatório para o arquivo PDF.</p>
+      <label class="f">Tipo de relatório<select id="pdfKind"><option value="full">Detalhado: peça por peça</option><option value="simple">Simples: produtos, chapas e perdas</option></select></label>
+      <label class="f">Chapas por página<select id="pdfPer"><option value="auto" selected>Automático (até 8 por folha)</option><option value="1">1 por folha</option><option value="2">2 por folha</option><option value="4">4 por folha</option><option value="6">6 por folha</option><option value="8">8 por folha</option></select></label>
+      <div class="btns"><button type="button" id="pdfPrev" disabled>Prévia</button><button type="button" id="pdfDl" disabled>Baixar</button></div>
     </div>
-  
-  </div></section>
+    </div>
+    <div class="xd-ft">
+      <button type="button" id="pdfGo" disabled>Gerar PDF</button>
+      <button type="button" class="pri" id="xGo" data-x="eps" data-xm="each" disabled><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg>Exportar Arquivos</button>
+    </div>
+  </section>
   <section class="sec" data-view="cnc" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-cnc"/></svg><h2>Usinagem CNC</h2></header><div class="body">
     <details open><summary class="sub">Máquina e pós-processador</summary><div class="subbody">
       <label class="f">Pós-processador<select data-cm="post.name"><option>NCStudio (mm)</option></select></label>

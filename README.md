@@ -15,7 +15,7 @@ Roda no seu computador, sem instalar bibliotecas: o servidor usa só a bibliotec
 - **Detecção de duplicados** por SHA-256 do arquivo.
 - **Encaixe** com rotação livre ou em passos, espelhamento por peça, preenchimento de furos e espaço/margem por peça, calculado no servidor em vários núcleos (Rust, com o Python de reserva) ou no navegador.
 - **Tempo de otimização à escolha**, de 10 segundos a 2 horas, com prévia do encaixe em tempo real, barra de progresso e botão para parar antes e ficar com o melhor até ali.
-- **Exportação** em EPS, DXF, DWG, SVG e G-code, mais relatório em PDF. Nome padrão `NN-<espessura>MM-<planejamento>`, com NN na ordem de corte do planejamento (ex.: `01-18MM-PLANEJAMENTO-LOTE1010.eps`).
+- **Exportação** em EPS, DXF, DWG, SVG e G-code, mais relatório em PDF. Nome padrão `NN-<espessura>MM-<material>-<planejamento>`, com NN na ordem de corte do planejamento (ex.: `01-18MM-MDF-PLANEJAMENTO-LOTE1010.eps`).
 - **Acesso pela rede e túnel** com PIN (Presets › Acesso pela rede).
 - **EPS conferido.** O arquivo só é baixado se a releitura bater com o desenho (medida da chapa, número de contornos e desvio de até 0,01 mm).
 - **Histórico** de importações, alterações e exportações.
