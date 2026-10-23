@@ -80,6 +80,51 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     ok(/pendentes de classificação/.test(askText),'aviso de peças sem modelo na revisão antes de exportar');
     $('[data-x=eps][data-xm=each]').click();await sleep(1500);
     ok(new Set(w.__dl).size===w.__dl.length/2,'exportar de novo gera os mesmos nomes (a ordem de corte não muda)');
+    // ajuste manual: clicar pega a peça, ela gira na mão, clicar de novo solta
+    w.svgPoint=(svg,x,y)=>[x,y];   // jsdom não tem layout: coordenada da tela = mm da chapa
+    const ev=(el,type,x,y,o={})=>el.dispatchEvent(new w.MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,...o}));
+    const key=(k,o={})=>w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:k,bubbles:true,...o}));
+    $('#manOn').click();
+    const MAN=w.eval('MAN'),gr=()=>w.eval('S').res[w.eval('S').tab],g=w.eval('S').groups[w.eval('S').tab];
+    const pc=()=>$('#stage svg[data-si="0"] path.pc[data-pi="0"]'),sv=()=>$('#stage svg[data-si="0"]');
+    const q0=gr().sheets[0].placed[0],a0=q0.a;
+    ev(pc(),'pointerdown',q0.x+1,q0.y+1);ev(pc(),'pointerup',q0.x+1,q0.y+1);
+    ok(MAN.carry&&MAN.carry.src==='sheet'&&!MAN.carry.justPicked,'clique pega a peça (fica na mão)');
+    ok(/na mão/.test($('#manInfo').textContent)&&/Clique/.test($('.man-hint').textContent),'barra mostra a peça na mão e a dica de soltar');
+    key('r');const a1=MAN.carry.a;
+    ok(q0.it.rot==='0'||a1!==a0,'R gira a peça na mão: '+a0+'° → '+a1+'°');
+    key('R',{shiftKey:true});ok(MAN.carry.a===a0,'Shift+R volta o giro');
+    const c=MAN.carry,tx=g.w-c.w-60,ty=g.h-c.h-60;
+    ev(sv(),'pointermove',tx+c.ox,ty+c.oy);await sleep(60);
+    ok(!!$('#stage path.carry')&&!$('#stage path.carry').classList.contains('bad'),'peça na mão desenhada no cursor, verde onde cabe');
+    ev(sv(),'pointermove',-200,-200);await sleep(60);
+    ok($('#stage path.carry').classList.contains('bad'),'vermelha onde invade a margem');
+    const u0=MAN.undo.length;ev(sv(),'pointerdown',-200,-200);ev(sv(),'pointerup',-200,-200);
+    ok(!!MAN.carry&&MAN.undo.length===u0,'clicar onde não cabe: continua na mão, nada gravado');
+    ev(sv(),'pointerdown',tx+c.ox,ty+c.oy);ev(sv(),'pointerup',tx+c.ox,ty+c.oy);
+    const q1=gr().sheets[0].placed[0];
+    ok(!MAN.carry&&Math.abs(q1.x-tx)<0.01&&Math.abs(q1.y-ty)<0.01&&MAN.undo.length===u0+1,'segundo clique solta no lugar: '+q1.x.toFixed(1)+','+q1.y.toFixed(1));
+    ev(pc(),'pointerdown',q1.x+1,q1.y+1);ev(pc(),'pointerup',q1.x+1,q1.y+1);key('Escape');
+    ok(!MAN.carry&&gr().sheets[0].placed[0].x===q1.x,'Esc devolve a peça sem mexer');
+    // arrastar e soltar continua funcionando
+    ev(pc(),'pointerdown',q1.x+1,q1.y+1);ev(sv(),'pointermove',q1.x-29,q1.y+1);ev(sv(),'pointerup',q1.x-29,q1.y+1);
+    ok(!MAN.carry&&Math.abs(gr().sheets[0].placed[0].x-(q1.x-30))<0.01,'arrastar e soltar move a peça');
+    // bandeja: Delete com a peça na mão guarda; clicar na bandeja pega de volta
+    const n0=gr().sheets[0].placed.length,f0=(gr().fail||[]).length;
+    ev(pc(),'pointerdown',gr().sheets[0].placed[0].x+1,gr().sheets[0].placed[0].y+1);ev(pc(),'pointerup',0,0);key('Delete');
+    ok(gr().sheets[0].placed.length===n0-1&&gr().fail.length===f0+1&&!MAN.carry,'Delete com a peça na mão leva para a bandeja');
+    const tb=()=>$(`[data-tray="${f0}"]`);ev(tb(),"pointerdown",0,0);ev(tb(),"pointerup",0,0);
+    ok(MAN.carry&&MAN.carry.src==='tray','clique na bandeja pega a peça');
+    ok($('#carryGhost')&&$('#carryGhost').style.display==='block','peça da bandeja aparece no cursor logo ao pegar');
+    ok(!$('#carryHud').hidden&&!!$('#carryHud [data-hud="r"]'),'painel de giro aparece com a peça na mão');
+    const ta=MAN.carry.a;$('#carryHud [data-hud="r"]').click();
+    ok(MAN.carry.it.rot==='0'||MAN.carry.a!==ta,'botão ↻ do painel gira a peça na mão');$('#carryHud [data-hud="l"]').click();
+    const t=MAN.carry,ux=g.w-t.w-60,uy=g.h-t.h-60;ev(sv(),'pointermove',ux+t.ox,uy+t.oy);await sleep(60);
+    ok($('#carryGhost').style.display==='none'&&!!$('#stage path.carry'),'sobre a chapa: some o fantasma, vale a prévia na chapa');ev(sv(),'pointerdown',ux+t.ox,uy+t.oy);ev(sv(),'pointerup',ux+t.ox,uy+t.oy);
+    ok(!MAN.carry&&gr().sheets[0].placed.length===n0&&gr().fail.length===f0,'da bandeja para a chapa com dois cliques');
+    ok($('#carryHud').hidden,'painel some ao soltar');
+    key('z',{ctrlKey:true});ok(gr().fail.length===f0+1,'Ctrl+Z desfaz a colocação');
+    $('#manOn').click();
     await w.flush();await sleep(300);
     await w.flush?.();w.close();
     // reinício: nova página, mesmo servidor/dados

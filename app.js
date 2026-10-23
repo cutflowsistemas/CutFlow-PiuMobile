@@ -929,15 +929,16 @@ function renderCore(){
   stage.innerHTML=(warn?`<div class="msg w" style="margin-bottom:8px">${esc(warn)}</div>`:'')+legendBar()+manualBar(gr)+gr.sheets.map((sh,si)=>{
     const u=sh.placed.reduce((s,p)=>s+p.it.A,0)/sheetArea(g)*100,rem=remnantOf(S.tab,sh);
     return`<div class="sheetbox" style="--i:${Math.min(si,8)}"><div class="hd"><b>Chapa ${si+1}</b><span>${esc(g.w)}×${esc(g.h)} mm</span><span>${sh.placed.length} ${sh.placed.length===1?'peça':'peças'}</span>${gr.ext&&gr.ext[si]!=null?`<span>usado ${esc(gr.ext[si])} mm</span>`:''}${rem?`<span>${esc(rem.text)}</span>`:''}<span class="bar"><i style="width:${Math.max(0,Math.min(100,u))}%"></i></span><b>${u.toFixed(1)}%</b></div><div class="cv">${sheetSVG(sh,g,false,si,rem)}</div></div>`}).join('');
-  if(play){void stage.offsetWidth;stage.classList.add('sheets-in')}}
+  if(play){void stage.offsetWidth;stage.classList.add('sheets-in')}
+  carryRedraw()}
 /* si (só na tela): índice da chapa, para o encaixe manual achar a peça clicada */
 function sheetSVG(sh,g,plain,si,rem){
   if(plain&&(S.snap&&S.snap.opt.common)&&sh.placed.some(q=>q.blk)){const cg=cutGeometry(sh),seg=(l,c)=>`<path d="M${l[0][0].toFixed(3)} ${(-l[0][1]).toFixed(3)}L${l[1][0].toFixed(3)} ${(-l[1][1]).toFixed(3)}" stroke="${c}" stroke-width=".5" fill="none"/>`;
     sh={placed:[]};var extra=cg.parts.map(p=>`<path d="${path(p.rings)}" fill="none" fill-rule="evenodd" stroke="#000" stroke-width=".5" vector-effect="non-scaling-stroke"/>`).join('')+cg.cut.map(l=>seg(l,'#000')).join('')+cg.common.map(l=>seg(l,'#00f')).join('')}
-  const man=si!=null,sel=man&&MAN.sel&&MAN.sel.key===S.tab&&MAN.sel.si===si?MAN.sel.pi:-1;
+  const man=si!=null,sel=man&&MAN.sel&&MAN.sel.key===S.tab&&MAN.sel.si===si?MAN.sel.pi:-1,c=MAN.carry,held=man&&c&&c.src==='sheet'&&c.key===S.tab&&c.from.si===si?c.from.pi:-1;
   const body=sh.placed.map((p,pi)=>{
     const col=partColor(p.it);
-    return `<path${man?` class="pc${pi===sel?' sel':''}${p.fix?' fix':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
+    return `<path${man?` class="pc${pi===sel?' sel':''}${p.fix?' fix':''}${pi===held?' held':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
   }).join('');
   if(g.shape){const sp=`<path d="${path([g.shape.outline,...(g.shape.holes||[])])}" fill="${plain?'#fff':'var(--sheet)'}" fill-rule="evenodd" stroke="${plain?'#000':'currentColor'}" stroke-opacity=".5" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     return `<svg${man?` data-si="${si}"`:''} viewBox="-20 ${esc(-g.h-20)} ${esc(g.w+40)} ${esc(g.h+40)}" xmlns="http://www.w3.org/2000/svg">${sp}${body}${extra||''}${remSVG(rem,plain)}</svg>`}
@@ -1018,11 +1019,12 @@ function shapeBodies(g){if(!g.shape)return[];const far=1000,mk=rings=>{const pts
     return{pts,segs,bb,gap:-1,mar:0}};
   return[mk([[[-far,-far],[g.w+far,-far],[g.w+far,g.h+far],[-far,g.h+far]],g.shape.outline]),...(g.shape.holes||[]).map(h=>mk([h]))]}
 /* ---------- encaixe manual ----------
-   Com "Ajuste manual" ligado: clicar seleciona; arrastar move (a peça fica vermelha onde invade outra peça, o
-   espaço ou a margem, e solta encostando na vizinha a exatamente o espaço, se estiver perto: ímã, Alt desliga);
-   soltar fora da chapa leva para a bandeja; da bandeja, arrastar para qualquer chapa. R gira, M espelha,
-   Delete tira da chapa, Ctrl+Z / Ctrl+Y desfazem e refazem. As contas são as mesmas da compactação do motor. */
-const MAN={sel:null,undo:[],redo:[],drag:null,step:90};   // step: giro do R (graus)
+   Com "Ajuste manual" ligado: clicar pega a peça (ela segue o cursor), clicar de novo solta; arrastar também move.
+   Na mão a peça gira e espelha, fica vermelha onde invade outra peça, o espaço ou a margem, e já aparece encostada
+   na vizinha a exatamente o espaço, se estiver perto (ímã, Alt desliga). Clicar na bandeja guarda a peça; da
+   bandeja, clicar numa peça a pega. Delete tira da chapa, Ctrl+Z / Ctrl+Y desfazem e refazem.
+   As contas são as mesmas da compactação do motor. */
+const MAN={sel:null,undo:[],redo:[],carry:null,step:90};   // step: giro do R (graus); carry: peça na mão
 const SNAP_MM=12;   // ímã: encosta na vizinha (ou na margem) que estiver até esta distância
 const manGap=it=>ownMm(it.gap,usedOf(gk(it)).gap),manMar=it=>ownMm(it.mar,usedOf(gk(it)).mar);
 function bodyOf(q){const pts=[],segs=[],bb=[Infinity,Infinity,-Infinity,-Infinity];
@@ -1084,19 +1086,33 @@ function manPush(){MAN.undo.push(JSON.stringify(packNest()));if(MAN.undo.length>
 function manDone(key,msg){remeasure(key);S.pdf=null;render();if(msg)toast(msg,'ok')}
 function manRestore(from,to){if(!from.length||!S.res)return;to.push(JSON.stringify(packNest()));
   try{const R=unpackNest(JSON.parse(from.pop()));for(const k in R)S.res[k]=R[k]}catch(e){toast('Não foi possível desfazer.','bad');return}
-  MAN.sel=null;for(const k in S.res)remeasure(k);S.pdf=null;render()}
+  MAN.sel=null;MAN.carry=null;for(const k in S.res)remeasure(k);S.pdf=null;render()}
 function placedOf(it,a,mi,x,y){const t=tf(it.rings,a,mi);return{it,rings:t.rings,w:t.w,h:t.h,x,y,a,mi}}
 function toTray(key,si,pi){const gr=S.res[key],q=gr.sheets[si].placed.splice(pi,1)[0];gr.fail=gr.fail||[];gr.failWhy=gr.failWhy||gr.fail.map(()=>'tamanho');gr.fail.push(q.it);gr.failWhy.push('manual');MAN.sel=null}
-function manualBar(gr){if(!S.snap)return'';
-  const tray=(gr.fail||[]).map((it,i)=>`<button type="button" class="tray-it" draggable="${S.manual?'true':'false'}" data-tray="${i}" title="${esc(it.name)}"><svg viewBox="-2 ${esc(-it.h-2)} ${esc(it.w+4)} ${esc(it.h+4)}" aria-hidden="true"><path d="${path(it.rings)}" fill="${partColor(it)}" fill-rule="evenodd"/></svg><span>${esc(it.name)}</span></button>`).join('');
-  return `<div class="manbar"><label class="f chk"><input type="checkbox" id="manOn" ${S.manual?'checked':''}> Ajuste manual</label>
-    ${S.manual?`<span class="man-hint">Arraste para mover · fora da chapa vai para a bandeja · R / Shift+R giram pelo passo · M espelha · Delete tira · F fixa · Alt sem ímã</span><label class="f man-step" title="Passo do giro: R gira para um lado, Shift+R para o outro">Giro (°)<input type="number" id="manStep" min="0.5" max="359" step="0.5" value="${esc(MAN.step)}"></label><button type="button" id="manRotL" title="Girar no sentido anti-horário (Shift+R)">↺</button><button type="button" id="manRotR" title="Girar no sentido horário (R)">↻</button><button type="button" id="manFix" ${MAN.sel&&MAN.sel.key===S.tab?'':'disabled'} title="Fixa a peça selecionada (tecla F): o reencaixe não mexe nela">${(()=>{const s=MAN.sel,q=s&&s.key===S.tab&&gr.sheets[s.si]&&gr.sheets[s.si].placed[s.pi];return q&&q.fix?'Soltar':'Fixar'})()}</button><button type="button" id="manRenest" ${gr.sheets.some(sh=>sh.placed.some(q=>q.fix))?'':'disabled'} title="Encaixa de novo as peças não fixadas (e as da bandeja) em volta das fixas">Reencaixar o resto</button><button type="button" id="manUndo" ${MAN.undo.length?'':'disabled'}>Desfazer</button><button type="button" id="manRedo" ${MAN.redo.length?'':'disabled'}>Refazer</button>`:''}</div>
-    ${tray?`<div class="tray"><b>Bandeja</b><span>${S.manual?'arraste para uma chapa':'ligue o ajuste manual para colocar na chapa'}</span><div class="tray-list">${tray}</div></div>`:''}`}
+/* nome, giro e espelho da peça na mão (ou da selecionada) */
+function manInfo(gr){const q=manTarget();if(!q)return'<span class="man-none">Nenhuma peça selecionada</span>';
+  const a=String(Math.round(q.a*10)/10).replace('.',',');
+  return `<b title="${esc(q.it.name)}">${esc(q.it.name)}</b><span>${esc(a)}°${q.mi?' · espelhada':''}${q.fix?' · fixa':''}${MAN.carry?' · na mão':''}</span>`}
+function manualBar(gr){if(!S.snap)return'';const c=MAN.carry,q=S.manual&&manTarget();
+  const tray=(gr.fail||[]).map((it,i)=>`<button type="button" class="tray-it${c&&c.src==='tray'&&c.from.i===i?' on':''}" data-tray="${i}" title="${esc(it.name)}"${S.manual?'':' disabled'}><svg viewBox="-2 ${esc(-it.h-2)} ${esc(it.w+4)} ${esc(it.h+4)}" aria-hidden="true"><path d="${path(it.rings)}" fill="${partColor(it)}" fill-rule="evenodd"/></svg><span>${esc(it.name)}</span></button>`).join('');
+  const hint=!S.manual?'':c?'<b>Clique</b> para soltar · <kbd>R</kbd> <kbd>Shift</kbd>+<kbd>R</kbd> ou <kbd>Shift</kbd>+roda giram · <kbd>M</kbd> espelha · <kbd>Esc</kbd> devolve · <kbd>Del</kbd> ou clique na bandeja guarda · <kbd>Alt</kbd> sem ímã'
+    :'<b>Clique</b> numa peça para pegar e clique de novo para soltar (arrastar também funciona) · <kbd>R</kbd> gira · <kbd>M</kbd> espelha · <kbd>F</kbd> fixa · <kbd>Del</kbd> tira';
+  const fixed=q&&q.fix,dis=b=>b?' disabled':'';
+  const bar=`<div class="manbar"><label class="man-sw"><input type="checkbox" role="switch" id="manOn" ${S.manual?'checked':''}><span>Ajuste manual</span></label>
+    ${S.manual?`<div class="man-grp man-piece"><span class="man-info" id="manInfo">${manInfo(gr)}</span>
+      <button type="button" class="man-ic" id="manRotL"${dis(!q)} title="Girar no sentido anti-horário (Shift+R)" aria-label="Girar no sentido anti-horário">↺</button><button type="button" class="man-ic" id="manRotR"${dis(!q)} title="Girar no sentido horário (R)" aria-label="Girar no sentido horário">↻</button>
+      <label class="man-step" title="Passo do giro: R gira para um lado, Shift+R para o outro"><span>passo</span><input type="number" id="manStep" min="0.5" max="359" step="0.5" value="${esc(MAN.step)}"><span>°</span></label>
+      <button type="button" id="manMir"${dis(!q||!q.it.mirror)} title="${q&&!q.it.mirror?'Espelhamento não liberado para esta peça':'Espelhar (M)'}">⇋ Espelhar</button></div>
+    <div class="man-grp"><button type="button" id="manFix"${dis(!q||(c&&c.src==='tray'))} title="Fixa a peça (tecla F): o reencaixe não mexe nela">${fixed?'Soltar':'Fixar'}</button><button type="button" id="manRenest"${dis(!gr.sheets.some(sh=>sh.placed.some(p=>p.fix)))} title="Encaixa de novo as peças não fixadas (e as da bandeja) em volta das fixas">Reencaixar o resto</button></div>
+    <div class="man-grp"><button type="button" class="man-ic" id="manUndo"${dis(!MAN.undo.length)} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button type="button" class="man-ic" id="manRedo"${dis(!MAN.redo.length)} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button></div>
+    <div class="man-hint${c?' on':''}">${hint}</div>`:''}</div>`;
+  const showTray=tray||(c&&c.src==='sheet');
+  return `<div class="man-dock${c?' carrying':''}">${bar}${showTray?`<div class="tray${c&&c.src==='sheet'?' drop':''}"><b>Bandeja</b><span>${!S.manual?'ligue o ajuste manual para colocar na chapa':c&&c.src==='sheet'?'clique aqui para guardar a peça':'clique numa peça para pegá-la'}</span>${tray?`<div class="tray-list">${tray}</div>`:''}</div>`:''}</div>`}
 function svgPoint(svg,cx,cy){const m=svg.getScreenCTM();if(!m)return null;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());return[p.x,-p.y]}
 $('#stage').addEventListener('change',e=>{if(e.target.id==='manStep'){const v=+e.target.value;if(v>0&&v<360)MAN.step=v;else e.target.value=MAN.step;return}
-  if(e.target.id==='manOn'){S.manual=e.target.checked;MAN.sel=null;renderCore()}});
+  if(e.target.id==='manOn'){S.manual=e.target.checked;MAN.sel=null;MAN.carry=null;renderCore()}});
 $('#stage').addEventListener('click',e=>{if(e.target.closest('#manUndo'))manRestore(MAN.undo,MAN.redo);else if(e.target.closest('#manRedo'))manRestore(MAN.redo,MAN.undo);
-  else if(e.target.closest('#manRotL'))turnSel(1);else if(e.target.closest('#manRotR'))turnSel(-1);
+  else if(e.target.closest('#manRotL'))turnSel(1);else if(e.target.closest('#manRotR'))turnSel(-1);else if(e.target.closest('#manMir'))mirrorSel();
   else if(e.target.closest('#manFix'))toggleFix();else if(e.target.closest('#manRenest'))renestRest().catch(x=>status(x.message,true))});
 function toggleFix(){const s=MAN.sel;if(!s||s.key!==S.tab)return;const q=S.res[s.key].sheets[s.si].placed[s.pi];if(!q)return;manPush();q.fix=q.fix?0:1;renderCore()}
 /* Reencaixa as peças soltas (não fixadas, e as da bandeja) em volta das fixadas, no motor do servidor. */
@@ -1112,66 +1128,117 @@ async function renestRest(){const key=S.tab,gr=S.res[key],g=S.groups[key];if(!gr
   const run=++NEST.run;NEST.busy=true;$('#go').disabled=true;
   try{$('#nmsg').className='msg';$('#nmsg').textContent='Reencaixando em volta das peças fixadas…';
     const R=await serverNest(o,run,{groups,byId});if(run!==NEST.run||!R||!R[key])return;
-    manPush();S.res[key]=R[key];MAN.sel=null;S.pdf=null;$('#nmsg').className='msg ok';$('#nmsg').textContent='Reencaixe pronto: as peças fixadas ficaram no lugar.';render();toast('Reencaixe pronto.','ok')}
+    manPush();S.res[key]=R[key];MAN.sel=null;MAN.carry=null;S.pdf=null;$('#nmsg').className='msg ok';$('#nmsg').textContent='Reencaixe pronto: as peças fixadas ficaram no lugar.';render();toast('Reencaixe pronto.','ok')}
   catch(e){if(run===NEST.run)status(e.message===OFF?'O reencaixe precisa do motor do servidor.':e.message,true)}
   finally{if(run===NEST.run){NEST.busy=false;$('#go').disabled=!S.parts.some(p=>p.on)}}}
-$('#stage').addEventListener('pointerdown',e=>{if(!S.manual||!S.res||e.button!==0)return;const el=e.target.closest('path.pc'),svg=e.target.closest('svg[data-si]');
+/* peça na mão: clicar pega (ela segue o cursor), clicar de novo solta; arrastar e soltar também funciona.
+   Na mão: R / Shift+R / Shift+roda giram, M espelha, Esc devolve, Delete leva para a bandeja.
+   c.from: {si,pi} da chapa ou {i} da bandeja; c.last: último ponto do cursor sobre uma chapa; ox/oy: cursor menos a origem da peça. */
+const DRAG_PX=4;
+function carryStart(c,e,svg){MAN.carry={...c,down:true,justPicked:true,dragging:false,press:[e.clientX,e.clientY],ptr:{x:e.clientX,y:e.clientY,over:!!svg},last:svg?{si:+svg.dataset.si,cx:e.clientX,cy:e.clientY,alt:e.altKey}:null};renderCore()}
+/* fora das chapas (e logo depois de pegar da bandeja) a peça na mão segue o cursor na escala da chapa */
+function ghostDraw(){let el=$('#carryGhost');const c=MAN.carry;
+  if(!c||c.ptr.over){if(el)el.style.display='none';return}
+  if(!el){el=document.createElementNS('http://www.w3.org/2000/svg','svg');el.id='carryGhost';el.setAttribute('aria-hidden','true');document.body.appendChild(el)}
+  const sv=$('#stage svg[data-si]'),vw=sv?+(sv.getAttribute('viewBox')||'').split(/\s+/)[2]:0,k=(vw?sv.getBoundingClientRect().width/vw:0)||0.15;   // px por mm
+  el.setAttribute('viewBox',`0 ${-c.h} ${c.w} ${c.h}`);el.setAttribute('width',Math.max(8,c.w*k));el.setAttribute('height',Math.max(8,c.h*k));
+  el.style.cssText=`display:block;left:${c.ptr.x-c.ox*k}px;top:${c.ptr.y-(c.h-c.oy)*k}px`;
+  el.innerHTML=`<path d="${path(c.rings)}" fill="${partColor(c.it)}" fill-rule="evenodd" vector-effect="non-scaling-stroke"/>`}
+/* painel flutuante enquanto há peça na mão: girar, espelhar, devolver, guardar */
+function hudDraw(){let h=$('#carryHud');const c=MAN.carry;if(!c){if(h)h.hidden=true;return}
+  if(!h){h=document.createElement('div');h.id='carryHud';h.className='carry-hud';h.setAttribute('role','toolbar');h.setAttribute('aria-label','Peça na mão');document.body.appendChild(h);
+    h.addEventListener('click',e=>{const b=e.target.closest('button[data-hud]');if(!b||!MAN.carry)return;const k=b.dataset.hud;
+      if(k==='l')turnSel(1);else if(k==='r')turnSel(-1);else if(k==='m')mirrorSel();else if(k==='back')carryCancel();else if(k==='put')carryToTray()})}
+  h.hidden=false;h.innerHTML=`<span class="man-info" id="hudInfo">${manInfo()}</span>
+    <button type="button" class="man-ic" data-hud="l" title="Girar no sentido anti-horário (Shift+R)" aria-label="Girar no sentido anti-horário">↺</button><button type="button" class="man-ic" data-hud="r" title="Girar no sentido horário (R)" aria-label="Girar no sentido horário">↻</button>
+    <button type="button" data-hud="m"${c.it.mirror?'':' disabled'} title="${c.it.mirror?'Espelhar (M)':'Espelhamento não liberado para esta peça'}">⇋ Espelhar</button>
+    <button type="button" data-hud="back" title="Devolve a peça para onde estava (Esc)">Devolver</button>${c.src==='sheet'?'<button type="button" data-hud="put" title="Tira a peça da chapa (Delete)">Guardar na bandeja</button>':''}`}
+function carryLive(c){const gr=S.res&&S.res[c.key];if(!S.manual||!gr||c.key!==S.tab)return false;
+  if(c.src==='tray')return(gr.fail||[])[c.from.i]===c.it;const sh=gr.sheets[c.from.si];return!!(sh&&sh.placed[c.from.pi]&&sh.placed[c.from.pi].it===c.it)}
+function carryCancel(){MAN.carry=null;renderCore()}
+/* posição que a peça teria no ponto do cursor (já com o ímã) e se cabe ali */
+function carryCompute(){const c=MAN.carry,l=c&&c.last;if(!l)return null;const svg=$(`#stage svg[data-si="${l.si}"]`),sh=S.res[c.key].sheets[l.si];if(!svg||!sh)return null;
+  const p=svgPoint(svg,l.cx,l.cy);if(!p)return null;const g=S.groups[c.key],skip=c.src==='sheet'&&l.si===c.from.si?c.from.pi:-1;
+  const q={it:c.it,rings:c.rings,w:c.w,h:c.h,x:p[0]-c.ox,y:p[1]-c.oy,a:c.a,mi:c.mi,...(c.fix?{fix:1}:{}),...(c.blk?{blk:c.blk}:{})};
+  if(!l.alt)magnet(sh,g,q,skip);return{svg,si:l.si,q,ok:fitsAt(sh,g,q,skip)}}
+function carryDraw(){const r=carryCompute();if(!r)return;
+  document.querySelectorAll('#stage path.carry').forEach(x=>{if(x.parentNode!==r.svg)x.remove()});
+  let el=r.svg.querySelector('path.carry');if(!el){el=document.createElementNS('http://www.w3.org/2000/svg','path');r.svg.appendChild(el)}
+  el.setAttribute('class','carry'+(r.ok?'':' bad'));el.setAttribute('d',path(r.q.rings));el.setAttribute('fill',partColor(r.q.it));el.setAttribute('fill-rule','evenodd');
+  el.setAttribute('vector-effect','non-scaling-stroke');el.setAttribute('transform',`translate(${r.q.x.toFixed(1)} ${(-r.q.y).toFixed(1)})`)}
+/* depois de cada render: a peça na mão volta a ser desenhada (ou é largada, se o encaixe mudou por baixo dela) */
+function carryRedraw(){const c=MAN.carry;if(c&&!carryLive(c))return carryCancel();if(c)carryDraw();ghostDraw();hudDraw()}
+function carryTurn(a,mi){const c=MAN.carry,t=tf(c.it.rings,a,mi);c.ox+=(t.w-c.w)/2;c.oy+=(t.h-c.h)/2;   // gira em volta do centro
+  Object.assign(c,{a,mi,rings:t.rings,w:t.w,h:t.h});carryDraw();ghostDraw();for(const id of['#manInfo','#hudInfo']){const i=$(id);if(i)i.innerHTML=manInfo()}}
+function carryDrop(){const c=MAN.carry,r=carryCompute();if(!r)return;
+  if(!r.ok)return toast('Não cabe ali: invade outra peça, o espaço ou a margem. Continua na mão.','bad');
+  const key=c.key,gr=S.res[key],q=r.q;MAN.carry=null;
+  if(c.src==='sheet'&&r.si===c.from.si){const o=gr.sheets[r.si].placed[c.from.pi];if(o.x===q.x&&o.y===q.y&&o.a===q.a&&!o.mi===!q.mi){renderCore();return}}
+  manPush();
+  if(c.src==='tray'){gr.fail.splice(c.from.i,1);if(gr.failWhy)gr.failWhy.splice(c.from.i,1);gr.sheets[r.si].placed.push(q)}
+  else if(r.si===c.from.si)gr.sheets[r.si].placed[c.from.pi]=q;
+  else{gr.sheets[c.from.si].placed.splice(c.from.pi,1);gr.sheets[r.si].placed.push(q)}
+  MAN.sel={key,si:r.si,pi:gr.sheets[r.si].placed.indexOf(q)};manDone(key)}
+function carryToTray(){const c=MAN.carry;if(c.src==='tray')return carryCancel();MAN.carry=null;manPush();toTray(c.key,c.from.si,c.from.pi);manDone(c.key,'Peça na bandeja.')}
+$('#stage').addEventListener('pointerdown',e=>{if(!S.manual||!S.res)return;const c=MAN.carry,svg=e.target.closest('svg[data-si]'),tb=e.target.closest('[data-tray]');
+  if(c){if(e.button===2){e.preventDefault();carryCancel();return}
+    if(e.button===0&&(svg||e.target.closest('.tray'))){e.preventDefault();c.down=true;c.press=[e.clientX,e.clientY]}return}
+  if(e.button!==0)return;const key=S.tab,gr=S.res[key];
+  if(tb){const i=+tb.dataset.tray,it=(gr.fail||[])[i];if(!it)return;e.preventDefault();const t=tf(it.rings,0,0);
+    carryStart({key,src:'tray',from:{i},it,a:0,mi:0,rings:t.rings,w:t.w,h:t.h,ox:t.w/2,oy:t.h/2},e,null);return}
+  const el=e.target.closest('path.pc');
   if(!el||!svg){if(MAN.sel&&svg){MAN.sel=null;renderCore()}return}
-  const si=+svg.dataset.si,pi=+el.dataset.pi,q=S.res[S.tab].sheets[si].placed[pi],p0=svgPoint(svg,e.clientX,e.clientY);if(!q||!p0)return;
-  e.preventDefault();el.setPointerCapture(e.pointerId);
-  document.querySelectorAll('#stage path.pc.sel').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');MAN.sel={key:S.tab,si,pi};
-  MAN.drag={el,svg,si,pi,p0,x0:q.x,y0:q.y,dx:0,dy:0,moved:false,raf:0}});
-$('#stage').addEventListener('pointermove',e=>{const d=MAN.drag;if(!d)return;const p=svgPoint(d.svg,e.clientX,e.clientY);if(!p)return;
-  d.dx=p[0]-d.p0[0];d.dy=p[1]-d.p0[1];if(Math.hypot(d.dx,d.dy)>0.5)d.moved=true;
-  d.el.setAttribute('transform',`translate(${(d.x0+d.dx).toFixed(1)} ${(-(d.y0+d.dy)).toFixed(1)})`);
-  if(!d.raf)d.raf=requestAnimationFrame(()=>{d.raf=0;if(MAN.drag!==d)return;const sh=S.res[S.tab].sheets[d.si],q=sh.placed[d.pi];
-    d.el.classList.toggle('bad',!fitsAt(sh,S.groups[S.tab],{...q,x:d.x0+d.dx,y:d.y0+d.dy},d.pi))})});
-function endDrag(e,cancel){const d=MAN.drag;if(!d)return;MAN.drag=null;if(d.raf)cancelAnimationFrame(d.raf);
-  const key=S.tab,g=S.groups[key],sh=S.res[key].sheets[d.si],q=sh.placed[d.pi];
-  if(cancel||!d.moved){renderCore();return}
-  const nq={...q,x:d.x0+d.dx,y:d.y0+d.dy},b=bodyOf(nq);
-  if(b.bb[2]<0||b.bb[0]>g.w||b.bb[3]<0||b.bb[1]>g.h){manPush();toTray(key,d.si,d.pi);manDone(key,'Peça na bandeja.');return}   // fora da chapa
-  if(!fitsAt(sh,g,nq,d.pi)){toast('Ali a peça invade outra, o espaço ou a margem. Voltou para onde estava.','bad');renderCore();return}
-  if(!e.altKey)magnet(sh,g,nq,d.pi);
-  manPush();sh.placed[d.pi]=nq;manDone(key)}
-$('#stage').addEventListener('pointerup',e=>endDrag(e,false));
-$('#stage').addEventListener('pointercancel',e=>endDrag(e,true));
-/* bandeja -> chapa: arrastar e soltar (o navegador desenha a peça seguindo o cursor) */
-/* arrastando da bandeja: perto da borda de cima ou de baixo, a área das chapas rola sozinha (chega até a última chapa) */
+  const si=+svg.dataset.si,pi=+el.dataset.pi,q=gr.sheets[si].placed[pi],p0=svgPoint(svg,e.clientX,e.clientY);if(!q||!p0)return;
+  e.preventDefault();MAN.sel={key,si,pi};
+  carryStart({key,src:'sheet',from:{si,pi},it:q.it,a:q.a,mi:q.mi?1:0,fix:q.fix?1:0,blk:q.blk||'',rings:q.rings,w:q.w,h:q.h,ox:p0[0]-q.x,oy:p0[1]-q.y},e,svg)});
+$('#stage').addEventListener('contextmenu',e=>{if(MAN.carry)e.preventDefault()});
+/* arrastando: perto da borda de cima ou de baixo, a área das chapas rola sozinha (chega até a última chapa) */
 function stageScroller(){const m=$('.mid');return m&&m.scrollHeight>m.clientHeight+1&&/auto|scroll/.test(getComputedStyle(m).overflowY)?m:document.scrollingElement}
-document.addEventListener('dragover',e=>{if(!MAN.trayDrag)return;const sc=stageScroller(),r=sc===document.scrollingElement?{top:0,bottom:innerHeight}:sc.getBoundingClientRect(),z=80;
-  const dy=e.clientY<r.top+z?e.clientY-(r.top+z):e.clientY>r.bottom-z?e.clientY-(r.bottom-z):0;if(dy)sc.scrollTop+=Math.round(dy*0.5)});
-document.addEventListener('dragend',()=>{MAN.trayDrag=false});
-$('#stage').addEventListener('dragstart',e=>{const b=e.target.closest('[data-tray]');if(!b||!S.manual)return;MAN.trayDrag=true;e.dataTransfer.setData('text/plain','tray:'+b.dataset.tray);e.dataTransfer.effectAllowed='move'});
-$('#stage').addEventListener('dragover',e=>{if(S.manual&&e.target.closest('svg[data-si]'))e.preventDefault()});
-$('#stage').addEventListener('drop',e=>{MAN.trayDrag=false;const svg=e.target.closest('svg[data-si]'),t=e.dataTransfer.getData('text/plain');if(!svg||!S.manual||!t.startsWith('tray:'))return;e.preventDefault();
-  const key=S.tab,gr=S.res[key],g=S.groups[key],i=+t.slice(5),it=gr.fail[i],p=svgPoint(svg,e.clientX,e.clientY);if(!it||!p)return;
-  const sh=gr.sheets[+svg.dataset.si],t0=tf(it.rings,0,0),q=placedOf(it,0,0,p[0]-t0.w/2,p[1]-t0.h/2);
-  if(!fitsAt(sh,g,q,-1)){toast('Não cabe ali: invade outra peça, o espaço ou a margem.','bad');return}
-  if(!e.altKey)magnet(sh,g,q,-1);
-  manPush();gr.fail.splice(i,1);if(gr.failWhy)gr.failWhy.splice(i,1);sh.placed.push(q);MAN.sel={key,si:+svg.dataset.si,pi:sh.placed.length-1};manDone(key)});
+function edgeScroll(y){const sc=stageScroller();if(!sc)return;const r=sc===document.scrollingElement?{top:0,bottom:innerHeight}:sc.getBoundingClientRect(),z=80;
+  const dy=y<r.top+z?y-(r.top+z):y>r.bottom-z?y-(r.bottom-z):0;if(dy)sc.scrollTop+=Math.round(dy*0.5)}
+document.addEventListener('pointermove',e=>{const c=MAN.carry;if(!c)return;
+  if(c.down&&!c.dragging&&Math.hypot(e.clientX-c.press[0],e.clientY-c.press[1])>DRAG_PX)c.dragging=true;
+  if(c.dragging)edgeScroll(e.clientY);
+  const svg=e.target.closest&&e.target.closest('#stage svg[data-si]');c.ptr={x:e.clientX,y:e.clientY,over:!!svg};
+  if(svg)c.last={si:+svg.dataset.si,cx:e.clientX,cy:e.clientY,alt:e.altKey};
+  else{c.last=null;document.querySelectorAll('#stage path.carry').forEach(x=>x.remove())}   // fora das chapas: só o fantasma no cursor
+  if(!c.raf)c.raf=requestAnimationFrame(()=>{c.raf=0;if(MAN.carry===c){carryDraw();ghostDraw()}})});
+document.addEventListener('pointerup',e=>{const c=MAN.carry;if(!c||!c.down||e.button!==0)return;c.down=false;
+  if(c.justPicked&&!c.dragging){c.justPicked=false;return}   // o clique que pegou a peça
+  const dragged=c.dragging;c.justPicked=false;c.dragging=false;
+  const svg=e.target.closest&&e.target.closest('#stage svg[data-si]');
+  if(svg){c.last={si:+svg.dataset.si,cx:e.clientX,cy:e.clientY,alt:e.altKey};carryDrop();return}
+  if(e.target.closest&&e.target.closest('#stage .tray'))carryToTray()});   // arrastou e soltou fora: continua na mão
+/* Shift+roda gira a peça na mão (a roda sozinha continua rolando as chapas) */
+let wheelAt=0;
+$('#stage').addEventListener('wheel',e=>{if(!MAN.carry||!e.shiftKey||e.ctrlKey)return;e.preventDefault();
+  const d=e.deltaY||e.deltaX,now=Date.now();if(!d||now-wheelAt<120)return;wheelAt=now;turnSel(d>0?-1:1)},{passive:false});
 /* teclado: R gira (passo do giro da peça), M espelha, Delete tira da chapa, Esc solta, Ctrl+Z/Y */
 document.addEventListener('keydown',e=>{if(!S.manual||!S.res||mainEl.dataset.view==='produtos')return;const tg=e.target;if(tg&&(tg.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName)))return;
-  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='z'||e.key==='y'||e.key==='Z')){e.preventDefault();if(e.key==='y'||e.shiftKey)manRestore(MAN.redo,MAN.undo);else manRestore(MAN.undo,MAN.redo);return}
-  const s=MAN.sel;if(!s||s.key!==S.tab)return;const key=s.key,g=S.groups[key],sh=S.res[key].sheets[s.si],q=sh&&sh.placed[s.pi];if(!q)return;
-  const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='z'||e.key==='y'||e.key==='Z')){e.preventDefault();if(MAN.carry)MAN.carry=null;if(e.key==='y'||e.shiftKey)manRestore(MAN.redo,MAN.undo);else manRestore(MAN.undo,MAN.redo);return}
+  const k=e.key.toLowerCase(),c=MAN.carry;
+  if(c){if(k==='escape')carryCancel();else if(k==='delete'||k==='backspace')carryToTray();else if(k==='r')turnSel(e.shiftKey?1:-1);else if(k==='m')mirrorSel();
+    else if(k==='f'&&c.src==='sheet'){MAN.carry=null;toggleFix()}else return;e.preventDefault();return}
+  const s=MAN.sel;if(!s||s.key!==S.tab)return;const sh=S.res[s.key].sheets[s.si];if(!sh||!sh.placed[s.pi])return;
   if(k==='escape'){MAN.sel=null;renderCore();return}
-  if(k==='delete'||k==='backspace'){e.preventDefault();manPush();toTray(key,s.si,s.pi);manDone(key,'Peça na bandeja.');return}
+  if(k==='delete'||k==='backspace'){e.preventDefault();manPush();toTray(s.key,s.si,s.pi);manDone(s.key,'Peça na bandeja.');return}
   if(k==='f'){e.preventDefault();toggleFix();return}
   if(k==='r'){e.preventDefault();turnSel(e.shiftKey?1:-1)   /* ângulo positivo = anti-horário (y para cima) */;return}
-  if(k!=='m')return;e.preventDefault();
-  if(!q.it.mirror)return toast('Espelhamento não liberado para esta peça.','bad');
-  placeTurned(s,q.a,q.mi?0:1)});
-/* Giro da peça selecionada pelo passo escolhido (R, Shift+R ou os botões), dentro do giro que a peça permite:
+  if(k==='m'){e.preventDefault();mirrorSel()}});
+/* a peça que R/M/botões mexem: a da mão, senão a selecionada */
+function manTarget(){if(MAN.carry)return MAN.carry;const s=MAN.sel;if(!s||s.key!==S.tab||!S.res||!S.res[s.key])return null;const sh=S.res[s.key].sheets[s.si];return sh&&sh.placed[s.pi]||null}
+/* Giro pelo passo escolhido (R, Shift+R, Shift+roda ou os botões), dentro do giro que a peça permite:
    fixa (veio) não gira; 0/180 só de 180 em 180; 90 e passos do encaixe só nos múltiplos; giro livre, qualquer grau. */
-function turnSel(dir){const s=MAN.sel;if(!s||s.key!==S.tab)return;const q=S.res[s.key].sheets[s.si].placed[s.pi];if(!q)return;
+function turnSel(dir){const q=manTarget();if(!q)return;
   const st=Math.abs(+MAN.step)||90,mode=q.it.rot==='auto'?String(S.snap.opt.rot):q.it.rot,base=mode==='0'?0:mode==='180'?180:mode==='90'?90:mode==='free'||mode==='-1'?0:+mode;
   if(mode==='0')return toast('Giro travado nesta peça (veio).','bad');
   if(base>0&&Math.abs(st/base-Math.round(st/base))>1e-9)return toast('Esta peça só gira de '+base+' em '+base+'°. Use um passo múltiplo de '+base+'.','bad');
-  placeTurned(s,((q.a+dir*st)%360+360)%360,q.mi)}
+  setTurn(((q.a+dir*st)%360+360)%360,q.mi)}
+function mirrorSel(){const q=manTarget();if(!q)return;if(!q.it.mirror)return toast('Espelhamento não liberado para esta peça.','bad');setTurn(q.a,q.mi?0:1)}
+function setTurn(a,mi){if(MAN.carry)carryTurn(a,mi);else placeTurned(MAN.sel,a,mi)}
 function placeTurned(s,a,mi){const key=s.key,g=S.groups[key],sh=S.res[key].sheets[s.si],q=sh.placed[s.pi],cx=q.x+q.w/2,cy=q.y+q.h/2,t0=tf(q.it.rings,a,mi);
   const nq={...placedOf(q.it,a,mi,cx-t0.w/2,cy-t0.h/2),...(q.fix?{fix:1}:{}),...(q.blk?{blk:q.blk}:{})};
-  if(!fitsAt(sh,g,nq,s.pi))return toast('Girada ou espelhada ali, a peça invadiria outra, o espaço ou a margem.','bad');
+  if(!fitsAt(sh,g,nq,s.pi))return toast('Girada ou espelhada ali, a peça invadiria a vizinha. Clique na peça para pegá-la e gire na mão.','bad');
   manPush();sh.placed[s.pi]=nq;manDone(key)}
 document.addEventListener('input',e=>{const t=e.target,pe=t.closest('.part'),ge=t.closest('.grp');
   if(t.dataset.setF==='name'){const s=S.sets.find(x=>x.id===t.dataset.set);if(s)s.name=t.value;return}
