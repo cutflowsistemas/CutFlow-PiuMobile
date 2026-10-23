@@ -23,10 +23,6 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-try:  # módulo de usinagem CNC: opcional, fica fora do instalador enquanto está em desenvolvimento
-    import cam
-except ImportError:
-    cam = None
 import engine
 import eps
 import store
@@ -61,10 +57,6 @@ button{font:inherit;font-weight:600;padding:11px;border:0;border-radius:10px;bac
 def labels_available() -> bool:
     """Etiquetas com QR: em desenvolvimento, ocultas até NEST_ETIQUETAS=1 (e fora do instalador)."""
     return os.environ.get("NEST_ETIQUETAS") == "1" and (ROOT / "etiquetas.js").is_file()
-
-
-def cnc_available() -> bool:
-    return cam is not None and (ROOT / "sim.js").is_file()
 
 
 # Editor de Peças (pasta editor/): opcional, fica fora do instalador. Só estes arquivos saem da pasta.
@@ -357,7 +349,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.path = "/index.html"
             return True
-        if path in ("/app.js", "/sim.js", "/etiquetas.js"):  # os scripts da página; nada mais sai da pasta
+        if path in ("/app.js", "/etiquetas.js"):  # os scripts da página; nada mais sai da pasta
             return True
         if path in EDITOR_FILES and editor_available():
             return True
@@ -387,7 +379,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         path = self.path.split("?", 1)[0]
         if path == "/api/modules":
-            return self._json({"cnc": cnc_available(), "etiquetas": labels_available(), "editor": editor_available()})
+            return self._json({"etiquetas": labels_available(), "editor": editor_available()})
         if path == "/api/rede":
             if self._remote():
                 return self._fail(403, "Só no computador principal.")
@@ -564,24 +556,6 @@ class Handler(SimpleHTTPRequestHandler):
                 self._json({"files": files})
             except Exception as exc:
                 self._fail(400, "Falha ao gerar o EPS: %s" % exc)
-            return
-        elif path == "/api/gcode":
-            if not cnc_available():
-                return self._fail(404, "Módulo de usinagem CNC não instalado.")
-            try:
-                body = json.loads(data.decode("utf-8"))
-                out = []
-                for item in body["sheets"][:500]:
-                    r = cam.gcode_sheet(item, body["cam"])
-                    stem = str(item.get("name") or "chapa")[:120]
-                    for f in r["files"]:
-                        f["name"] = "%s%s.%s" % (stem, f.pop("suffix"), r["ext"])
-                    out.append({"name": stem, "files": r["files"], "warnings": r["warnings"], "stats": r["stats"], "preview": r["preview"]})
-                self._json({"sheets": out})
-            except cam.CamError as exc:
-                self._fail(400, str(exc))
-            except (KeyError, TypeError, ValueError, AttributeError) as exc:
-                self._fail(400, "Pedido de usinagem inválido: %s" % exc)
             return
         elif path == "/api/dxf-dwg":
             try:

@@ -47,7 +47,7 @@ class SecurityTests(unittest.TestCase):
         return self.req("POST", path, h, body, **kw)[0]
 
     def test_page_is_served(self):
-        for p in ("/", "/index.html", "/app.js", "/sim.js"):
+        for p in ("/", "/index.html", "/app.js"):
             self.assertEqual(self.req("GET", p)[0], 200, p)
         self.assertEqual(self.req("GET", "/app.js/../server.py")[0], 404)
 
@@ -70,15 +70,6 @@ class SecurityTests(unittest.TestCase):
         for o in ("http://127.0.0.1:%d" % self.port, "http://localhost:%d" % self.port):
             self.assertEqual(self.post("/api/history", body, headers={"Origin": o}), 200, o)
         self.assertEqual(self.post("/api/history", body), 200)  # sem Origin (curl, testes): aceito
-
-    def test_cnc_module_optional(self):
-        self.assertEqual(self.req("GET", "/api/modules")[0], 200)
-        saved = server.cam
-        try:
-            server.cam = None   # instalador sem o módulo de usinagem
-            self.assertEqual(self.post("/api/gcode", {"sheets": [], "cam": {}}), 404)
-        finally:
-            server.cam = saved
 
     def test_bad_content_length(self):
         def send(cl):
