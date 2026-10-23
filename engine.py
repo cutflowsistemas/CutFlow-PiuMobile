@@ -31,10 +31,12 @@ JOBS: dict = {}
 JOBS_LOCK = threading.Lock()
 KEEP = 600  # segundos que uma tarefa terminada fica disponível
 MAX_RUNNING = 2  # encaixes simultâneos: cada um já usa todos os núcleos
+MAX_QUEUED = 6  # esperando a vez; acima disso o pedido é recusado (429)
+QUEUE: list = []  # jobs na fila, em ordem de chegada (protegida por JOBS_LOCK)
 
 
 class Busy(Exception):
-    """Já há encaixes demais rodando."""
+    """Já há encaixes demais rodando e na fila."""
 
 
 def _limits(payload: dict, workers: int) -> dict:
@@ -413,7 +415,7 @@ class Job:
     def __init__(self, payload: dict, pool, workers: int):
         self.id = uuid.uuid4().hex
         self.seconds = float(payload.get("seconds", 20))
-        self.started = time.time()
+        self.started = None  # só ao sair da fila: o prazo e o elapsed não contam a espera
         self.ended = None
         self.best: dict = {}
         self.rev = 0
@@ -425,11 +427,11 @@ class Job:
         self.stopping = False
         self.stop_file = Path(tempfile.gettempdir()) / ("nest-stop-%s" % self.id)
         self.lock = threading.Lock()
-        threading.Thread(target=self._run, args=(payload, pool, workers), daemon=True).start()
+        self.args = (payload, pool, workers)  # a thread só nasce quando a fila libera (_pump)
 
     def _run(self, payload: dict, pool, workers: int) -> None:
-        payload, self.back = prepare(payload)
         try:
+            payload, self.back = prepare(payload)  # dentro do try: falha aqui também libera a vaga da fila
             tool = find_motor()
             if tool:
                 try:
@@ -450,6 +452,7 @@ class Job:
                 self.stop_file.unlink()
             except OSError:
                 pass
+            _pump()
 
     def _rust(self, tool: str, payload: dict, workers: int) -> dict:
         body = dict(
@@ -512,22 +515,34 @@ class Job:
 
     def stop(self) -> None:
         """Pede para fechar com o melhor até agora. O compilado e o nest.py leem este arquivo."""
-        self.stopping = True
+        with JOBS_LOCK:
+            if self in QUEUE:  # nem começou: sai da fila e termina sem resultado
+                QUEUE.remove(self)
+                self.stopping = True
+                self.error = "Encaixe parado na fila, antes de começar."
+                self.ended = time.time()
+                return
+            self.stopping = True
         try:
             self.stop_file.touch()
         except OSError:
             pass
+        _pump()  # quem está parando já não ocupa vaga
 
     def status(self, rev: int = -1) -> dict:
         with self.lock:
             out = {
                 "id": self.id,
                 "done": self.ended is not None,
-                "elapsed": round((self.ended or time.time()) - self.started, 1),
+                "elapsed": round((self.ended or time.time()) - self.started, 1) if self.started else 0.0,
                 "seconds": self.seconds,
                 "engine": self.engine,
                 "rev": self.rev,
             }
+            try:  # sem JOBS_LOCK: a fila pode andar no meio, e aí o job já não está nela
+                out["queued"] = QUEUE.index(self) + 1
+            except ValueError:
+                pass
             if self.error:
                 out["error"] = self.error
             elif self.result is not None:
@@ -543,11 +558,27 @@ def start(payload: dict, pool=None, workers: int = 1) -> Job:
     with JOBS_LOCK:
         for key in [k for k, j in JOBS.items() if j.ended and now - j.ended > KEEP]:
             del JOBS[key]
-        if sum(1 for j in JOBS.values() if j.ended is None and not j.stopping) >= MAX_RUNNING:
-            raise Busy("Já há %d encaixes rodando: espere um terminar ou pare um deles." % MAX_RUNNING)
+        if len(QUEUE) >= MAX_QUEUED:
+            raise Busy("Já há %d encaixes rodando e %d na fila: espere um terminar ou pare um deles." % (MAX_RUNNING, MAX_QUEUED))
         job = Job(payload, pool, workers)
         JOBS[job.id] = job
+        QUEUE.append(job)
+    _pump()
     return job
+
+
+def _pump() -> None:
+    """Tira da fila (FIFO) quantos couberem nas vagas livres. Decide sob JOBS_LOCK, inicia as threads fora dele."""
+    go = []
+    with JOBS_LOCK:
+        running = sum(1 for j in JOBS.values() if j.started and j.ended is None and not j.stopping)
+        while QUEUE and running < MAX_RUNNING:
+            job = QUEUE.pop(0)
+            job.started = time.time()  # marcado aqui: outro _pump já conta esta vaga como ocupada
+            go.append(job)
+            running += 1
+    for job in go:
+        threading.Thread(target=job._run, args=job.args, daemon=True).start()
 
 
 def get(job_id: str) -> Job | None:

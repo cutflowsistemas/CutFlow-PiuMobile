@@ -121,7 +121,15 @@ Tudo fica na pasta `data/`, que **não vai para o repositório**:
 
 A gravação é atômica e mantém uma cópia `.bak`. Um arquivo corrompido é preservado ao lado, nunca apagado, e o `.bak` válido volta a ser o arquivo principal. Se os dois estiverem ruins, a página mostra erro em vez de abrir vazia.
 
-- Cada projeto tem uma revisão (`rev`): se duas janelas editam o mesmo projeto, a que gravar com a versão antiga recebe aviso e precisa recarregar, em vez de apagar o que a outra fez.
+- Cada projeto tem uma revisão (`rev`): uma gravação com a versão antiga recebe aviso, em vez de apagar o que a outra janela fez.
+
+### Vários aparelhos ao mesmo tempo
+
+- `store.json` grava item por item. Dois aparelhos mexendo em produtos, planos ou presets diferentes não se atrapalham. Se os dois mudam o mesmo item, fica o que chegou primeiro e o outro recebe um aviso.
+- Projeto e produto abertos em dois aparelhos: o primeiro edita e o outro fica só leitura, com a faixa "Em edição no …" e o botão **Assumir edição**. Quando o dono sai, o outro assume sozinho. A trava fica só na memória do servidor e vence em 20 s sem sinal.
+- Cada aba visível avisa o servidor a cada 5 s (`/api/presence`) e recebe as mudanças dos outros sem recarregar. Com o servidor fora, aparece "reconectando…" e a aba volta sozinha.
+- Encaixe: rodam 2 ao mesmo tempo. Os seguintes (até 6) esperam na fila, que aparece na tela como "Na fila (Nº)".
+- As sessões do PIN ficam em `data/sessoes.json` (só o hash do token), por isso reiniciar o servidor não desloga ninguém.
 - Backup automático: ao ligar, o servidor copia os arquivos de `data/` para `data/backups/AAAA-MM-DD/` (uma vez por dia, guarda os 14 mais recentes). Para restaurar: feche o servidor, copie os arquivos da pasta do dia desejado de volta para `data/` e ligue de novo.
 
 ## Segurança

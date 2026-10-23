@@ -47,6 +47,9 @@ body{background:var(--bg);color:var(--tx);font:var(--t-base)/1.45 var(--sans);fo
 .top .sp{flex:1}
 .kpi{font-size:var(--t-md);color:var(--mu);white-space:nowrap;padding:5px 12px;border:1px solid var(--ln);border-radius:var(--pill);background:var(--sf)}.kpi b{color:var(--tx);font-weight:650;font-size:var(--t-lg)}
 .saved{display:flex;align-items:center;gap:6px;font-size:var(--t-sm);color:var(--mu);white-space:nowrap}
+.robar{display:flex;align-items:center;gap:var(--s2);padding:4px 4px 4px 12px;border:1px solid var(--warn);border-radius:var(--pill);color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent);font-size:var(--t-sm)}.robar button{padding:3px 10px;font-size:var(--t-sm)}
+/* só leitura (outro aparelho edita o projeto): o que muda dados fica inerte; navegar, ver e exportar continuam */
+body.readonly :is(#drop,#setName,#newSet,#legend .mhead>:not(.mrow),#legend .mitem>:not(.mhead),#mix,#fa,#fb,#forbidAdd,#forbids,#parts input,#parts select,#parts button,#actbar,#groups,#go,#nestSave,.man-sw){pointer-events:none;opacity:var(--dis)}
 .saved:not(:empty)::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.saved.ok{color:var(--ok)}.saved.bad{color:var(--bad)}
 #go{padding:8px 22px;font-size:var(--t-base)}
 main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel);min-height:0}main.nopanel{grid-template-columns:minmax(0,1fr)}
@@ -473,6 +476,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
 </nav>
 <header class="top">
   <span class="tag inf" id="linkTag" hidden></span>
+  <div class="robar" id="roBar" role="status" hidden><span id="roWho"></span><button type="button" id="roTake">Assumir edição</button></div>
   <div class="sp"></div>
   <div class="saved" id="saved" role="status"></div><div class="kpi" id="kpi">sem peças</div>
   <button id="go" type="button" disabled>Encaixar</button>

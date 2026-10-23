@@ -124,9 +124,39 @@ const sent={meta:'',models:'',proj:''};let saveT=null;
 function setSaved(t,k){const el=$('#saved');el.textContent=t;el.className='saved '+(k||'')}
 /* Rede caída vira mensagem clara em vez de "Failed to fetch". */
 const OFF='O servidor local está desligado. Abra o iniciar.bat (ou rode python server.py) e tente de novo.';
-async function sfetch(url,opt){try{return await fetch(url,opt)}catch(e){setSaved('servidor desligado','bad');throw Error(OFF)}}
+async function sfetch(url,opt){if(opt&&opt.method==='POST')opt={...opt,headers:{...opt.headers,'X-Tab':TAB}};try{return await fetch(url,opt)}catch(e){setSaved('servidor desligado','bad');throw Error(OFF)}}
+/* Id desta aba (trava de edição, cabeçalho X-Tab em todo POST do sfetch). randomUUID só existe em contexto seguro; pela LAN em http monta o v4 na mão. */
+const TAB=window.TAB=crypto.randomUUID?crypto.randomUUID():(b=>(b[6]=b[6]&15|64,b[8]=b[8]&63|128,[...b].map(x=>x.toString(16).padStart(2,'0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-')))(crypto.getRandomValues(new Uint8Array(16)));
 async function api(path,body){const r=await sfetch(path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)});if(!r.ok){const e=Error(await r.text());e.status=r.status;throw e}return r.json()}
 function hist(kind,detail){api('/api/history',{kind,detail,project:S.projectId||''}).catch(()=>{})}
+/* store.json por item (POST /api/store {ops}): só o que mudou desde o último estado confirmado (sent.meta), com o item de lá como base. */
+const ID_KEYS=['projects','products','plans','library','models'];
+function metaOps(a,b){const ops={},js=JSON.stringify;
+  for(const k of ID_KEYS){const A=new Map((a[k]||[]).map(x=>[x.id,x])),B=new Set((b[k]||[]).map(x=>x.id)),upsert=[],remove=[];
+    for(const x of b[k]||[]){const o=A.get(x.id);if(!o||js(o)!==js(x))upsert.push({item:x,base:o||null})}
+    for(const[id,o]of A)if(!B.has(id))remove.push({id,base:o});
+    if(upsert.length||remove.length)ops[k]={upsert,remove}}
+  if(js(a.presets||[])!==js(b.presets||[]))ops.presets={list:b.presets||[],base:a.presets||[]};
+  const set={},base={},sa=a.settings||{};for(const s in b.settings||{})if(js(sa[s])!==js(b.settings[s])){set[s]=b.settings[s];base[s]=sa[s]===undefined?null:sa[s]}
+  if(Object.keys(set).length)ops.settings={set,base};return ops}
+function applyOps(s,ops){for(const k in ops){const o=ops[k];
+  if(k==='presets')s.presets=o.list;else if(k==='settings')s.settings={...s.settings,...o.set};
+  else{const L=(s[k]||[]).filter(x=>!o.remove.some(r=>r.id===x.id));for(const{item}of o.upsert){const i=L.findIndex(x=>x.id===item.id);if(i<0)L.push(item);else L[i]=item}s[k]=L}}return s}
+const normSets=L=>(Array.isArray(L)?L:[]).map((s,i)=>({id:String(s.id),name:String(s.name||'Modelo '+(i+1)),color:hexColor(s.color,PALETTE[i%PALETTE.length]),isolate:!!s.isolate,together:!!s.together}));
+/* Estado do servidor na tela, com o que mudou aqui desde sent.meta reaplicado por cima (edição feita durante o envio não se perde).
+   sent.meta passa a ser o do servidor: o diff seguinte manda só essa edição. Devolve true se a tela mudou. */
+function absorb(d,conflicts){const before=JSON.stringify(metaPatch()),mine=sent.meta?metaOps(JSON.parse(sent.meta),JSON.parse(before)):{};
+  for(const c of Array.isArray(conflicts)?conflicts:[]){const o=mine[c.key];if(!o)continue;   // item em conflito: fica a versão de lá, mesmo editado aqui durante o envio
+    if(c.key==='presets')delete mine.presets;else if(c.key==='settings'){delete o.set[c.id];delete o.base[c.id]}else{o.upsert=o.upsert.filter(u=>u.item.id!==c.id);o.remove=o.remove.filter(r=>r.id!==c.id)}}
+  const srv={projects:d.projects||[],products:d.products||[],plans:d.plans||[],library:d.library||[],models:normSets(d.models),presets:d.presets||[],settings:d.settings||{}};
+  sent.meta=JSON.stringify(srv);const m=applyOps(srv,mine);
+  Object.assign(S.store,d,{projects:m.projects,products:m.products,plans:m.plans,library:m.library,presets:m.presets,settings:m.settings});S.sets=m.models;
+  const ids=new Set(S.sets.map(s=>s.id)),f=m.settings.forbid;S.forbid=(Array.isArray(f)?f:[]).filter(p=>Array.isArray(p)&&ids.has(p[0])&&ids.has(p[1])&&p[0]!==p[1]).map(p=>[p[0],p[1]]);$('#mix').checked=m.settings.mix!==false;
+  return JSON.stringify(metaPatch())!==before}
+const KEY_NAME={projects:'Projeto',products:'Produto',plans:'Planejamento',models:'Modelo',library:'Peça-modelo',presets:'Presets',settings:'Configurações'};
+function conflictToast(c){if(!Array.isArray(c)||!c.length)return;
+  const nm=x=>{const L=x.key==='models'?S.sets:S.store[x.key],it=x.id&&Array.isArray(L)&&L.find(y=>y.id===x.id);return(KEY_NAME[x.key]||'Item')+(x.id?' '+String(it?it.name||it.code||x.id:x.id):'')};
+  toast(c.map(nm).join(', ')+(c.length>1?' foram alterados':' foi alterado')+' em outro aparelho; ficou a versão de lá.','bad')}
 const metaPatch=()=>({projects:S.store.projects,products:S.store.products||[],plans:S.store.plans||[],library:S.store.library||[],models:S.sets,presets:S.store.presets,settings:{...S.store.settings,forbid:S.forbid,mix:$('#mix').checked}});
 const projPayload=()=>({uid:S.uid,seq:S.seq,files:S.files,groups:S.groups,setQty:S.setQty,nest:S.savedNest,...(S.links.length?{links:S.links}:{}),parts:S.parts.filter(p=>!p.guest).map(({pick,guest,...p})=>p)});
 function autosave(){if(!S.ready)return;clearTimeout(saveT);saveT=setTimeout(()=>flush(),700);setSaved('gravando…')}
@@ -137,21 +167,25 @@ function flush(){if(flushP)return flushP.then(flush);flushP=flush0().finally(()=
 const projBody=(p,rev)=>JSON.stringify({...JSON.parse(p),rev:rev||0});
 async function flush0(){
   if(!S.ready)return;clearTimeout(saveT);saveT=null;
-  const m=JSON.stringify(metaPatch()),pid=S.projectId,p=pid?JSON.stringify(projPayload()):'',prev=S.projRev;
+  const m=JSON.stringify(metaPatch()),pid=S.readonly?null:S.projectId,p=pid?JSON.stringify(projPayload()):'',prev=S.projRev;
   try{
-    if(m!==sent.meta){const r=await api('/api/store',{rev:S.store.rev,patch:JSON.parse(m)});S.store.rev=r.rev;sent.meta=m;
+    if(m!==sent.meta){const ops=metaOps(JSON.parse(sent.meta||'{}'),JSON.parse(m));
+      if(Object.keys(ops).length){const r=await api('/api/store',{ops});sent.meta=m;if(!r.store)S.store.rev=r.rev;else if(absorb({...r.store,rev:r.rev},r.conflicts))redrawStore();conflictToast(r.conflicts)}else sent.meta=m;
       const mm=JSON.stringify(S.sets);if(mm!==sent.models){if(sent.models)hist('models.update',{models:S.sets.map(s=>({id:s.id,name:s.name,color:s.color}))});sent.models=mm}}
-    if(pid&&p!==sent.proj){const r=await api('/api/project/'+pid,JSON.parse(projBody(p,prev)));if(S.projectId===pid){sent.proj=p;if(r&&Number.isInteger(r.rev))S.projRev=r.rev}}
+    if(pid&&p!==sent.proj){const r=await api('/api/project/'+pid,JSON.parse(projBody(p,prev))).catch(e=>{e.proj=true;throw e});if(S.projectId===pid){sent.proj=p;if(r&&Number.isInteger(r.rev))S.projRev=r.rev}}
     setSaved('salvo '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),'ok');
-  }catch(e){if(e.status===409){S.ready=false;setSaved('dados alterados em outra janela: recarregue','bad');toast(e.message,'bad')}else setSaved('falha ao gravar','bad')}}
+  }catch(e){if(e.proj&&e.status===409&&/^Em edição/.test(e.message)){if(S.projectId===pid)roLost('project:'+pid,e.message);setSaved('só leitura','bad')}
+    else if(e.proj&&e.status===409){S.ready=false;setSaved('dados alterados em outra janela: recarregue','bad');toast(e.message,'bad')}else setSaved('falha ao gravar','bad')}}
 /* Fechar com algo por gravar: dispara a gravação (keepalive sobrevive ao fechamento) e pede confirmação. */
 /* Saída da página: o aviso só adianta a gravação; o envio de última hora fica para o pagehide, quando a página sai de fato
    (gravar no aviso e o usuário ficar deixava rev e sent desatualizados: 409 falso na edição seguinte). */
-const pending=()=>{if(!S.ready)return null;const m=JSON.stringify(metaPatch()),p=S.projectId?JSON.stringify(projPayload()):sent.proj;return flushP||m!==sent.meta||p!==sent.proj?{m,p}:null};
-window.addEventListener('beforeunload',e=>{if(!pending())return;flush();e.preventDefault();e.returnValue=''});
+const pending=()=>{if(!S.ready)return null;const m=JSON.stringify(metaPatch()),p=S.projectId&&!S.readonly?JSON.stringify(projPayload()):sent.proj;return flushP||m!==sent.meta||p!==sent.proj?{m,p}:null};
+window.addEventListener('beforeunload',e=>{const pr=PR.id&&!PR.ro&&JSON.stringify(prodPayload())!==PR.sent;if(!pending()&&!pr)return;flush();if(pr)prodFlush().catch(()=>{});e.preventDefault();e.returnValue=''});   // produto também: o corpo dele costuma passar do limite do keepalive
+/* keepalive aceita até 64 KB: corpo maior não vai (o beforeunload já pediu confirmação com algo pendente) */
+const keep=(u,b)=>new Blob([b]).size>60000?null:fetch(u,{method:'POST',keepalive:true,headers:{'X-Tab':TAB},body:b}).catch(()=>{});
 window.addEventListener('pagehide',()=>{const d=pending();if(!d)return;
-  if(d.m!==sent.meta)fetch('/api/store',{method:'POST',keepalive:true,body:JSON.stringify({rev:S.store.rev,patch:JSON.parse(d.m)})}).catch(()=>{});
-  if(d.p!==sent.proj)fetch('/api/project/'+S.projectId,{method:'POST',keepalive:true,body:projBody(d.p,S.projRev)}).catch(()=>{})});
+  if(d.m!==sent.meta){const ops=metaOps(JSON.parse(sent.meta||'{}'),JSON.parse(d.m));if(Object.keys(ops).length)keep('/api/store',JSON.stringify({ops}))}
+  if(d.p!==sent.proj)keep('/api/project/'+S.projectId,projBody(d.p,S.projRev))});
 
 /* ---------- projetos ---------- */
 const curProj=()=>S.store.projects.find(p=>p.id===S.projectId)||null;
@@ -164,14 +198,14 @@ async function openProject(id){
   cancelNest();await flush();
   const d=id?await api('/api/project/'+id):{};
   /* troca tudo de uma vez, sem await no meio: um autosave aqui não pode mandar dados velhos para o id novo */
-  clearTimeout(saveT);saveT=null;S.projectId=id||null;S.projRev=Number.isInteger(d.rev)?d.rev:0;
+  clearTimeout(saveT);saveT=null;const moved=S.projectId!==(id||null);if(moved)S.readonly=false;S.projectId=id||null;S.projRev=Number.isInteger(d.rev)?d.rev:0;
   S.uid=Math.max(0,num(d.uid,0));S.parts=(d.parts||[]).map(normPart);for(const p of S.parts)if(!p.id)p.id=++S.uid;
   S.files=d.files||[];S.seq=d.seq||{};S.setQty=d.setQty||{};S.savedNest=d.nest||null;
   S.groups={};for(const k in d.groups||{}){const g=d.groups[k]||{};S.groups[k]={w:num(g.w,3000),h:num(g.h,1250)}}
   S.links=[];sent.proj=JSON.stringify(projPayload());
   S.res=null;S.snap=null;S.pdf=null;S.tab=null;
   if(S.store.settings.last!==id){S.store.settings.last=id;autosave()}
-  renderProj();render();if(S.savedNest&&openSavedNest(true))render()}
+  renderProj();render();if(S.savedNest&&openSavedNest(true))render();if(moved){roUI();beat()}}
 /* ---------- importação em lote com revisão ---------- */
 const sha256=async buf=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const thFromName=n=>{const m=n.match(/(\d+(?:[.,]\d+)?)\s*mm/i);return m?+m[1].replace(',','.'):null};
@@ -413,7 +447,8 @@ async function serverNest(o,run,custom){
         S.res=pv;S.snap=null;renderCore();
         const ns=keys.reduce((a,k)=>a+pv[k].sheets.length,0),last=(pv[cur].ext||[]).slice(-1)[0];
         note=' · '+(nGroups>1?'grupo '+keys.length+' de '+nGroups+' · ':'')+ns+' chapa'+(ns===1?'':'s')+(last?', '+last+' mm na última':'')}}
-    progShow(st.elapsed,st.seconds,fmtSecs(st.elapsed)+' de '+fmtSecs(st.seconds)+note+(st.engine==='rust'?'':' · sem prévia (motor Python)'));
+    if(st.queued)progShow(0,st.seconds,'Na fila ('+st.queued+'º): começa quando um encaixe em andamento terminar');   // servidor com encaixes no limite
+    else progShow(st.elapsed,st.seconds,fmtSecs(st.elapsed)+' de '+fmtSecs(st.seconds)+note+(st.engine==='rust'?'':' · sem prévia (motor Python)'));
   }}finally{if(JOB===job){JOB=null;progHide()}}
 }
 function takeSnap(o,engine){
@@ -1666,10 +1701,7 @@ function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 m
 /* ---------- início ---------- */
 (async()=>{
   try{
-    const d=await api('/api/store');S.store={...S.store,...d};
-    S.sets=(d.models||[]).map((s,i)=>({id:String(s.id),name:String(s.name||'Modelo '+(i+1)),color:hexColor(s.color,PALETTE[i%PALETTE.length]),isolate:!!s.isolate,together:!!s.together}));
-    const ids=new Set(S.sets.map(s=>s.id));S.forbid=(Array.isArray(d.settings&&d.settings.forbid)?d.settings.forbid:[]).filter(p=>Array.isArray(p)&&ids.has(p[0])&&ids.has(p[1])&&p[0]!==p[1]).map(p=>[p[0],p[1]]);$('#mix').checked=!(d.settings&&d.settings.mix===false);
-    sent.meta=JSON.stringify(metaPatch());sent.models=JSON.stringify(S.sets);uniqueColors();
+    absorb(await api('/api/store'));sent.models=JSON.stringify(S.sets);uniqueColors();
     let migrated=false;
     try{const old=JSON.parse(localStorage.getItem(STORE)||'{}').presets;if(Array.isArray(old)&&old.length&&!S.store.presets.length){S.store.presets=old;migrated=true}}catch(e){}
     S.ready=true;renderPresets();syncRem();
@@ -1699,7 +1731,7 @@ function showView(v,toggle){
   document.querySelectorAll('.sec[data-view]').forEach(el=>{el.hidden=el.dataset.view!==v});
   document.querySelectorAll('.nav[data-view]').forEach(b=>{const on=open&&b.dataset.view===v;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
   $('#panelToggle').setAttribute('aria-expanded',open);
-  if(changed)kickView()}
+  if(changed){kickView();roUI();beat()}}
 kickView();
 $('.rail').addEventListener('click',e=>{const b=e.target.closest('.nav[data-view]');if(!b)return;
   // menu Produtos / Planejamento: sempre volta para a lista (tela inicial da aba)
@@ -1729,7 +1761,7 @@ setZoom(1);
 const MESA='mesa';   // área de encaixe interna, até a tela de pedido/OP existir
 let IMP_TARGET='project';
 /* edit: trava contra clique acidental (só na tela); ao abrir um produto começa desligada */
-const PR={id:null,doc:null,rev:0,sent:'',t:null,mat:'',edit:false,stale:false};
+const PR={id:null,doc:null,rev:0,sent:'',t:null,mat:'',edit:false,stale:false,ro:null};   // ro: quem edita em outro aparelho (só leitura aqui)
 let MODS={};   // módulos opcionais ativos (/api/modules)
 const PROD_ROT=[['auto','Giro padrão'],['free','Giro livre 360°'],['90','Giro 90°'],['180','Giro 180° (veio)'],['0','Fixo (veio)']];
 const prodIdx=()=>S.store.products||(S.store.products=[]);
@@ -1743,19 +1775,20 @@ const marks=names=>{const n={};return names.map(t=>{const m=initials(t);n[m]=(n[
 const prodPayload=()=>({name:PR.doc.name,uid:PR.doc.uid,files:PR.doc.files,parts:PR.doc.parts,createdAt:PR.doc.createdAt,params:PR.doc.params,variants:PR.doc.variants,origin:PR.doc.origin});
 function prodSyncIdx(){const ix=prodIdx().find(x=>x.id===PR.id);if(!ix)return;const P=PR.doc.parts;
   Object.assign(ix,{name:PR.doc.name,parts:P.length,units:P.reduce((a,p)=>a+p.qty,0),updatedAt:new Date().toISOString()});autosave()}
-async function prodSave(){if(!PR.id)return;const id=PR.id,body=JSON.stringify(prodPayload());if(body===PR.sent)return;
-  const r=await api('/api/product/'+id,{...prodPayload(),rev:PR.rev});if(id!==PR.id)return;PR.rev=r.rev;PR.sent=body}
-function prodChanged(){prodSyncIdx();clearTimeout(PR.t);setSaved('gravando…');PR.t=setTimeout(()=>prodSave().then(()=>setSaved('salvo','ok')).catch(e=>{setSaved('falha ao gravar','bad');toast(e.message,'bad')}),600)}
+async function prodSave(){if(!PR.id||PR.ro)return;const id=PR.id,body=JSON.stringify(prodPayload());if(body===PR.sent)return;
+  const r=await api('/api/product/'+id,{...prodPayload(),rev:PR.rev}).catch(e=>{if(e.status===409&&/^Em edição/.test(e.message)&&id===PR.id)roLost('product:'+id,e.message);throw e});
+  if(id!==PR.id)return;PR.rev=r.rev;PR.sent=body}
+function prodChanged(){if(PR.ro)return;prodSyncIdx();clearTimeout(PR.t);setSaved('gravando…');PR.t=setTimeout(()=>prodSave().then(()=>setSaved('salvo','ok')).catch(e=>{setSaved('falha ao gravar','bad');toast(e.message,'bad')}),600)}
 async function prodFlush(){clearTimeout(PR.t);if(PR.id)await prodSave()}
-addEventListener('pagehide',()=>{if(!PR.id)return;const body=JSON.stringify(prodPayload());if(body!==PR.sent)fetch('/api/product/'+PR.id,{method:'POST',keepalive:true,body:JSON.stringify({...prodPayload(),rev:PR.rev})}).catch(()=>{})});
+addEventListener('pagehide',()=>{if(!PR.id||PR.ro)return;const body=JSON.stringify(prodPayload());if(body!==PR.sent)keep('/api/product/'+PR.id,JSON.stringify({...prodPayload(),rev:PR.rev}))});
 async function openProduct(id){await prodFlush();
-  if(!id){PR.id=null;PR.doc=null;renderProducts();return}
-  const d=await api('/api/product/'+id);
-  PR.id=id;PR.mat='';PR.edit=false;PR.stale=false;PR.rev=Number.isInteger(d.rev)?d.rev:0;
+  if(!id){PR.id=null;PR.doc=null;PR.ro=null;renderProducts();roUI();beat();return}
+  const d=await api('/api/product/'+id),moved=id!==PR.id;if(moved)PR.ro=null;
+  PR.id=id;PR.mat=moved?'':PR.mat;PR.edit=false;PR.stale=false;PR.rev=Number.isInteger(d.rev)?d.rev:0;
   PR.doc={name:String(d.name||(prodIdx().find(x=>x.id===id)||{}).name||'Produto'),uid:Math.max(0,num(d.uid,0)),files:Array.isArray(d.files)?d.files:[],createdAt:d.createdAt||'',
     params:Array.isArray(d.params)?d.params:undefined,variants:Array.isArray(d.variants)?d.variants:undefined,origin:d.origin&&typeof d.origin==='object'?d.origin:undefined,
     parts:(Array.isArray(d.parts)?d.parts:[]).map(p=>({...normPart(p),mirror:!!p.mirror,rot:PROD_ROT.some(r=>r[0]===p.rot)?p.rot:'auto',gap:p.gap==null?null:Math.max(0,num(p.gap,0)),mar:p.mar==null?null:Math.max(0,num(p.mar,0))}))};
-  PR.sent=JSON.stringify(prodPayload());renderProducts()}
+  PR.sent=JSON.stringify(prodPayload());renderProducts();if(moved){roUI();beat()}}
 function renderProducts(){const home=!PR.id;$('#prodHome').hidden=!home;$('#prodDetail').hidden=home;
   const L=prodIdx(),dt=v=>{const d=new Date(v);return isNaN(d)?'':d.toLocaleDateString('pt-BR')};
   $('#prodCount').textContent=L.length?L.length+' no total':'';
@@ -1773,7 +1806,7 @@ function renderProducts(){const home=!PR.id;$('#prodHome').hidden=!home;$('#prod
   renderProduct()}
 function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),ro=PR.edit?'':' disabled';
   if(document.activeElement!==$('#prodName'))$('#prodName').value=d.name;
-  $('#prodEdit').checked=PR.edit;$('#prodLock').hidden=PR.edit;$('#prodName').readOnly=!PR.edit;$('#prodImport').disabled=!PR.edit;$('#prodDetail').classList.toggle('locked',!PR.edit);
+  $('#prodEdit').checked=PR.edit;$('#prodEdit').disabled=!!PR.ro;$('#prodLock').hidden=PR.edit;$('#prodName').readOnly=!PR.edit;$('#prodImport').disabled=!PR.edit;$('#prodDetail').classList.toggle('locked',!PR.edit);
   $('#prodInfo').textContent=P.length+' peça(s) · '+un+' unidade(s)';
   // visualização por material: filtro no topo e um bloco por material · espessura (os dados não mudam)
   const groups=new Map();for(const p of P){const k=matKey(p);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
@@ -2089,6 +2122,7 @@ const PART_GEO=['rings','w','h','A','holes','pk','sketch','geo','src'];   // o q
 function withGeo(old,q){const n={};for(const[k,v]of Object.entries(old))if(!PART_GEO.includes(k))n[k]=v;
   for(const k of PART_GEO)if(q[k]!=null)n[k]=q[k];n.sig=partSig(n);return normPart(n)}
 async function openPartEditor(id){const E=window.PartEditor;if(!E){toast('O editor de peças ainda está carregando.','bad');return}
+  if(PR.ro){toast('Produto em edição no '+PR.ro+': o editor de peças só abre depois de Assumir edição.','bad');return}
   await prodFlush();const pid=PR.id;if(!PR.doc||!PR.doc.parts.some(p=>p.id===id))return;
   E.open({product:JSON.parse(JSON.stringify({id:pid,rev:PR.rev,...prodPayload()})),partId:id,calc:{makeParts,partSig},
     onSave:x=>editorSave(pid,id,x||{}),
@@ -2134,7 +2168,7 @@ async function editorSave(pid,id,{part,params,variants,rebuilt}){
   if(variants)PR.doc.variants=variants.map(v=>{const o=(oldVar||[]).find(x=>x.id===String(v&&v.id));return{id:String(v&&v.id),name:String(v&&v.name||v&&v.id||''),set:{...(v&&v.set||{})},...(o&&o.product?{product:o.product}:{})}});
   clearTimeout(PR.t);
   try{await prodSave()}catch(e){PR.doc.parts=oldParts;PR.doc.params=oldParams;PR.doc.variants=oldVar;   // recusado: a tela volta ao gravado
-    if(e.status===409){PR.stale=true;throw Error('O produto mudou em outra janela: nada foi gravado. Feche o editor para recarregar o produto.')}
+    if(e.status===409&&!/^Em edição/.test(e.message)){PR.stale=true;throw Error('O produto mudou em outra janela: nada foi gravado. Feche o editor para recarregar o produto.')}
     throw e}
   prodSyncIdx();renderProduct();setSaved('salvo','ok');hist('product.part_edit',{id:pid,part:id,name:PR.doc.parts[i].name});
   if(S.parts.some(p=>p.product===pid))checkProdStale();
@@ -2203,3 +2237,46 @@ const gridFor=n=>n<=1?[1,1]:n<=2?[1,2]:n<=4?[2,2]:n<=6?[2,3]:[2,4];   // a folha
 function pdfPer(){const v=$('#pdfPer').value;if(v!=='auto')return PER_GRID[+v]?+v:1;
   const L=[];for(const k in S.res||{})for(const sh of S.res[k].sheets)L.push(new Set(sh.placed.map(q=>pdfSimple()?(q.it.product||q.it.name):q.it.id)).size);
   const n=L.length,leg=Math.max(0,...L);if(pdfSimple())return 8;if(n<=1)return 1;if(n<=2)return 2;if(n<=4)return 4;if(n<=6||leg>3)return 6;return 8}
+
+/* ---------- vários aparelhos: trava de edição e mudanças dos outros (POST /api/presence a cada 5 s, só com a aba visível) ----------
+   hold = documento da tela (projeto nas telas de encaixe, produto aberto em Produtos); em só leitura vai só
+   watch e a faixa oferece Assumir edição (take). Sem resposta: "reconectando…"; o pedido seguinte refaz a trava. */
+const NO_PROJ=['produtos','planejamento','presets'];
+function curDoc(){const v=mainEl.dataset.view;if(v==='produtos')return PR.id?{kind:'product',id:PR.id}:null;return!NO_PROJ.includes(v)&&S.projectId?{kind:'project',id:S.projectId}:null}
+const docRO=d=>d&&(d.kind==='product'?PR.ro:S.readonly);
+function roUI(){const who=docRO(curDoc());$('#roBar').hidden=!who;if(who)$('#roWho').textContent='Em edição no '+who;document.body.classList.toggle('readonly',!!S.readonly)}
+/* who vem do servidor e vai só por textContent; lost: esta aba editava e outro aparelho assumiu */
+function roSet(k,who,lost){const was=k==='product'?PR.ro:S.readonly;
+  if(k==='product'){PR.ro=who||null;if(who)PR.edit=false;if(PR.doc)renderProduct()}else S.readonly=who||false;
+  if(who&&!was&&lost)toast(who+' assumiu a edição: o que não foi gravado fica só neste aparelho; aqui agora é só leitura.','bad');roUI()}
+/* 409 Em edição numa gravação: só leitura; "assumiu" só se esta aba tinha a trava (no primeiro carregamento nunca) */
+function roLost(key,msg){const k=key.split(':')[0],who=msg.replace(/^Em edição:\s*/,'')||'outro aparelho',lost=LK.had===key;
+  roSet(k,who,lost);if(!lost)toast('Em edição no '+who+': o que não foi gravado fica só neste aparelho.','bad');LK.had='';LK.last=''}
+const dirty=d=>d.kind==='product'?JSON.stringify(prodPayload())!==PR.sent:!!pending()||NEST.busy;
+const reloadDoc=d=>(d.kind==='product'?openProduct(d.id):openProject(d.id)).catch(e=>toast(e.message,'bad'));
+function redrawStore(){renderCore();renderPresets();const v=mainEl.dataset.view;if(v==='produtos')renderProducts();else if(v==='planejamento')renderPlan()}
+const LK={off:false,take:false,last:'',had:'',chk:false,seen:{}};   // had: doc cuja trava esta aba tinha; chk: conferir o doc no próximo pedido
+let hbP=null,hbAgain=false;
+/* um pedido por vez; quem chama durante um pedido ganha outro logo depois (trava nova não espera 5 s) */
+function beat(){if(hbP){hbAgain=true;return hbP}hbP=beat0().catch(()=>{}).finally(()=>{hbP=null;if(hbAgain){hbAgain=false;beat()}});return hbP}
+async function beat0(){if(!S.ready)return;
+  const d=curDoc(),key=d?d.kind+':'+d.id:'',ro=docRO(d),take=LK.take&&!!ro;LK.take=false;
+  const hold=d;   // em só leitura também: o servidor decide e, livre, a aba assume sozinha
+  if(LK.last&&LK.last!==key)await(LK.last.startsWith('product:')?prodFlush():flush()).catch(()=>{});   // grava antes de soltar a trava
+  let r;try{const q=await fetch('/api/presence',{method:'POST',headers:{'X-Tab':TAB},body:JSON.stringify({tab:TAB,hold,take,watch:d})});if(!q.ok)throw Error(q.status);r=await q.json()}
+  catch(e){if(take)LK.take=true;LK.off=true;LK.chk=true;setSaved('reconectando…','bad');return}
+  LK.last=d&&hold?key:'';
+  if(LK.off){LK.off=false;setSaved('reconectado','ok');if(pending())autosave()}
+  if(Number.isInteger(r.rev)&&r.rev!==S.store.rev&&!pending()){const s=await api('/api/store').catch(()=>null);if(s&&!pending()&&absorb(s))redrawStore()}
+  const now=curDoc();if(!d||!now||now.kind!==d.kind||now.id!==d.id){roUI();return}   // a tela mudou no meio: o próximo pedido resolve
+  const h=r.hold||{},fresh=LK.had!==key||LK.chk;LK.chk=false;
+  if(hold){if(h.ok===false){roSet(d.kind,String(h.who||'outro aparelho'),LK.had===key);LK.had='';LK.last=''}
+    else{LK.had=key;if(ro){await reloadDoc(d);roSet(d.kind,null)}}}   // assumiu: recarrega ainda em só leitura, depois libera
+  /* doc mudou no servidor: em só leitura sempre recarrega; editando, só ao pegar a trava de novo (enquanto ela vale ninguém mais grava) */
+  const w=r.watchRev,rev=d.kind==='product'?PR.rev:S.projRev;
+  if(Number.isInteger(w)&&w!==rev&&w!==LK.seen[key]&&(docRO(d)||fresh&&!dirty(d))){LK.seen[key]=w;await reloadDoc(d)}
+  roUI()}
+setInterval(()=>{if(document.visibilityState==='visible')beat()},5000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')beat();else LK.chk=true});   // escondida a trava pode vencer: ao voltar confere o doc
+$('#roTake').onclick=()=>{LK.take=true;beat()};
+addEventListener('pagehide',()=>keep('/api/presence',JSON.stringify({tab:TAB,hold:null,take:false,watch:null})));   // depois das gravações de saída

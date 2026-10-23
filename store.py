@@ -166,36 +166,134 @@ def _write(doc: dict) -> None:
     atomic_write(data_dir() / "store.json", json.dumps(doc, ensure_ascii=False))
 
 
+def _check_editable(patch: dict) -> None:
+    """Validação comum de save() e save_ops(). Limpa o esboço das chapas no próprio patch."""
+    if not isinstance(patch, dict):
+        raise ValueError("Alteração inválida: esperado um objeto.")
+    for key in EDITABLE:
+        # tipo errado aqui quebraria a página no próximo carregamento
+        want = dict if key == "settings" else list
+        if key in patch and not isinstance(patch[key], want):
+            raise ValueError("Campo '%s' inválido: esperado %s." % (key, "objeto" if want is dict else "lista"))
+    if "library" in patch:
+        for it in patch["library"]:
+            if not isinstance(it, dict):
+                raise ValueError("Biblioteca inválida: esperado objeto.")
+            check_id(it.get("id"))
+            _text(it.get("name"), "Nome da peça-modelo", 120)
+    for sh in (patch.get("settings") or {}).get("sheets") or []:
+        # chapa desenhada no editor de peças guarda o esboço: mesma validação do esboço de produto
+        if isinstance(sh, dict) and "sketch" in sh:
+            sh["sketch"] = validate_sketch(sh["sketch"])
+            sh["params"] = validate_params(sh.get("params") or [])
+
+
 def save(patch: dict, base_rev: int) -> dict:
     """Aplica só as chaves editáveis. Histórico e exportações só crescem pelo servidor (log)."""
     with LOCK:
         doc = load()
         if int(base_rev) != doc["rev"]:
             raise Conflict("Os dados mudaram em outra janela. Recarregue a página.")
-        if not isinstance(patch, dict):
-            raise ValueError("Alteração inválida: esperado um objeto.")
-        for key in EDITABLE:
-            # tipo errado aqui quebraria a página no próximo carregamento
-            want = dict if key == "settings" else list
-            if key in patch and not isinstance(patch[key], want):
-                raise ValueError("Campo '%s' inválido: esperado %s." % (key, "objeto" if want is dict else "lista"))
-        if "library" in patch:
-            for it in patch["library"]:
-                if not isinstance(it, dict):
-                    raise ValueError("Biblioteca inválida: esperado objeto.")
-                check_id(it.get("id"))
-                _text(it.get("name"), "Nome da peça-modelo", 120)
-        for sh in (patch.get("settings") or {}).get("sheets") or []:
-            # chapa desenhada no editor de peças guarda o esboço: mesma validação do esboço de produto
-            if isinstance(sh, dict) and "sketch" in sh:
-                sh["sketch"] = validate_sketch(sh["sketch"])
-                sh["params"] = validate_params(sh.get("params") or [])
+        _check_editable(patch)
         for key in EDITABLE:
             if key in patch:
                 doc[key] = patch[key]
         doc["rev"] += 1
         _write(doc)
         return {"rev": doc["rev"]}
+
+
+ITEM_KEYS = ("projects", "products", "plans", "models", "library")   # listas de itens com "id"
+
+
+def _item_id(v) -> str:
+    if not isinstance(v, str) or not 0 < len(v) <= 200:
+        raise ValueError("Item sem identificador.")
+    return v
+
+
+def save_ops(ops: dict) -> dict:
+    """Gravação por item (vários aparelhos ao mesmo tempo). Merge de três vias: aplica se o atual é a `base`
+    que o cliente viu, ignora se já é o novo, e senão fica o atual e o item volta em `conflicts`.
+    `rev` só conta mudanças: não recusa nada.
+    ops: {"<lista>": {"upsert": [{item, base}], "remove": [{id, base}]}, "presets": {list, base}, "settings": {set}}."""
+    if not isinstance(ops, dict):
+        raise ValueError("Alteração inválida: esperado um objeto.")
+    for key in ITEM_KEYS:
+        op = ops.get(key)
+        if op is None:
+            continue
+        if not isinstance(op, dict) or not isinstance(op.get("upsert", []), list) or not isinstance(op.get("remove", []), list):
+            raise ValueError("Alteração de '%s' inválida." % key)
+        for u in op.get("upsert", []):
+            if not isinstance(u, dict) or not isinstance(u.get("item"), dict):
+                raise ValueError("Alteração de '%s' inválida: esperado item." % key)
+            _item_id(u["item"].get("id"))
+        for r in op.get("remove", []):
+            if not isinstance(r, dict):
+                raise ValueError("Remoção de '%s' inválida." % key)
+            _item_id(r.get("id"))
+        _check_editable({key: [u["item"] for u in op.get("upsert", [])]})
+    presets, settings = ops.get("presets"), ops.get("settings")
+    if presets is not None and not (isinstance(presets, dict) and isinstance(presets.get("list"), list)):
+        raise ValueError("Presets inválidos: esperado lista.")
+    if settings is not None:
+        if not isinstance(settings, dict) or not isinstance(settings.get("set"), dict) \
+                or not isinstance(settings.get("base", {}), dict):
+            raise ValueError("Configurações inválidas: esperado objeto.")
+        _check_editable({"settings": settings["set"]})
+    with LOCK:
+        doc = load()
+        conflicts, changed = [], False
+        for key in ITEM_KEYS:
+            op = ops.get(key)
+            if op is None:
+                continue
+            items = doc[key]
+            for u in op.get("upsert", []):
+                item, base = u["item"], u.get("base")
+                at = next((i for i, it in enumerate(items) if isinstance(it, dict) and it.get("id") == item["id"]), None)
+                cur = items[at] if at is not None else None
+                if cur == item:
+                    continue
+                if cur != base:
+                    conflicts.append({"key": key, "id": item["id"]})
+                    continue
+                if at is None:
+                    items.append(item)
+                else:
+                    items[at] = item
+                changed = True
+            for r in op.get("remove", []):
+                at = next((i for i, it in enumerate(items) if isinstance(it, dict) and it.get("id") == r["id"]), None)
+                if at is None:
+                    continue  # já removido por outro aparelho
+                if items[at] != r.get("base"):
+                    conflicts.append({"key": key, "id": r["id"]})
+                    continue
+                del items[at]
+                changed = True
+        if presets is not None and doc["presets"] != presets["list"]:
+            if doc["presets"] != presets.get("base"):
+                conflicts.append({"key": "presets", "id": None})
+            else:
+                doc["presets"], changed = presets["list"], True
+        if settings is not None:
+            # subchave a subchave; com base, merge de três vias (sheets é lista inteira: um aparelho apagaria o
+            # do outro). Sem base (aba antiga), a última gravação vale.
+            base = settings.get("base", {})
+            for sub, value in settings["set"].items():
+                cur = doc["settings"].get(sub)
+                if cur == value:
+                    continue
+                if sub in base and cur != base[sub]:
+                    conflicts.append({"key": "settings", "id": sub})
+                    continue
+                doc["settings"][sub], changed = value, True
+        if changed:
+            doc["rev"] += 1
+            _write(doc)
+        return {"rev": doc["rev"], "store": {k: doc[k] for k in EDITABLE}, "conflicts": conflicts}
 
 
 def log(kind: str, detail: dict | None = None, project: str = "") -> dict:

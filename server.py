@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -40,7 +41,7 @@ POOL = None
 
 # Acesso pela rede (data/rede.json). Fora da máquina tudo exige o PIN; a própria máquina entra direto.
 NET_ON = False          # estado em uso: só muda ao religar o servidor (é ele que escolhe a interface)
-SESSIONS: dict = {}     # cookie -> validade
+SESSIONS: dict = {}     # sha256 do cookie -> validade; cópia em data/sessoes.json (nunca o cookie)
 FAILS: dict = {}        # IP -> [erros, bloqueado até]
 NET_LOCK = threading.RLock()
 SESSION_DAYS = 30
@@ -96,8 +97,30 @@ def net_save(on=None, new_pin: bool = False) -> dict:
         if new_pin:
             cfg["pin"] = "%06d" % secrets.randbelow(10**6)
             SESSIONS.clear()  # PIN novo derruba quem entrou com o antigo
+            _sessions_write()
         store.atomic_write(_net_path(), json.dumps(cfg))
     return cfg
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _sessions_write() -> None:
+    """Chamar dentro de NET_LOCK. Só o hash: quem lê o arquivo não consegue entrar com ele."""
+    store.atomic_write(store.data_dir() / "sessoes.json", json.dumps(SESSIONS))
+
+
+def sessions_load() -> None:
+    """Sessões do PIN sobrevivem ao reinício do servidor; arquivo ruim = ninguém logado."""
+    with NET_LOCK:
+        try:
+            raw = json.loads((store.data_dir() / "sessoes.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(raw, dict):
+            SESSIONS.update({h: float(exp) for h, exp in raw.items() if isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h)
+                             and isinstance(exp, (int, float)) and not isinstance(exp, bool) and exp > time.time()})
 
 
 def lan_addresses() -> list:
@@ -126,7 +149,8 @@ def check_pin(ip: str, pin: str, now: float | None = None) -> str | None:
         if len(SESSIONS) >= 200:  # teto: descarta a sessão mais antiga
             del SESSIONS[min(SESSIONS, key=SESSIONS.get)]
         token = secrets.token_urlsafe(32)
-        SESSIONS[token] = now + SESSION_DAYS * 86400
+        SESSIONS[_token_hash(token)] = now + SESSION_DAYS * 86400
+        _sessions_write()
         return token
 
 
@@ -135,7 +159,7 @@ def session_ok(cookie_header: str | None) -> bool:
         name, _, value = part.strip().partition("=")
         if name == COOKIE and value:
             with NET_LOCK:
-                exp = SESSIONS.get(value)
+                exp = SESSIONS.get(_token_hash(value))
             return exp is not None and exp > time.time()
     return False
 
@@ -144,6 +168,98 @@ def session_ok(cookie_header: str | None) -> bool:
 # marca o pedido como remoto (PIN obrigatório); só domínios *.trycloudflare.com, que não apontam para cá.
 DOC = re.compile(r"^/api/(project|product|plan|part)/([^/]+)(/delete)?$")   # arquivo de projeto ou de produto
 TUNNEL_HOST = re.compile(r"^[a-z0-9-]+\.trycloudflare\.com$")
+
+
+# Presença e trava de edição (vários aparelhos): um edita o projeto/produto, os outros só veem.
+# Só na memória: reiniciar o servidor solta tudo, e aí vale a rev de sempre.
+LEASE_TTL = 20.0        # segundos sem heartbeat até a trava cair
+LEASES: dict = {}       # (kind, id) -> {"tab", "who", "until"}
+LEASE_LOCK = threading.Lock()   # nunca segurado junto com store.LOCK (sem deadlock)
+DOC_REVS: dict = {}     # (kind, id) -> rev, para o watchRev sem abrir o arquivo a cada poll
+TAB_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+DEVICES = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "celular Android"), ("Windows", "computador Windows"),
+           ("Macintosh", "Mac"), ("Linux", "computador Linux"))
+
+
+def doc_key(obj) -> tuple | None:
+    """{kind, id} do cliente conferido; None = nenhum. Levanta ValueError se inválido."""
+    if obj is None:
+        return None
+    if not isinstance(obj, dict):
+        raise ValueError("Documento inválido.")
+    kind, pid = obj.get("kind"), obj.get("id")
+    if kind not in store.KINDS:
+        raise ValueError("Tipo de documento inválido.")
+    return kind, store.check_id(pid)
+
+
+def lease(tab: str, hold, take: bool, who: str, now: float | None = None) -> dict:
+    """Pede ou renova a trava de `hold` para a aba. Cada aba tem uma trava só: as outras dela são soltas."""
+    now = time.time() if now is None else now
+    with LEASE_LOCK:
+        for k in [k for k, v in LEASES.items() if v["until"] <= now or (v["tab"] == tab and k != hold)]:
+            del LEASES[k]
+        if hold is None:
+            return {"ok": True}
+        cur = LEASES.get(hold)
+        if cur and cur["tab"] != tab and not take:
+            return {"ok": False, "who": cur["who"]}
+        if cur is None and len(LEASES) >= 1000:   # teto: aba inventada em massa não enche a memória
+            return {"ok": False, "who": "limite de aparelhos"}
+        LEASES[hold] = {"tab": tab, "who": who, "until": now + LEASE_TTL}
+        return {"ok": True}
+
+
+def lease_owner(key: tuple, tab: str | None, now: float | None = None) -> str | None:
+    """Quem trava o documento contra esta aba. Sem X-Tab (aba de antes da trava) segue só a rev."""
+    if not tab:
+        return None
+    now = time.time() if now is None else now
+    with LEASE_LOCK:
+        cur = LEASES.get(key)
+        return cur["who"] if cur and cur["until"] > now and cur["tab"] != tab else None
+
+
+def doc_rev(key: tuple):
+    rev = DOC_REVS.get(key)
+    if rev is None:
+        try:
+            rev = store.load_project(key[1], key[0]).get("rev", 0)   # lido uma vez; depois vem da gravação
+        except ValueError:
+            return None
+        if rev:   # documento que não existe não entra: id inventado não enche o dicionário
+            rev = DOC_REVS.setdefault(key, rev)
+    return rev
+
+
+def set_doc_rev(key: tuple, rev) -> None:
+    with LEASE_LOCK:
+        if rev is None:
+            DOC_REVS.pop(key, None)
+        elif isinstance(rev, int):
+            DOC_REVS[key] = max(rev, DOC_REVS.get(key) or 0)   # duas gravações seguidas podem chegar fora de ordem
+
+
+_REV_CACHE: dict = {}
+
+
+def cached_rev(path: Path):
+    """Campo "rev" de um JSON, relido só quando o arquivo muda: o poll de presença vem a cada 5 s de cada aba."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    stamp = (st.st_mtime_ns, st.st_size)
+    hit = _REV_CACHE.get(path)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    try:
+        rev = json.loads(path.read_text(encoding="utf-8")).get("rev")
+    except (OSError, ValueError, AttributeError):
+        return hit[1] if hit else None   # gravação no meio (Windows) ou arquivo ruim: o próximo poll lê de novo
+    rev = rev if isinstance(rev, int) and not isinstance(rev, bool) else None
+    _REV_CACHE[path] = (stamp, rev)
+    return rev
 
 
 def ip_host(host: str, port: int) -> bool:
@@ -320,6 +436,18 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError:
             return True
 
+    def _who(self) -> str:
+        """Nome do aparelho na faixa "Em edição": montado aqui, nunca vindo do cliente."""
+        if not self._remote():
+            return "computador principal"
+        ua = self.headers.get("User-Agent") or ""
+        name = next((n for key, n in DEVICES if key in ua), "aparelho")
+        try:
+            ip = str(ipaddress.ip_address(self._client_ip()))   # Cf-Connecting-Ip é cabeçalho: só IP de verdade aparece
+        except ValueError:
+            return name
+        return "%s (%s)" % (name, ip)
+
     def _auth_ok(self) -> bool:
         """Quem vem da rede precisa da sessão aberta com o PIN; sem ela, a página de entrada."""
         if not self._remote():
@@ -423,6 +551,18 @@ class Handler(SimpleHTTPRequestHandler):
         if self._static():
             super().do_GET()
 
+    def _why(self, exc: Exception, motor: bool = False) -> str:
+        """Texto da exceção só quando é de validação; o resto pode trazer caminhos e mensagens do sistema."""
+        if isinstance(exc, (ValueError, KeyError, TypeError)) or isinstance(getattr(exc, "status", None), int):
+            return str(exc)
+        if motor and isinstance(exc, RuntimeError) and not isinstance(exc, RecursionError):
+            # o motor explica por que o encaixe falhou; só a 1ª linha, para não despejar o stderr inteiro
+            print("[erro] %s %s: %r" % (self.command, self.path.split("?", 1)[0], exc), file=sys.stderr)
+            return (str(exc).strip().splitlines() or [""])[0][:200]
+        print("[erro] %s %s: %r" % (self.command, self.path.split("?", 1)[0], exc), file=sys.stderr)
+        _file_log().error("%s %s: %r", self.command, self.path.split("?", 1)[0], exc)
+        return "erro interno do servidor (detalhe no registro)"
+
     def _fail(self, status: int, message: str) -> None:
         body = message.encode("utf-8")
         if status >= 400:
@@ -477,7 +617,7 @@ class Handler(SimpleHTTPRequestHandler):
                 body = json.loads(data.decode("utf-8") or "{}")
                 cfg = net_save(body["on"] if isinstance(body.get("on"), bool) else None, body.get("newpin") is True)
             except (ValueError, AttributeError, OSError) as exc:
-                return self._fail(400, "Falha ao gravar: %s" % exc)
+                return self._fail(400, "Falha ao gravar: %s" % self._why(exc))
             return self._json({"on": cfg["on"], "pin": cfg["pin"], "active": NET_ON})
         if path == "/api/dwg":
             name = self.headers.get("X-Filename", "peca.dwg")
@@ -492,7 +632,7 @@ class Handler(SimpleHTTPRequestHandler):
                 raw = json.dumps(engine.nest_all(json.loads(data.decode("utf-8")), POOL, WORKERS)).encode("utf-8")
                 mime = "application/json; charset=utf-8"
             except Exception as exc:
-                self._fail(400, "Falha no encaixe: %s" % exc)
+                self._fail(400, "Falha no encaixe: %s" % self._why(exc, motor=True))
                 return
         elif path == "/api/nest/start":
             # encaixe como tarefa: a página acompanha a prévia por /api/nest/poll/<id>
@@ -501,7 +641,7 @@ class Handler(SimpleHTTPRequestHandler):
             except engine.Busy as exc:
                 self._fail(429, str(exc))
             except Exception as exc:
-                self._fail(400, "Falha no encaixe: %s" % exc)
+                self._fail(400, "Falha no encaixe: %s" % self._why(exc, motor=True))
             return
         elif path.startswith("/api/nest/stop/"):
             job = engine.get(path.rsplit("/", 1)[1])
@@ -511,38 +651,59 @@ class Handler(SimpleHTTPRequestHandler):
                 job.stop()
                 self._json({"ok": True})
             return
+        elif path == "/api/presence":
+            # heartbeat da trava + aviso de mudança; POST porque renova a trava (Origin e PIN conferidos acima)
+            try:
+                body = json.loads(data.decode("utf-8"))
+                tab = body.get("tab")
+                if not isinstance(tab, str) or not TAB_RE.match(tab):
+                    raise ValueError("Aba inválida.")
+                hold, watch = doc_key(body.get("hold")), doc_key(body.get("watch"))
+            except (ValueError, AttributeError, UnicodeError) as exc:
+                return self._fail(400, str(exc) or "Pedido inválido.")
+            rev = cached_rev(store.data_dir() / "store.json")
+            return self._json({"rev": rev or 0, "hold": lease(tab, hold, body.get("take") is True, self._who()),
+                               "watchRev": doc_rev(watch) if watch else None})
         elif path == "/api/store":
             try:
                 body = json.loads(data.decode("utf-8"))
+                if "ops" in body:   # formato novo, por item; {rev, patch} segue para abas antigas
+                    return self._json(store.save_ops(body["ops"]))
                 self._json(store.save(body.get("patch", {}), body.get("rev", -1)))
             except store.Conflict as exc:
                 self._fail(409, str(exc))
             except Exception as exc:
-                self._fail(400, "Falha ao gravar: %s" % exc)
-            return
-        elif DOC.match(path) and DOC.match(path).group(3):
-            try:
-                self._json({"ok": True, "file": store.delete_project(DOC.match(path).group(2), DOC.match(path).group(1))})
-            except Exception as exc:
-                self._fail(400, "Falha ao excluir o projeto: %s" % exc)
+                self._fail(400, "Falha ao gravar: %s" % self._why(exc))
             return
         elif DOC.match(path):
+            key = DOC.match(path).group(1, 2)
+            who = lease_owner(key, self.headers.get("X-Tab"))
+            if who:
+                return self._fail(409, "Em edição: %s. Peça para assumir a edição." % who)
+            if DOC.match(path).group(3):
+                try:
+                    self._json({"ok": True, "file": store.delete_project(key[1], key[0])})
+                    set_doc_rev(key, None)
+                except Exception as exc:
+                    self._fail(400, "Falha ao excluir o projeto: %s" % self._why(exc))
+                return
             try:
-                rev = store.save_project(DOC.match(path).group(2), json.loads(data.decode("utf-8")), DOC.match(path).group(1))
+                rev = store.save_project(key[1], json.loads(data.decode("utf-8")), key[0])
+                set_doc_rev(key, rev)
                 self._json(dict(ok=True, rev=rev) if isinstance(rev, int) else {"ok": True})
             except store.Conflict as exc:
                 self._fail(409, str(exc))
             except RecursionError:
                 self._fail(400, "Falha ao gravar o projeto: dados aninhados demais.")
             except Exception as exc:
-                self._fail(400, "Falha ao gravar o projeto: %s" % exc)
+                self._fail(400, "Falha ao gravar o projeto: %s" % self._why(exc))
             return
         elif path == "/api/history":
             try:
                 body = json.loads(data.decode("utf-8"))
                 self._json(store.log(body.get("kind", ""), body.get("detail"), body.get("project", "")))
             except Exception as exc:
-                self._fail(400, str(exc))
+                self._fail(400, self._why(exc))
             return
         elif path == "/api/eps":
             try:
@@ -555,7 +716,7 @@ class Handler(SimpleHTTPRequestHandler):
                     files.append({"name": item["name"], "eps": text, "check": eps.validate(text, sheet)})
                 self._json({"files": files})
             except Exception as exc:
-                self._fail(400, "Falha ao gerar o EPS: %s" % exc)
+                self._fail(400, "Falha ao gerar o EPS: %s" % self._why(exc))
             return
         elif path == "/api/dxf-dwg":
             try:
@@ -615,6 +776,7 @@ def main() -> None:
     global POOL, NET_ON
     os.chdir(ROOT)
     NET_ON = net_config()["on"]
+    sessions_load()
     try:
         server = Server(("0.0.0.0" if NET_ON else HOST, PORT), Handler)
     except OSError:

@@ -24,37 +24,42 @@ class EngineLimitsTests(unittest.TestCase):
         self.assertEqual(engine._limits({"workers": -5}, 1)["workers"], 1)
         self.assertEqual(engine._limits({}, 10 ** 6)["workers"], cpus)
 
-    def test_third_job_is_busy_and_status_is_strict_json(self):
+    def test_third_job_queues_and_status_is_strict_json(self):
         gate = threading.Event()
 
         def slow(payload, pool, workers, stop_file=None):  # segura o encaixe até o teste liberar
             gate.wait(10)
             return {}
 
-        with mock.patch.object(engine, "find_motor", return_value=None), \
-                mock.patch.object(engine, "_python", slow):
+        with mock.patch.object(engine, "find_motor", return_value=None),                 mock.patch.object(engine, "_python", slow):
             a = engine.start({"seconds": 1, "groups": {}})
             b = engine.start({"seconds": 1, "groups": {}})
+            jobs = [a, b]
             try:
-                with self.assertRaises(engine.Busy):
+                c = engine.start({"seconds": 1, "groups": {}})  # com 2 rodando, o 3º espera na fila
+                jobs.append(c)
+                self.assertEqual(c.status()["queued"], 1)
+                for _ in range(engine.MAX_QUEUED - 1):
+                    jobs.append(engine.start({"seconds": 1, "groups": {}}))
+                with self.assertRaises(engine.Busy):  # 2 rodando + 6 na fila: o 9º é recusado
                     engine.start({"seconds": 1, "groups": {}})
-                for job in (a, b):
+                for job in jobs:
                     st = job.status()
                     json.dumps(st, allow_nan=False)  # nunca Infinity/NaN
                     self.assertFalse(st["done"])
                     self.assertEqual(st["seconds"], 1.0)
             finally:
-                for job in (a, b):
+                for job in jobs:
                     job.stop()
                 gate.set()
             for _ in range(100):
-                if a.ended and b.ended:
+                if all(j.ended for j in jobs):
                     break
                 threading.Event().wait(0.05)
-            self.assertTrue(a.ended and b.ended)
-            c = engine.start({"seconds": 1, "groups": {}})  # com os dois terminados, volta a aceitar
-            c.stop()
-        for job in (a, b):
+            self.assertTrue(all(j.ended for j in jobs))
+            d = engine.start({"seconds": 1, "groups": {}})  # com todos terminados, volta a aceitar
+            d.stop()
+        for job in jobs:
             json.dumps(job.status(), allow_nan=False)
 
     def test_many_groups_stay_near_requested_seconds(self):
