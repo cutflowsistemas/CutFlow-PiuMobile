@@ -1692,7 +1692,6 @@ function showView(v,toggle){
   if(v==='encaixe'&&changed)checkProdStale();
   if(bd&&changed){bd.classList.add('enter');clearTimeout(bd._t);bd._t=setTimeout(()=>bd.classList.remove('enter'),900)}
   if(v==='presets'){prefillPreset();loadNet()}
-  if(v==='cnc')renderCnc();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
   mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same);
   $('#go').classList.toggle('pri',v==='encaixe'||v==='export');
@@ -1723,97 +1722,6 @@ $('#stage').addEventListener('wheel',e=>{if(!e.ctrlKey)return;const cv=e.target.
   setZoom(zf*Math.pow(1.0015,-e.deltaY));
   cv.scrollLeft=fx*cv.scrollWidth-mx;cv.scrollTop=fy*cv.scrollHeight-my},{passive:false});
 setZoom(1);
-
-/* ---------- Usinagem CNC (no estilo Aspire/Alphacam: ferramentas, estratégia e pós-processador) ---------- */
-const CAM_POST={name:'NCStudio (mm)',ext:'nc',header:'G90 G17 G21 G40 G49 G80\nG0 Z{SAFEZ}',toolchange:'T{T} M06\nS{RPM} M03',spindle:'S{RPM} M03',footer:'G0 Z{SAFEZ}\nM05\nG0 X{HOMEX} Y{HOMEY}\nM30',comments:false};
-const CAM_DEF={machine:{atc:false,zero:'topo',safe:15,over:0.2,rapid:12000,home_x:0,home_y:0},post:CAM_POST,
-  tools:[{id:'t1',name:'Fresa reta 6 mm',kind:'fresa',dia:6,num:1,rpm:18000,feed:6000,plunge:1500,step:6,stepover:40,flutes:2},
-         {id:'t2',name:'Broca 5 mm',kind:'broca',dia:5,num:2,rpm:12000,feed:2000,plunge:1200,step:20,stepover:40,flutes:2}],
-  strategy:{profile_tool:'t1',pocket_tool:'t1',dir:'climb',ramp:40,small_first:true,drill:true,peck:0,tabs:true,tab_cm2:150,tab_count:2,tab_w:6,tab_h:2}};
-const CNC={tool:null,group:'',sheet:0,res:null,t:null,run:0};
-function camCfg(){const st=S.store.settings;if(!st.cam||typeof st.cam!=='object')st.cam=JSON.parse(JSON.stringify(CAM_DEF));const c=st.cam;
-  for(const k of['machine','post','strategy'])c[k]={...CAM_DEF[k],...(c[k]||{})};if(!Array.isArray(c.tools))c.tools=JSON.parse(JSON.stringify(CAM_DEF.tools));return c}
-const camGet=(o,path)=>path.split('.').reduce((a,k)=>a==null?a:a[k],o);
-function camSet(o,path,v){const ks=path.split('.'),last=ks.pop();ks.reduce((a,k)=>a[k],o)[last]=v}
-function camPayloadCfg(){const c=camCfg();return{...c,strategy:{...c.strategy,tab_area:(+c.strategy.tab_cm2||0)*100}}}
-function renderCncPanel(){const c=camCfg();
-  document.querySelectorAll('.c-tools').forEach(sel=>{sel.innerHTML=c.tools.map(t=>`<option value="${esc(t.id)}">T${esc(t.num)} · ${esc(t.name)}</option>`).join('')});
-  document.querySelectorAll('[data-cm]').forEach(el=>{const v=camGet(c,el.dataset.cm);if(el.type==='checkbox')el.checked=!!v;else if(el.hasAttribute('data-bool'))el.value=v?'1':'0';else el.value=v??''});
-  if(!c.tools.some(t=>t.id===CNC.tool))CNC.tool=c.tools[0]?.id||null;
-  $('#cTools').innerHTML=c.tools.map(t=>`<button type="button" class="tool-item ${t.id===CNC.tool?'on':''}" data-tool="${esc(t.id)}"><b class="tn">T${esc(t.num)}</b><span><b>${esc(t.name)}</b><small>${t.kind==='broca'?'Broca':'Fresa'} Ø${esc(t.dia)} mm · ${esc(t.rpm)} RPM · ${esc(t.feed)} mm/min</small></span></button>`).join('')||'<div class="msg">Nenhuma ferramenta. Crie uma.</div>';
-  const t=c.tools.find(x=>x.id===CNC.tool);$('#cToolEd').hidden=!t;$('#cToolDel').disabled=!t||c.tools.length<2;
-  if(t){document.querySelectorAll('[data-ct]').forEach(el=>{el.value=t[el.dataset.ct]??''});
-    const chip=t.feed/(t.rpm*(t.flutes||2));$('#cChip').textContent=`Carga por dente: ${chip.toFixed(3)} mm (avanço ÷ rotação ÷ cortes). Em MDF, fresas de 6 mm costumam trabalhar entre 0,10 e 0,25 mm.`}}
-function camChanged(){autosave();clearTimeout(CNC.t);CNC.t=setTimeout(()=>{if(mainEl.dataset.view==='cnc')camCalc()},500)}
-document.addEventListener('change',e=>{const el=e.target.closest('[data-cm]');if(!el)return;const c=camCfg();
-  const v=el.type==='checkbox'?el.checked:el.hasAttribute('data-bool')?el.value==='1':el.type==='number'?(el.value===''?0:+el.value):el.value;camSet(c,el.dataset.cm,v);renderCncPanel();camChanged()});
-document.addEventListener('change',e=>{const el=e.target.closest('[data-ct]');if(!el)return;const t=camCfg().tools.find(x=>x.id===CNC.tool);if(!t)return;
-  t[el.dataset.ct]=el.type==='number'?(el.value===''?0:+el.value):el.value;renderCncPanel();camChanged()});
-$('#cTools').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(!b)return;CNC.tool=b.dataset.tool;renderCncPanel()});
-$('#cToolNew').onclick=()=>{const c=camCfg(),id=nid('t'),num=Math.max(0,...c.tools.map(t=>+t.num||0))+1;c.tools.push({id,name:'Nova fresa',kind:'fresa',dia:6,num,rpm:18000,feed:5000,plunge:1500,step:6,stepover:40,flutes:2});CNC.tool=id;renderCncPanel();camChanged()};
-$('#cToolDel').onclick=async()=>{const c=camCfg(),t=c.tools.find(x=>x.id===CNC.tool);if(!t||c.tools.length<2)return;
-  if(!await ask('Excluir a ferramenta “'+t.name+'”?','Excluir',true))return;c.tools=c.tools.filter(x=>x!==t);
-  for(const k of['profile_tool','pocket_tool'])if(c.strategy[k]===t.id)c.strategy[k]=c.tools[0].id;CNC.tool=c.tools[0].id;renderCncPanel();camChanged()};
-$('#cPostReset').onclick=()=>{camCfg().post={...CAM_POST};renderCncPanel();camChanged()};
-function camKeys(){return S.res?Object.keys(S.res).filter(k=>S.res[k].sheets.length):[]}
-function camSheets(key,only){const g=S.groups[key],p=curProj(),[mat,thTxt]=key.split(' · '),th=parseFloat(thTxt),warns=[];
-  const list=S.res[key].sheets.map((sh,i)=>({i,sh})).filter(x=>only==null||x.i===only);
-  const q=sheetSeq(),sheets=list.map(({sh,i})=>({name:sheetFile(key,i,q),
-    w:g.w,h:g.h,th,parts:sh.placed.map(q=>{const pk=q.it.pk||[];if(pk.length&&q.mi)warns.push(q.it.name+': peça espelhada com rebaixo, o rebaixo sai do outro lado da chapa.');
-      const tp=pk.length?tf([q.it.rings[0],...pk.map(x=>x.r)],q.a,q.mi).rings.slice(1):[];
-      return{rings:q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y])),pockets:pk.map((x,k)=>({r:tp[k].map(([u,v])=>[u+q.x,v+q.y]),d:x.d,k:x.k}))}})}));
-  return{sheets,warns:[...new Set(warns)]}}
-function renderCnc(){const keys=camKeys();renderCncPanel();
-  if(!keys.includes(CNC.group))CNC.group=keys.includes(S.tab)?S.tab:keys[0]||'';
-  $('#cGroup').innerHTML=keys.map(k=>`<option ${k===CNC.group?'selected':''}>${esc(k)}</option>`).join('');
-  const n=CNC.group?S.res[CNC.group].sheets.length:0;if(CNC.sheet>=n)CNC.sheet=0;
-  $('#cSheet').innerHTML=Array.from({length:n},(_,i)=>`<option value="${i}" ${i===CNC.sheet?'selected':''}>Chapa ${i+1} de ${n}</option>`).join('');
-  $('#cCount').textContent=keys.length?keys.reduce((a,k)=>a+S.res[k].sheets.length,0)+' chapa(s)':'';
-  [$('#cGroup'),$('#cSheet'),$('#cCalc'),$('#cGen'),$('#cSim')].forEach(el=>{el.disabled=!keys.length});$('.cnc-legend').hidden=!keys.length;
-  if(!keys.length){$('#cPrev').innerHTML='<div class="board-empty"><b>Nada para usinar ainda.</b><span>Encaixe as peças primeiro; as chapas encaixadas aparecem aqui com os caminhos da fresa.</span><button type="button" class="pri" data-goto="encaixe">Ir para Encaixar</button></div>';
-    $('#cGroup').innerHTML='<option>Encaixe primeiro</option>';$('#cSheet').innerHTML='<option>—</option>';
-    $('#cStats').innerHTML='';$('#cWarn').innerHTML='';$('#cFiles').innerHTML='';$('#cMsg').textContent='Encaixe as peças para gerar os caminhos da fresa.';return}
-  camCalc()}
-async function camCalc(){if(!CNC.group||!S.res||!S.res[CNC.group])return;const run=++CNC.run,{sheets,warns}=camSheets(CNC.group,CNC.sheet);
-  $('#cMsg').className='msg';$('#cMsg').textContent='Calculando caminhos…';
-  let R;try{R=await api('/api/gcode',{cam:camPayloadCfg(),sheets})}catch(e){if(run!==CNC.run)return;$('#cMsg').className='msg w';$('#cMsg').textContent=e.message;$('#cPrev').innerHTML='';return}
-  if(run!==CNC.run)return;const r=R.sheets[0];CNC.res=r;$('#cMsg').textContent='';
-  $('#cPrev').innerHTML=camSvg(sheets[0],r.preview);
-  const st=r.stats,min=st.minutes,tt=min>=60?Math.floor(min/60)+' h '+Math.round(min%60)+' min':Math.max(1,Math.round(min))+' min';
-  $('#cStats').innerHTML=`<div><dt>Tempo estimado</dt><dd>${tt}</dd></div><div><dt>Corte</dt><dd>${st.cut_m.toLocaleString('pt-BR',{maximumFractionDigits:1})} m</dd></div><div><dt>Ferramentas</dt><dd>${st.tools.length}</dd></div><div><dt>Arquivos</dt><dd>${r.files.length}</dd></div>`;
-  $('#cWarn').innerHTML=[...warns,...r.warnings].map(w=>`<span>${esc(w)}</span>`).join('');
-  $('#cFiles').innerHTML=r.files.map(f=>`<span>${f.tool?esc(f.tool)+': ':''}<code>${esc(f.name)}</code></span>`).join('')}
-function camSvg(sh,prev){const W=sh.w,H=sh.h,pad=Math.max(W,H)*0.02,sw=Math.max(W,H)/700;
-  const col={externo:'var(--ac)',interno:'var(--alt)',rebaixo:'var(--ok)'};let o='';
-  for(const p of sh.parts){for(const r of p.rings)o+=`<path d="M${r.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')}Z" fill="var(--sf3)" fill-opacity=".55" stroke="none"/>`;
-    for(const k of p.pockets||[])o+=`<path d="M${k.r.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')}Z" fill="var(--ok)" fill-opacity=".12" stroke="none"/>`}
-  for(const p of prev){if(p.op==='furo'){const[x,y]=p.pts[0];o+=`<circle cx="${x}" cy="${y}" r="${p.r}" fill="var(--warn)" fill-opacity=".35" stroke="var(--warn)" stroke-width="${sw}"/>`;continue}
-    o+=`<path d="M${p.pts.map(q=>q[0]+' '+q[1]).join('L')}Z" fill="none" stroke="${col[p.op]}" stroke-width="${sw*1.4}" stroke-linejoin="round"/>`;
-    for(const[a,b]of p.tabs||[]){const m=camAt(p.pts,(a+b)/2);if(m)o+=`<circle cx="${m[0]}" cy="${m[1]}" r="${sw*5}" fill="#f472b6"/>`}}
-  return `<svg viewBox="${-pad} ${-pad} ${W+pad*2} ${H+pad*2}" role="img" aria-label="Caminhos da fresa na chapa"><g transform="translate(0 ${H}) scale(1 -1)"><rect x="0" y="0" width="${W}" height="${H}" fill="var(--sheet)" stroke="var(--ln2)" stroke-width="${sw}"/>${o}</g></svg>`}
-function camAt(pts,s){let acc=0;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(acc+L>=s){const t=L?(s-acc)/L:0;return[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]}acc+=L}return null}
-$('#cGroup').onchange=e=>{CNC.group=e.target.value;CNC.sheet=0;renderCnc()};
-$('#cSheet').onchange=e=>{CNC.sheet=+e.target.value;camCalc()};
-$('#cCalc').onclick=()=>camCalc();
-/* Simulação (sim.js): roda o G-code da chapa escolhida sobre o material, em 2D ou 3D */
-const SIM_MAT=k=>/acr[ií]l/i.test(k)?'acr':/acm|alum/i.test(k)?'acm':/compens/i.test(k)?'comp':/preto/i.test(k)?'bpp':/\bbp\b|branco/i.test(k)?'bp':'mdf';
-$('#cSim').onclick=async()=>{if(!CNC.res)await camCalc();const r=CNC.res;if(!r){toast('Calcule os caminhos antes de simular.','bad');return}
-  const c=camCfg(),g=S.groups[CNC.group],th=parseFloat(CNC.group.split(' · ')[1]);
-  c.sim=c.sim||{};const material=c.sim[CNC.group]||{mat:SIM_MAT(CNC.group)};
-  try{window.CamSim.open({title:'Simulação · '+CNC.group+' · chapa '+(CNC.sheet+1),sheet:{w:g.w,h:g.h,th},files:r.files,tools:c.tools,zero:c.machine.zero,over:+c.machine.over||0,rapid:+c.machine.rapid||12000,material:{...material},
-    onMaterial:m=>{camCfg().sim={...(camCfg().sim||{}),[CNC.group]:m};autosave()}})}
-  catch(e){toast(e.message,'bad')}};
-$('#cGen').onclick=async()=>{const p=curProj();if(!p){toast('Selecione um projeto.','bad');return}
-  if(!S.res||!CNC.group){toast('Encaixe antes de gerar o G-code.','bad');return}
-  if(await staleBlock())return;
-  const{sheets,warns}=camSheets(CNC.group),c=camCfg();
-  if(!await ask(`Gerar G-code de ${sheets.length} chapa(s) de ${CNC.group} para ${c.post.name}?\n\nTroca de ferramenta: ${c.machine.atc?'automática (um arquivo por chapa)':'manual (um arquivo por ferramenta)'}.\nZero Z: ${c.machine.zero==='mesa'?'mesa':'topo da chapa'}. Origem no canto inferior esquerdo.`+(warns.length?'\n\nAvisos:\n'+warns.map(w=>'• '+w).join('\n'):'')+'\n\nConfira a simulação no controle da máquina antes de cortar.','Gerar',false))return;
-  status('Gerando G-code…',false);
-  let R;try{R=await api('/api/gcode',{cam:camPayloadCfg(),sheets})}catch(e){status(e.message,true);hist('export.error',{format:'gcode',error:e.message});return}
-  let n=0;for(const s of R.sheets)for(const f of s.files){dl(safeName(f.name),f.gcode,'text/plain');n++}
-  hist('export',{format:'gcode',post:c.post.name,group:CNC.group,files:R.sheets.flatMap(s=>s.files.map(f=>f.name)),minutes:R.sheets.reduce((a,s)=>a+s.stats.minutes,0)});
-  status(n+' arquivo(s) de G-code gerado(s).',false);toast(n+' arquivo(s) de G-code baixado(s).','ok')};
-$('#cPrev').addEventListener('click',e=>{const b=e.target.closest('[data-goto]');if(b)showView(b.dataset.goto)});
 
 /* ---------- Produtos: base de produtos (catálogo) ----------
    Cada produto tem nome e as peças importadas (quantidade, giro, espelhamento, material e espessura),
@@ -2129,16 +2037,13 @@ function mapPdf(m,full){const images=[],blocks=[],per=pdfPer(),extra=full?detail
       pc.forEach((c,k)=>{o+=simpleCard(c.o,c.im,ML+(k%cols)*(cw+gap),t0-Math.floor(k/cols)*(ch+gap),cw,ch,fs,full)});return o}})}
   return paintPages(blocks,images,m.whenLabel)}
 function simplePdf(m){return mapPdf(m,false)}
-/* Módulos opcionais: Usinagem CNC (cam.py + sim.js) e Etiquetas com QR (etiquetas.js) só aparecem quando ativos. */
+/* Módulos opcionais: Etiquetas com QR (etiquetas.js) só aparece quando ativo. */
 async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
   MODS=m;if(m.editor&&!window.PartEditor&&!$('script[src="/editor/editor.js"]')){   // ES module: define window.PartEditor ao carregar
     const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
     const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';sc.onload=()=>{if(PR.doc)renderProduct()};document.head.appendChild(sc)}
   if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
-  $('#lblCard').hidden=!m.etiquetas;if(m.etiquetas&&typeof labelsPdf!=='function'){const sc=document.createElement('script');sc.src='/etiquetas.js';document.body.appendChild(sc)}
-  const on=!!m.cnc;document.querySelectorAll('.nav[data-view="cnc"]').forEach(b=>{b.hidden=!on});
-  if(!on){if(mainEl.dataset.view==='cnc')showView('produtos');return}
-  if(!window.CamSim){const sc=document.createElement('script');sc.src='/sim.js';document.body.appendChild(sc)}}
+  $('#lblCard').hidden=!m.etiquetas;if(m.etiquetas&&typeof labelsPdf!=='function'){const sc=document.createElement('script');sc.src='/etiquetas.js';document.body.appendChild(sc)}}
 
 /* Projeto da versão anterior vira produto: mesmas peças (quantidade, giro, espelhamento, material, espessura). */
 async function oldToProduct(pid){const p=S.store.projects.find(x=>x.id===pid);if(!p)return;

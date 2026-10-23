@@ -17,7 +17,7 @@ Push-Location (Join-Path $root "motor")
 if ($LASTEXITCODE -ne 0) { throw "O motor Rust nao compilou." }
 Pop-Location
 
-# 2) servidor: codigo, pagina e motor (sem os modulos em desenvolvimento: cam.py, sim.js e etiquetas.js ficam fora ate ficarem prontos)
+# 2) servidor: codigo, pagina e motor (sem os modulos em desenvolvimento: etiquetas.js fica fora ate ficar pronto)
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force $srv | Out-Null
 foreach ($f in "server.py", "store.py", "engine.py", "nest.py", "eps.py", "index.html", "app.js", "README.md") {

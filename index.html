@@ -178,25 +178,6 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .part-editor{position:fixed;inset:0;z-index:35;background:var(--bg);overflow:hidden}.part-editor[hidden]{display:none}/* Editor de Peças: abaixo dos modais (40) e do aviso (60) */
 .modal{position:fixed;inset:0;z-index:40;background:rgba(4,8,12,.72);display:grid;place-items:center;padding:16px;overscroll-behavior:contain;animation:fade var(--motion-base)}.modal[hidden]{display:none}
 .modal .box{width:min(980px,100%);max-height:min(92vh,980px);overflow:auto;overscroll-behavior:contain;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s5);display:flex;flex-direction:column;gap:var(--s4);box-shadow:var(--sh);animation:pop var(--motion-base) var(--ease)}
-/* ---------- simulação ---------- */
-.modal.sim{padding:12px}
-.simbox{width:min(1600px,100%);height:min(96vh,1100px);background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--sh);animation:pop var(--motion-base) var(--ease)}
-.sim-hd,.sim-ft{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--ln)}
-.sim-ft{border-bottom:0;border-top:1px solid var(--ln)}
-.sim-hd h2{font-size:var(--t-lg);font-weight:650;margin-right:auto}
-.sim-hd .f.inl,.sim-ft .f.inl{flex-direction:row;align-items:center;gap:8px;font-size:var(--t-md)}.sim-hd select,.sim-ft select{width:auto}
-.sim-hd input[type=color]{width:38px;height:30px;padding:2px}
-.sim-custom{display:flex;gap:8px}.sim-custom[hidden]{display:none}
-.seg{display:inline-flex;border:1px solid var(--ln);border-radius:var(--r2);overflow:hidden}.seg button{border:0;border-radius:0;min-width:48px}
-.seg button[aria-pressed=true]{background:var(--ac);color:var(--on)}
-.sim-area{position:relative;flex:1;min-height:0;background:#0b0f14;touch-action:none;cursor:grab}.sim-area:active{cursor:grabbing}
-.sim-area canvas{position:absolute;inset:0;width:100%;height:100%;display:block}.sim-area canvas[hidden]{display:none}
-.sim-hint{position:absolute;left:12px;bottom:10px;font-size:var(--t-sm);color:var(--mu);pointer-events:none}
-#simSeek{flex:1 1 240px;min-width:160px}
-.sim-time{font-variant-numeric:tabular-nums;font-size:var(--t-base);color:var(--mu)}.sim-time b{color:var(--tx)}
-.sim-info{display:flex;flex-wrap:wrap;gap:6px 16px;padding:0 14px 12px;font-size:var(--t-md);color:var(--mu)}
-.sim-info code{color:var(--tx);overflow-wrap:anywhere}.sim-warn{color:var(--bad);font-weight:600}.sim-warn:empty,#simInfo:empty{display:none}
-@media (max-width:700px){.modal.sim{padding:0}.simbox{height:100vh;border-radius:0}}
 .modal .box.ask{width:min(480px,100%)}.modal .box.sm{width:min(460px,100%)}
 .modal-hd{display:flex;justify-content:space-between;align-items:center;gap:8px}.modal h2{font-size:var(--t-xl);font-weight:650;letter-spacing:-.01em;text-wrap:balance}
 #askText{white-space:pre-line;font-size:var(--t-lg);line-height:1.55}
@@ -349,26 +330,6 @@ main[data-view="export"] .xdock .body{flex:1;overflow:auto;min-height:0}}
 .psum-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.psum-links b{width:100%;font-size:var(--t-md)}.psum-links .tag{margin:0}
 /* ---------- quadro de peças (área central) ---------- */
 .board{display:none;flex-direction:column;gap:var(--s4);padding:var(--s5);flex:1}
-/* ---------- usinagem CNC ---------- */
-main[data-view="cnc"] #cboard{display:flex}
-main[data-view="cnc"] .viewbar,main[data-view="cnc"] #stage{display:none}
-.cnc{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--s4);align-items:start}
-.cnc-view{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:12px;min-height:320px;display:flex;align-items:center;justify-content:center}
-.cnc-view svg{width:100%;height:auto;max-height:calc(100vh - 260px)}
-.cnc-side{display:flex;flex-direction:column;gap:12px}
-.cnc-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:var(--t-sm);color:var(--mu)}
-.cnc-legend .lg::before{content:"";display:inline-block;width:14px;height:3px;border-radius:var(--r1);margin-right:6px;vertical-align:middle;background:currentColor}
-.lg.ext{color:var(--ac)}.lg.int{color:var(--alt)}.lg.poc{color:var(--ok)}.lg.dri{color:var(--warn)}.lg.tab{color:#f472b6}
-.cnc-legend .lg{color:var(--mu)}.cnc-legend .lg.ext::before{background:var(--ac)}.cnc-legend .lg.int::before{background:var(--alt)}.cnc-legend .lg.poc::before{background:var(--ok)}.cnc-legend .lg.dri::before{background:var(--warn)}.cnc-legend .lg.tab::before{background:#f472b6}
-.cnc-warn:empty,.cnc-files:empty{display:none}
-.cnc-warn{font-size:var(--t-md);color:var(--warn);display:flex;flex-direction:column;gap:4px;background:color-mix(in srgb,var(--warn) 10%,transparent);border-radius:var(--r2);padding:10px 12px}
-.cnc-files{display:flex;flex-direction:column;gap:6px;font-size:var(--t-md)}.cnc-files code{color:var(--tx);overflow-wrap:anywhere}
-.tool-list{display:flex;flex-direction:column;gap:6px}
-.tool-item{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;text-align:left;justify-content:stretch;padding:8px 10px}
-.tool-item .tn{font-weight:650;color:var(--ac);font-variant-numeric:tabular-nums}.tool-item span{display:flex;flex-direction:column;min-width:0}.tool-item small{color:var(--mu);font-size:var(--t-sm)}
-.tool-item.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,var(--sf))}
-.tool-ed{display:flex;flex-direction:column;gap:var(--s3)}
-@media (max-width:900px){.cnc{grid-template-columns:1fr}}
 
 main[data-view="pecas"] #board,main[data-view="produtos"] #prodboard,main[data-view="planejamento"] #planboard{display:flex}
 main[data-view="pecas"] .viewbar,main[data-view="pecas"] #stage,main[data-view="produtos"] .viewbar,main[data-view="produtos"] #stage,main[data-view="planejamento"] .viewbar,main[data-view="planejamento"] #stage{display:none}
@@ -480,7 +441,6 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   <symbol id="i-nest" viewBox="9 9 30 30" stroke-width="2.3"><path d="M29 23.5 34.5 29 29 34.5 23.5 29Z" fill="var(--ac)" stroke="none"/><path d="M14 12h20a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2ZM17 17h7v6h-3v9h-4Z"/><circle cx="30" cy="19" r="3.5"/></symbol>
   <symbol id="i-plan" viewBox="9 9 30 30" stroke-width="2.3"><rect x="26.5" y="26.5" width="5" height="5" rx="1" fill="var(--ac)" stroke="none"/><path d="M15 14h18a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2ZM13 21h22M19 11v5M29 11v5M17.5 26h4M17.5 30.5h4"/></symbol>
   <symbol id="i-box" viewBox="9 9 30 30" stroke-width="2.3"><rect x="18" y="24.5" width="12" height="5" rx="1.5" fill="var(--ac)" stroke="none"/><path d="M16 22v-5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v5M12 31v-6a3 3 0 0 1 6 0v4.5h12V25a3 3 0 0 1 6 0v6ZM15 31v3M33 31v3"/></symbol>
-  <symbol id="i-cnc" viewBox="9 9 30 30" stroke-width="2.3"><path d="M11 35h8l5-4.5 5 4.5h8" stroke="var(--ac)"/><path d="M19 10h10v10H19ZM21.5 20h5L25 27h-2ZM16 14h3M29 14h3"/></symbol>
   <symbol id="i-export" viewBox="9 9 30 30" stroke-width="2.3"><path d="M27 11v6.5h6.5Z" fill="var(--ac)" stroke="none"/><path d="M27 11H17a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V17.5M24 22v9M20 27.5l4 4 4-4"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-presets" viewBox="9 9 30 30" stroke-width="2.3"><path d="M12 16h2.8M21.2 16H36M12 24h13.8M34.2 24H36M12 32h6.8M25.2 32H36"/><circle cx="18" cy="16" r="3.2"/><circle cx="22" cy="32" r="3.2"/><circle cx="30" cy="24" r="4.2" fill="var(--ac)" stroke="none"/></symbol>
@@ -503,7 +463,6 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <button type="button" class="nav" data-view="planejamento" data-tip="Planejamento" aria-label="Planejamento"><svg class="ic" aria-hidden="true"><use href="#i-plan"/></svg><span data-short="Planejar">Planejamento</span></button>
     <button type="button" class="nav" data-view="encaixe" data-tip="Encaixar"><svg class="ic" aria-hidden="true"><use href="#i-nest"/></svg><span>Encaixar</span></button>
     <button type="button" class="nav" data-view="export" data-tip="Exportar"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg><span>Exportar</span></button>
-    <button type="button" class="nav" data-view="cnc" data-tip="Usinagem CNC" aria-label="Usinagem CNC"><svg class="ic" aria-hidden="true"><use href="#i-cnc"/></svg><span data-short="CNC">Usinagem CNC</span></button>
   </div>
   <div class="navgrp"><span class="navlbl">Configurações</span>
     <button type="button" class="nav" data-view="presets" data-tip="Presets"><svg class="ic" aria-hidden="true"><use href="#i-presets"/></svg><span>Presets</span></button>
@@ -626,52 +585,6 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
       <button type="button" class="pri" id="xGo" data-x="eps" data-xm="each" disabled><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg>Exportar Arquivos</button>
     </div>
   </section>
-  <section class="sec" data-view="cnc" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-cnc"/></svg><h2>Usinagem CNC</h2></header><div class="body">
-    <details open><summary class="sub">Máquina e pós-processador</summary><div class="subbody">
-      <label class="f">Pós-processador<select data-cm="post.name"><option>NCStudio (mm)</option></select></label>
-      <label class="f">Troca de ferramenta<select data-cm="machine.atc" data-bool><option value="0">Manual: um arquivo por ferramenta</option><option value="1">Automática (ATC): T M06</option></select></label>
-      <div class="row"><label class="f">Zero Z<select data-cm="machine.zero"><option value="topo">Topo da chapa</option><option value="mesa">Mesa (sacrifício)</option></select></label>
-        <label class="f">Altura segura (mm)<input type="number" step="1" min="1" max="200" data-cm="machine.safe"></label></div>
-      <div class="row"><label class="f">Passar da chapa (mm)<input type="number" step="0.1" min="0" max="5" data-cm="machine.over"></label>
-        <label class="f">Deslocamento rápido (mm/min)<input type="number" step="500" min="100" data-cm="machine.rapid"></label></div>
-      <div class="row"><label class="f">Volta para X (mm)<input type="number" step="10" data-cm="machine.home_x"></label><label class="f">Volta para Y (mm)<input type="number" step="10" data-cm="machine.home_y"></label></div>
-      <div class="msg">Origem X0 Y0 no canto inferior esquerdo da chapa. “Passar da chapa” é quanto a fresa entra na mesa de sacrifício para soltar a peça.</div>
-      <details><summary class="sub">Editar o pós-processador</summary><div class="subbody">
-        <label class="f">Início do arquivo<textarea rows="2" data-cm="post.header" spellcheck="false"></textarea></label>
-        <label class="f">Troca automática<textarea rows="2" data-cm="post.toolchange" spellcheck="false"></textarea></label>
-        <label class="f">Ligar o spindle (troca manual)<textarea rows="1" data-cm="post.spindle" spellcheck="false"></textarea></label>
-        <label class="f">Fim do arquivo<textarea rows="4" data-cm="post.footer" spellcheck="false"></textarea></label>
-        <div class="row"><label class="f">Extensão<input data-cm="post.ext" maxlength="6"></label><label class="f chk"><input type="checkbox" data-cm="post.comments"> Comentários ( )</label></div>
-        <div class="msg">Variáveis: {T} {RPM} {SAFEZ} {HOMEX} {HOMEY} {TOOLNAME} {DIA}.</div>
-        <button type="button" id="cPostReset">Restaurar NCStudio padrão</button>
-      </div></details>
-    </div></details>
-    <details open><summary class="sub">Ferramentas</summary><div class="subbody">
-      <div class="tool-list" id="cTools"></div>
-      <div class="tool-ed" id="cToolEd">
-        <label class="f">Nome<input data-ct="name" maxlength="80"></label>
-        <div class="row"><label class="f">Tipo<select data-ct="kind"><option value="fresa">Fresa</option><option value="broca">Broca</option></select></label><label class="f">Nº na máquina (T)<input type="number" min="1" max="99" step="1" data-ct="num"></label></div>
-        <div class="row"><label class="f">Diâmetro (mm)<input type="number" min="0.1" max="100" step="0.1" data-ct="dia"></label><label class="f">Cortes (dentes)<input type="number" min="1" max="8" step="1" data-ct="flutes"></label></div>
-        <div class="row"><label class="f">Rotação (RPM)<input type="number" min="100" max="60000" step="500" data-ct="rpm"></label><label class="f">Avanço (mm/min)<input type="number" min="1" max="60000" step="100" data-ct="feed"></label></div>
-        <div class="row"><label class="f">Mergulho (mm/min)<input type="number" min="1" max="60000" step="100" data-ct="plunge"></label><label class="f">Passo vertical (mm)<input type="number" min="0.05" max="100" step="0.5" data-ct="step"></label></div>
-        <label class="f">Sobreposição no rebaixo (%)<input type="number" min="5" max="95" step="5" data-ct="stepover"></label>
-        <div class="msg" id="cChip"></div>
-      </div>
-      <div class="btns"><button type="button" id="cToolNew">Nova ferramenta</button><button type="button" id="cToolDel">Excluir</button></div>
-    </div></details>
-    <details open><summary class="sub">Estratégia de corte</summary><div class="subbody">
-      <div class="row"><label class="f">Contorno<select data-cm="strategy.profile_tool" class="c-tools"></select></label><label class="f">Rebaixo<select data-cm="strategy.pocket_tool" class="c-tools"></select></label></div>
-      <div class="row"><label class="f">Sentido<select data-cm="strategy.dir"><option value="climb">Concordante</option><option value="conv">Discordante</option></select></label>
-        <label class="f">Rampa de entrada (mm)<input type="number" min="0" max="500" step="5" data-cm="strategy.ramp"></label></div>
-      <label class="f chk"><input type="checkbox" data-cm="strategy.small_first"> Mesa de vácuo: peças pequenas primeiro (furos e rebaixos sempre antes)</label>
-      <label class="f chk"><input type="checkbox" data-cm="strategy.drill"> Furar furos redondos com a broca do mesmo diâmetro</label>
-      <label class="f">Descida por bicada na furação (mm, 0 = direto)<input type="number" min="0" max="100" step="1" data-cm="strategy.peck"></label>
-      <label class="f chk"><input type="checkbox" data-cm="strategy.tabs"> Micro-juntas para segurar peças pequenas</label>
-      <div class="row"><label class="f">Em peças menores que (cm²)<input type="number" min="0" step="10" data-cm="strategy.tab_cm2"></label><label class="f">Quantidade por peça<input type="number" min="0" max="20" step="1" data-cm="strategy.tab_count"></label></div>
-      <div class="row"><label class="f">Largura (mm)<input type="number" min="0.5" max="50" step="0.5" data-cm="strategy.tab_w"></label><label class="f">Altura (mm)<input type="number" min="0.2" max="50" step="0.2" data-cm="strategy.tab_h"></label></div>
-      <div class="msg">Rebaixo e furo cego vêm das camadas do DXF, como no Aspire e no Alphacam: contorno na camada <b>REBAIXO_5</b> = rebaixo de 5 mm; <b>FURO_10</b> = furo de 10 mm de profundidade. Os demais contornos internos são furos passantes.</div>
-    </div></details>
-  </div></section>
   <section class="sec" data-view="presets" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-presets"/></svg><h2>Presets de encaixe</h2></header><div class="body">
     <details open><summary class="sub">Leitura de arquivos (importação de peças)</summary>
       <div class="row subbody">
@@ -706,22 +619,6 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <div class="zoom" role="group" aria-label="Zoom das chapas"><button type="button" class="icon" id="zOut" aria-label="Diminuir zoom" title="Diminuir zoom"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg></button><output id="zVal">Ajustado</output><button type="button" class="icon" id="zIn" aria-label="Aumentar zoom" title="Aumentar zoom"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button><button type="button" class="icon" id="zFit" aria-label="Ajustar à tela" title="Ajustar à tela"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg></button></div>
   </div>
   <div class="runbar"><div class="prog" id="prog" hidden><div class="pbar"><i id="progBar"></i></div><div class="msg" id="progTxt"></div><button type="button" id="stopNest">Parar e ficar com o melhor até agora</button></div><div class="msg" id="nmsg"></div><div class="msg w" id="staleMsg" role="alert" hidden></div></div>
-  <section class="board" id="cboard" aria-label="Usinagem CNC">
-    <header class="board-hd">
-      <div class="board-title"><h2>Usinagem CNC</h2><span class="cnt" id="cCount"></span><button type="button" class="pri" id="cGen"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg>Gerar G-code</button></div>
-      <div class="board-tools"><label class="f">Material e espessura<select id="cGroup"></select></label><label class="f">Chapa<select id="cSheet"></select></label><button type="button" id="cCalc">Recalcular caminhos</button><button type="button" id="cSim">Simular 2D / 3D</button></div>
-      <div class="msg" id="cMsg"></div>
-    </header>
-    <div class="cnc">
-      <div class="cnc-view" id="cPrev"></div>
-      <aside class="cnc-side">
-        <dl class="psum-dl" id="cStats"></dl>
-        <div class="cnc-legend"><span class="lg ext">Contorno externo</span><span class="lg int">Contorno interno</span><span class="lg poc">Rebaixo</span><span class="lg dri">Furação</span><span class="lg tab">Micro-junta</span></div>
-        <div class="cnc-warn" id="cWarn"></div>
-        <div class="cnc-files" id="cFiles"></div>
-      </aside>
-    </div>
-  </section>
   <section class="board" id="planboard" aria-label="Planejamento">
     <div id="planHome">
       <header class="board-hd">
@@ -822,25 +719,6 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
 </div>
 <input id="shFile" type="file" accept=".dxf,.dwg,.svg" hidden>
 <div id="toast" class="toast" hidden role="status"></div>
-<div class="modal sim" id="simModal" hidden>
-  <div class="simbox" role="dialog" aria-modal="true" aria-labelledby="simTitle">
-    <div class="sim-hd"><h2 id="simTitle">Simulação</h2>
-      <div class="seg" role="group" aria-label="Vista"><button type="button" data-simmode="2d" aria-pressed="true">2D</button><button type="button" data-simmode="3d" aria-pressed="false">3D</button></div>
-      <label class="f inl">Material<select id="simMat"></select></label>
-      <span class="sim-custom" id="simCustom" hidden><label class="f inl">Face<input type="color" id="simTop"></label><label class="f inl">Miolo<input type="color" id="simCore"></label></span>
-      <label class="f chk"><input type="checkbox" id="simPath" checked> Caminhos</label>
-      <button type="button" id="simFit">Enquadrar</button>
-      <button type="button" id="simX">Fechar</button></div>
-    <div class="sim-area" id="simArea"><canvas id="sim2d" aria-label="Simulação vista de cima"></canvas><canvas id="sim3d" hidden aria-label="Simulação em 3D"></canvas><div class="sim-hint" id="simHint"></div></div>
-    <div class="sim-ft">
-      <button type="button" id="simStart">Início</button><button type="button" class="pri" id="simPlay">Simular</button><button type="button" id="simEnd">Fim</button>
-      <label class="f inl">Velocidade<select id="simSpeed"><option value="1">1× (tempo real)</option><option value="5">5×</option><option value="20">20×</option><option value="100">100×</option><option value="500">500×</option></select></label>
-      <input type="range" id="simSeek" min="0" max="1000" value="0" aria-label="Posição da simulação">
-      <span class="sim-time"><b id="simNow">0:00</b> / <span id="simTotal">0:00</span></span>
-    </div>
-    <div class="sim-info"><span id="simTool"></span><code id="simLine"></code><span class="sim-warn" id="simWarn"></span><span id="simInfo"></span></div>
-  </div>
-</div>
 <script src="/app.js"></script>
 </body>
 </html>
