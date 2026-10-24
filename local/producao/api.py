@@ -1,0 +1,559 @@
+"""Produção: etapas, operadores, OP a partir do planejamento, apontamento e cronoanálise. Um JSON."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import math
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+import store
+
+import producao_calc as calc
+
+LOCK = threading.Lock()
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+NN_RE = re.compile(r"^[A-Za-z0-9_.-]{1,20}$")
+CODE_RE = re.compile(r"^[0-9]{4}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+POR = ("chapa", "produto")
+ACOES = ("iniciar", "pausar", "retomar", "concluir")
+MOTIVOS = ("setup", "falta de material", "manutenção", "intervalo", "outro")
+# Tetos: o arquivo é lido inteiro a cada pedido.
+MAX = {"etapas": 20, "operadores": 200, "ops": 5000, "tarefas": 20000, "eventos": 100000, "tempos": 5000}
+MAX_CICLOS = 500
+MAX_TAREFAS_OP = 2000
+TENTATIVAS = 5
+BLOQUEIO_S = 60
+MAX_PECAS_CHAPA = 5000      # acima disso o tablet não desenha a chapa
+MAX_PONTOS_CHAPA = 200_000
+ITER = 100_000   # pbkdf2-sha256: código de 4 dígitos é fraco; o bloqueio online é a defesa principal
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str):
+        self.status = status
+        super().__init__(message)
+
+
+def _path() -> Path:
+    return store.data_dir() / "producao.json"
+
+
+def _empty() -> dict:
+    return {"rev": 0, "etapas": [{"id": "corte", "nome": "Corte", "ordem": 1, "por": "chapa", "_rv": 0}],
+            "operadores": [], "ops": [], "tarefas": [], "eventos": [], "tempos": []}
+
+
+def _load() -> dict:
+    found = store._read_safe(_path())
+    if not isinstance(found, dict) or not isinstance(found.get("etapas"), list):
+        return _empty()   # só grava na primeira alteração
+    for key in MAX:
+        if not isinstance(found.get(key), list):
+            found[key] = []
+    found["rev"] = found.get("rev") if isinstance(found.get("rev"), int) else 0
+    return found
+
+
+def _write(doc: dict) -> None:
+    store.atomic_write(_path(), json.dumps(doc, ensure_ascii=False))
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+# Relógio do bloqueio; os testes trocam.
+_clock = time.monotonic
+_FAILS: dict = {}   # operador -> [erros, bloqueado_ate]. shortcut: em memória, reinício zera; gravar se abusarem.
+
+
+def _text(v, name: str, limit: int = 80, empty: bool = False) -> str:
+    if not isinstance(v, str) or CTRL_RE.search(v):
+        raise ApiError(400, name + " inválido.")
+    s = v.strip()
+    if not empty and not s:
+        raise ApiError(400, name + " vazio.")
+    if len(s) > limit:
+        raise ApiError(400, name + " longo demais.")
+    return s
+
+
+def _id(v, name: str) -> str:
+    if not isinstance(v, str) or not ID_RE.match(v):
+        raise ApiError(400, name + " inválido.")
+    return v
+
+
+def _num(v, name: str, lo: float, hi: float) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+        raise ApiError(400, name + " inválido.")
+    return float(v)
+
+
+def _int(v, name: str, lo: int, hi: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ApiError(400, name + " inválido.")
+    return v
+
+
+def _uid(prefix: str) -> str:
+    return prefix + secrets.token_hex(6)
+
+
+def _find(rows: list, rid):
+    return next((r for r in rows if r.get("id") == rid), None)
+
+
+def _cap(doc: dict, key: str, extra: int = 1) -> None:
+    if len(doc[key]) + extra > MAX[key]:
+        raise ApiError(400, "Limite de %s atingido." % key)
+
+
+_RV = [0]   # rev que a gravação em curso recebe; só muda sob LOCK
+
+
+def _stamp(row: dict) -> dict:
+    row["_rv"] = _RV[0]
+    return row
+
+
+def _check_rev(doc: dict, body: dict, target) -> None:
+    rev = body.get("rev")
+    if rev == doc["rev"]:
+        return
+    # Rev velha só recusa se a própria linha mudou depois dela.
+    if not isinstance(rev, int) or isinstance(rev, bool) or (target is not None and (target.get("_rv") or 0) > rev):
+        raise ApiError(409, "Alterado em outro aparelho.")
+
+
+def _hash(codigo: str, sal: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", codigo.encode(), bytes.fromhex(sal), ITER).hex()
+
+
+def _check_code(op: dict, codigo) -> None:
+    now = _clock()
+    st = _FAILS.setdefault(op["id"], [0, 0.0])
+    if st[1] > now:
+        raise ApiError(429, "Operador bloqueado por 1 minuto: muitos códigos errados.")
+    ok = isinstance(codigo, str) and CODE_RE.match(codigo) and hmac.compare_digest(_hash(codigo, op["sal"]), op["hash"])
+    if ok:
+        _FAILS.pop(op["id"], None)
+        return
+    st[0] += 1
+    if st[0] >= TENTATIVAS:
+        st[:] = [0, now + BLOQUEIO_S]
+    raise ApiError(403, "Código errado.")
+
+
+def _operador(doc: dict, body: dict) -> dict:
+    op = _find(doc["operadores"], _id(body.get("operador"), "Operador"))
+    if op is None or not op.get("ativo"):
+        raise ApiError(404, "Operador não encontrado.")
+    _check_code(op, body.get("codigo"))
+    return op
+
+
+# ---------- núcleo (store.json): só lê, e marca o corte ----------
+
+def _plans() -> list:
+    return [p for p in store.load().get("plans") or [] if isinstance(p, dict)]
+
+
+def _cut_list(plan: dict) -> list:
+    out = []
+    for c in plan.get("cutList") or []:
+        if not isinstance(c, dict):
+            continue
+        nn = str(c.get("nn")) if isinstance(c.get("nn"), (str, int)) and not isinstance(c.get("nn"), bool) else ""
+        if NN_RE.match(nn):
+            out.append({"nn": nn, "key": c.get("key")[:120] if isinstance(c.get("key"), str) else ""})
+    return out
+
+
+def _mark_cut(plan_id: str, nn: str) -> None:
+    """Mesma regra do checkbox do Planejamento (app.js cutPanel): cut[nn] e o status pela contagem."""
+    with store.LOCK:   # RLock: load + save_ops sem outro aparelho no meio, então a base confere
+        cur = next((p for p in _plans() if p.get("id") == plan_id), None)
+        if cur is None or nn not in {c["nn"] for c in _cut_list(cur)}:
+            return
+        new = json.loads(json.dumps(cur))
+        cut = new["cut"] if isinstance(new.get("cut"), dict) else {}
+        if cut.get(nn):
+            return
+        cut[nn] = _now()
+        new["cut"] = cut
+        L = _cut_list(new)
+        n = sum(1 for c in L if cut.get(c["nn"]))
+        if new.get("status") != "entregue":
+            new["status"] = "encaixado" if n == 0 else "em_corte" if n < len(L) else "cortado"
+        store.save_ops({"plans": {"upsert": [{"item": new, "base": cur}]}})
+    try:
+        store.log("plan.cut", {"id": plan_id, "sheet": nn, "cut": True, "origem": "producao"})
+    except (OSError, ValueError):
+        pass   # o histórico não pode desfazer o apontamento
+
+
+# ---------- cadastros ----------
+
+def _save_etapa(doc: dict, row: dict) -> None:
+    rid = row.get("id")
+    prev = _find(doc["etapas"], rid) if rid else None
+    if rid and prev is None:
+        raise ApiError(404, "Etapa não encontrada.")
+    if prev is None:
+        _cap(doc, "etapas")
+    nome = _text(row.get("nome"), "Nome", 40)
+    por = row.get("por") if row.get("por") in POR else None
+    if por is None:
+        raise ApiError(400, "Tipo da etapa inválido.")
+    if prev and prev["por"] != por and any(t.get("etapa") == prev["id"] for t in doc["tarefas"]):
+        raise ApiError(400, "Etapa já tem tarefas: o tipo não muda.")
+    ordem = _int(row.get("ordem", len(doc["etapas"]) + 1), "Ordem", 1, 99)
+    out = {"id": prev["id"] if prev else _uid("e"), "nome": nome, "ordem": ordem, "por": por}
+    if prev:
+        prev.update(_stamp(out))
+    else:
+        doc["etapas"].append(_stamp(out))
+    doc["etapas"].sort(key=lambda e: (e.get("ordem") or 0, e.get("nome") or ""))
+
+
+def _del_etapa(doc: dict, rid: str) -> None:
+    row = _find(doc["etapas"], rid)
+    if row is None:
+        raise ApiError(404, "Etapa não encontrada.")
+    if any(t.get("etapa") == rid for t in doc["tarefas"]):
+        raise ApiError(400, "Etapa com tarefas não pode ser apagada.")
+    doc["etapas"].remove(row)
+
+
+def _save_operador(doc: dict, row: dict) -> None:
+    rid = row.get("id")
+    prev = _find(doc["operadores"], rid) if rid else None
+    if rid and prev is None:
+        raise ApiError(404, "Operador não encontrado.")
+    if prev is None:
+        _cap(doc, "operadores")
+    out = {"id": prev["id"] if prev else _uid("o"), "nome": _text(row.get("nome"), "Nome", 60),
+           "ativo": row.get("ativo") is not False}
+    codigo = row.get("codigo")
+    if codigo not in (None, "") or prev is None:
+        if not isinstance(codigo, str) or not CODE_RE.match(codigo):
+            raise ApiError(400, "Código deve ter 4 dígitos.")
+        out["sal"] = secrets.token_hex(16)
+        out["hash"] = _hash(codigo, out["sal"])
+        _FAILS.pop(out["id"], None)
+    else:
+        out["sal"], out["hash"] = prev["sal"], prev["hash"]
+    if prev:
+        prev.update(_stamp(out))
+    else:
+        doc["operadores"].append(_stamp(out))
+
+
+# ---------- OP ----------
+
+def _next_numero(doc: dict) -> str:
+    n = 0
+    for o in doc["ops"]:
+        m = re.fullmatch(r"OP-(\d{1,9})", str(o.get("numero")))
+        n = max(n, int(m.group(1))) if m else n
+    return "OP-%04d" % (n + 1)
+
+
+def _gerar(doc: dict, plan_id: str) -> dict:
+    plan = next((p for p in _plans() if p.get("id") == plan_id), None)
+    if plan is None:
+        raise ApiError(404, "Planejamento não encontrado.")
+    cut = _cut_list(plan)
+    if not cut:
+        raise ApiError(400, "Planejamento sem encaixe salvo.")
+    op = next((o for o in doc["ops"] if o.get("plan") == plan_id), None)
+    if op is None:
+        _cap(doc, "ops")
+        numero = plan.get("op") if isinstance(plan.get("op"), str) and 0 < len(plan["op"].strip()) <= 40 \
+            and not CTRL_RE.search(plan["op"]) else _next_numero(doc)
+        due = plan.get("due") if isinstance(plan.get("due"), str) and DATE_RE.match(plan["due"]) else ""
+        cli = plan.get("client") if isinstance(plan.get("client"), str) else ""
+        op = _stamp({"id": _uid("op"), "plan": plan_id, "numero": numero.strip(), "cliente": CTRL_RE.sub(" ", cli)[:120],
+                     "prazo": due, "criada": _now(), "situacao": "aberta"})
+        doc["ops"].append(op)
+    have = {(t.get("etapa"), t.get("chapa"), t.get("produto")) for t in doc["tarefas"] if t.get("op") == op["id"]}
+    items = [(i["id"], int(i.get("qty") or 1)) for i in plan.get("items") or []
+             if isinstance(i, dict) and isinstance(i.get("id"), str) and ID_RE.match(i["id"])
+             and isinstance(i.get("qty", 1), int) and not isinstance(i.get("qty"), bool) and 0 < i.get("qty", 1) <= 100000]
+    new = []
+    for e in doc["etapas"]:
+        if e["por"] == "chapa":
+            rows = [(c["nn"], c["key"], None, 1) for c in cut]
+        else:
+            rows = [(None, "", pid, q) for pid, q in items]
+        for nn, key, pid, q in rows:
+            if (e["id"], nn, pid) in have:
+                continue
+            new.append(_stamp({"id": _uid("t"), "op": op["id"], "etapa": e["id"], "chapa": nn, "key": key,
+                               "produto": pid, "qtd": q, "situacao": "fila", "boas": 0, "refugo": 0}))
+    if len(new) > MAX_TAREFAS_OP:
+        raise ApiError(400, "Tarefas demais para uma OP.")
+    _cap(doc, "tarefas", len(new))
+    doc["tarefas"].extend(new)
+    if new and op["situacao"] == "concluida":
+        op["situacao"] = "em_andamento"
+        _stamp(op)
+    return op
+
+
+# ---------- apontamento ----------
+
+PASSO = {"iniciar": ("fila",), "pausar": ("andamento",), "retomar": ("pausada",), "concluir": ("andamento", "pausada")}
+DEPOIS = {"iniciar": "andamento", "pausar": "pausada", "retomar": "andamento", "concluir": "concluida"}
+
+
+def _apontar(doc: dict, body: dict) -> None:
+    tarefa = _find(doc["tarefas"], _id(body.get("tarefa"), "Tarefa"))
+    if tarefa is None:
+        raise ApiError(404, "Tarefa não encontrada.")
+    acao = body.get("acao")
+    if acao not in ACOES:
+        raise ApiError(400, "Ação inválida.")
+    motivo = ""
+    if acao == "pausar":
+        motivo = body.get("motivo")
+        if motivo not in MOTIVOS:
+            raise ApiError(400, "Motivo da pausa inválido.")
+    if acao == "concluir":
+        boas = _int(body.get("boas"), "Quantidade boa", 0, 1000000)
+        refugo = _int(body.get("refugo", 0), "Refugo", 0, 1000000)
+    _check_rev(doc, body, tarefa)
+    op = _operador(doc, body)
+    if tarefa["situacao"] not in PASSO[acao]:
+        raise ApiError(409, "A tarefa está %s." % tarefa["situacao"])
+    _cap(doc, "eventos")
+    t = _now()
+    doc["eventos"].append({"t": t, "tarefa": tarefa["id"], "operador": op["id"], "acao": acao, "motivo": motivo})
+    tarefa["situacao"] = DEPOIS[acao]
+    if acao == "concluir":
+        tarefa["boas"], tarefa["refugo"] = boas, refugo
+    _stamp(tarefa)
+    ordem = _find(doc["ops"], tarefa["op"])
+    if ordem:
+        mine = [x for x in doc["tarefas"] if x.get("op") == ordem["id"]]
+        sit = "concluida" if all(x["situacao"] == "concluida" for x in mine) else "em_andamento"
+        if ordem["situacao"] != sit:
+            ordem["situacao"] = sit
+            _stamp(ordem)
+    if acao != "concluir":
+        return
+    real = calc.tempo_real(doc["eventos"], tarefa["id"])
+    if tarefa.get("produto") and real > 0 and len(doc["tempos"]) < MAX["tempos"]:
+        un = round(real / max(1, tarefa.get("qtd") or 1), 1)
+        doc["tempos"].append({"produto": tarefa["produto"], "etapa": tarefa["etapa"], "tn_s": un, "tp_s": un,
+                              "ritmo": 1.0, "tol": 0.0, "ciclos_s": [un], "origem": "apontamento", "em": t})
+    if tarefa["etapa"] == "corte" and tarefa.get("chapa") and ordem:
+        doc["_cut"] = (ordem["plan"], tarefa["chapa"])   # marcado depois de gravar o producao.json
+
+
+# ---------- cronoanálise ----------
+
+def _crono_args(body: dict) -> tuple:
+    ciclos = body.get("ciclos_s")
+    if not isinstance(ciclos, list) or not 2 <= len(ciclos) <= MAX_CICLOS:
+        raise ApiError(400, "Marque de 2 a %d ciclos." % MAX_CICLOS)
+    ciclos = [round(_num(c, "Ciclo", 0.01, 86400), 2) for c in ciclos]
+    return ciclos, _num(body.get("ritmo"), "Ritmo", 0.1, 3), _num(body.get("tol"), "Tolerância", 0, 2)
+
+
+def _salvar_tempo(doc: dict, body: dict) -> None:
+    produto = _id(body.get("produto"), "Produto")
+    if not any(isinstance(p, dict) and p.get("id") == produto for p in store.load().get("products") or []):
+        raise ApiError(404, "Produto não encontrado.")
+    etapa = _find(doc["etapas"], _id(body.get("etapa"), "Etapa"))
+    if etapa is None:
+        raise ApiError(404, "Etapa não encontrada.")
+    ciclos, ritmo, tol = _crono_args(body)
+    r = calc.crono(ciclos, ritmo, tol)
+    doc["tempos"] = [x for x in doc["tempos"] if not (x.get("produto") == produto and x.get("etapa") == etapa["id"]
+                                                       and x.get("origem") == "cronoanalise")]
+    _cap(doc, "tempos")
+    doc["tempos"].append({"produto": produto, "etapa": etapa["id"], "tn_s": round(r["tn"], 2), "tp_s": round(r["tp"], 2),
+                          "ritmo": ritmo, "tol": tol, "ciclos_s": ciclos, "origem": "cronoanalise", "em": _now()})
+
+
+# ---------- leitura ----------
+
+def _view(doc: dict, operador: bool = False) -> dict:
+    """operador=True: vista do tablet do chão, sem planejamentos nem cronoanálise e só operadores ativos (nome e id)."""
+    agora = _now()
+    por_tarefa: dict = {}
+    for e in doc["eventos"]:
+        por_tarefa.setdefault(e.get("tarefa"), []).append(e)
+    tp = {(x.get("produto"), x.get("etapa")): x.get("tp_s") for x in doc["tempos"] if x.get("origem") == "cronoanalise"}
+    tempo = {}
+    for t in doc["tarefas"]:
+        ev = por_tarefa.get(t["id"], [])
+        fechado = calc.tempo_real(ev, t["id"])
+        vivo = calc.tempo_real(ev, t["id"], agora)
+        ef = calc.eficiencia(tp.get((t.get("produto"), t.get("etapa"))), t.get("qtd") or 1, fechado) \
+            if t["situacao"] == "concluida" else None
+        tempo[t["id"]] = {"s": round(fechado), "aberto": round(vivo - fechado), "ef": None if ef is None else round(ef, 3)}
+    st = store.load()
+    usadas = {o.get("plan") for o in doc["ops"]}
+    produtos = {p["id"]: str(p.get("name") or "")[:120] for p in st.get("products") or []
+                if isinstance(p, dict) and isinstance(p.get("id"), str)}
+    if operador:
+        return {
+            "rev": doc["rev"],
+            "etapas": doc["etapas"],
+            "operadores": [{"id": o["id"], "nome": o["nome"], "ativo": True} for o in doc["operadores"] if o.get("ativo", True)],
+            "ops": doc["ops"],
+            "tarefas": doc["tarefas"],
+            "eventos": doc["eventos"][-100:],
+            "tempos": [],   # cronoanálise fica no escritório; lista vazia para a tela não quebrar
+            "tempo": tempo,
+            "produtos": produtos,
+            "motivos": list(MOTIVOS),
+        }
+    planos = []
+    for p in _plans():
+        L = _cut_list(p) if isinstance(p.get("id"), str) else []
+        if not L:
+            continue
+        due = p.get("due") if isinstance(p.get("due"), str) and DATE_RE.match(p["due"]) else ""
+        # só leitura para a busca e os filtros do Gerar OP; texto vai como dado (a tela usa textContent)
+        nomes = [produtos[i["id"]][:60] for i in p.get("items") or []
+                 if isinstance(i, dict) and isinstance(i.get("id"), str) and produtos.get(i["id"])]
+        planos.append({"id": p["id"], "nome": str(p.get("name") or "")[:120], "op": str(p.get("op") or "")[:40],
+                       "cliente": str(p.get("client") or "")[:120], "chapas": len(L), "gerada": p["id"] in usadas,
+                       "prazo": due, "status": str(p.get("status") or "")[:20],
+                       "materiais": list(dict.fromkeys(c["key"] for c in L if c["key"]))[:10],
+                       "produtos": list(dict.fromkeys(nomes))[:20]})
+    return {
+        "rev": doc["rev"],
+        "etapas": doc["etapas"],
+        # hash e sal nunca saem do servidor
+        "operadores": [{"id": o["id"], "nome": o["nome"], "ativo": o.get("ativo", True), "_rv": o.get("_rv", 0)}
+                       for o in doc["operadores"]],
+        "ops": doc["ops"],
+        "tarefas": doc["tarefas"],
+        "eventos": doc["eventos"][-100:],
+        "tempos": doc["tempos"],
+        "tempo": tempo,
+        "planos": planos,
+        "produtos": produtos,
+        "motivos": list(MOTIVOS),
+    }
+
+
+def _chapa(doc: dict, tarefa_id: str) -> dict:
+    """Desenho da chapa de uma tarefa "por chapa", com a anterior e a próxima da mesma OP e etapa. Só lê."""
+    t = _find(doc["tarefas"], tarefa_id)
+    if t is None:
+        raise ApiError(404, "Tarefa não encontrada.")
+    etapa = _find(doc["etapas"], t.get("etapa"))
+    if etapa is None or etapa.get("por") != "chapa":
+        raise ApiError(400, "Essa tarefa não é de uma chapa.")
+    op = _find(doc["ops"], t.get("op"))
+    nn, key = t.get("chapa"), t.get("key")
+    if op is None or not isinstance(nn, str) or not isinstance(key, str):
+        raise ApiError(404, "Chapa da tarefa não encontrada.")
+    sem = ApiError(404, "Encaixe dessa chapa não encontrado. Salve o encaixe no Planejamento.")
+    try:
+        nest_doc = store.load_project(op.get("plan"), "plan")   # check_id valida o id antes de montar o caminho
+    except (OSError, ValueError):
+        raise sem
+    try:
+        nomes = {p["id"]: str(p.get("name") or "")[:200] for p in store.load().get("products") or []
+                 if isinstance(p, dict) and isinstance(p.get("id"), str)}
+    except (OSError, ValueError):
+        nomes = {}   # sem nomes do cadastro: usa o começo do nome da peça
+    try:
+        out = calc.chapa(nest_doc, nn, key, nomes, MAX_PECAS_CHAPA, MAX_PONTOS_CHAPA)
+    except calc.GrandeDemais:
+        raise ApiError(413, "Encaixe grande demais para o tablet.")
+    except (TypeError, KeyError, IndexError, AttributeError, ValueError):
+        raise sem   # arquivo do planejamento com forma inesperada
+    if out is None:
+        raise sem
+    irmas = sorted((x for x in doc["tarefas"] if x.get("op") == t["op"] and x.get("etapa") == t["etapa"]
+                    and isinstance(x.get("chapa"), str)), key=lambda x: (len(x["chapa"]), x["chapa"]))
+    i = irmas.index(t)
+    out["seq"] = {"atual": i + 1, "total": len(irmas), "anterior": irmas[i - 1]["id"] if i > 0 else None,
+                  "proxima": irmas[i + 1]["id"] if i + 1 < len(irmas) else None}
+    return out
+
+
+# Contrato com o server.py do núcleo (módulo local genérico).
+STATIC = ("producao.js", "producao.css")   # api.py, cálculo e testes não saem
+PAGE = ("producao.css", "producao.js")
+REV_FILE = "producao.json"
+
+
+def handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
+    """/api/local/producao/<rest>. GET: "" (tudo), fila/<etapa> e chapa/<tarefa>. O resto é POST."""
+    if not isinstance(body, dict):
+        raise ApiError(400, "Pedido inválido.")
+    # segunda trava (a primeira é o _operador_ok do server.py): o tablet do chão só aponta
+    operador = ctx.get("papel") == "operador"
+    if operador and not (method == "GET" and (rest == "" or rest.startswith(("fila/", "chapa/")))
+                         or method == "POST" and rest in ("entrar", "apontar")):
+        raise ApiError(403, "Aparelho do chão de fábrica: só apontamento.")
+    with LOCK:
+        doc = _load()
+        if method == "GET":
+            if rest == "":
+                return _view(doc, operador)
+            if rest.startswith("fila/"):
+                etapa = _id(rest[len("fila/"):], "Etapa")
+                if _find(doc["etapas"], etapa) is None:
+                    raise ApiError(404, "Etapa não encontrada.")
+                return {"rev": doc["rev"], "tarefas": [t for t in doc["tarefas"]
+                                                       if t.get("etapa") == etapa and t["situacao"] != "concluida"]}
+            if rest.startswith("chapa/"):
+                return _chapa(doc, _id(rest[len("chapa/"):], "Tarefa"))
+            raise ApiError(404, "Caminho da produção desconhecido.")
+        if method != "POST":
+            raise ApiError(404, "Caminho da produção desconhecido.")
+        if rest == "entrar":   # confere o código; não grava nada
+            op = _operador(doc, body)
+            return {"id": op["id"], "nome": op["nome"]}
+        if rest == "crono/calcular":
+            return calc.crono(*_crono_args(body))
+        _RV[0] = int(doc["rev"]) + 1
+        if rest == "etapa/salvar" or rest == "operador/salvar":
+            row = body.get("row")
+            if not isinstance(row, dict):
+                raise ApiError(400, "Registro inválido.")
+            key = "etapas" if rest == "etapa/salvar" else "operadores"
+            rid = row.get("id")
+            if rid is not None:
+                _id(rid, "Id")
+            _check_rev(doc, body, _find(doc[key], rid) if rid else None)
+            (_save_etapa if key == "etapas" else _save_operador)(doc, row)
+        elif rest == "etapa/apagar":
+            rid = _id(body.get("id"), "Etapa")
+            _check_rev(doc, body, _find(doc["etapas"], rid))
+            _del_etapa(doc, rid)
+        elif rest == "op/gerar":
+            plan_id = _id(body.get("plan"), "Planejamento")
+            _check_rev(doc, body, next((o for o in doc["ops"] if o.get("plan") == plan_id), None))
+            _gerar(doc, plan_id)
+        elif rest == "apontar":
+            _apontar(doc, body)
+        elif rest == "tempo/salvar":
+            _check_rev(doc, body, None)
+            _salvar_tempo(doc, body)
+        else:
+            raise ApiError(404, "Caminho da produção desconhecido.")
+        cut = doc.pop("_cut", None)
+        doc["rev"] = int(doc["rev"]) + 1
+        _write(doc)
+        if cut:
+            _mark_cut(*cut)
+        return _view(doc, operador)

@@ -1,0 +1,107 @@
+main[data-view="custos"]{grid-template-columns:minmax(0,1fr)}
+main[data-view="custos"] #cuboard{display:flex}
+main[data-view="custos"] .viewbar,main[data-view="custos"] .runbar,main[data-view="custos"] #stage,main[data-view="custos"] .panel{display:none}
+#cuboard{overflow:auto}
+main[data-view="custos"] .cu{display:flex;flex-direction:column;gap:var(--s4);width:100%;min-width:0}
+main[data-view="custos"] .cu-mu{color:var(--mu)}
+main[data-view="custos"] .cu-hint{margin:0;color:var(--mu);font-size:var(--t-md)}
+main[data-view="custos"] .cu-empty{color:var(--mu);padding:var(--s5);text-align:center;background:var(--sf);border:1px dashed var(--ln);border-radius:var(--r3);margin:0}
+/* cabeçalho e abas */
+main[data-view="custos"] .cu-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3)}
+main[data-view="custos"] .cu-logo{width:40px;height:40px;display:grid;place-items:center;border-radius:var(--r3);color:var(--ac);background:color-mix(in srgb,var(--ac) 14%,var(--bg2))}
+main[data-view="custos"] .cu-logo .ic{width:22px;height:22px}
+main[data-view="custos"] .cu-title{font-size:var(--t-2xl);font-weight:650;letter-spacing:-.015em;margin:0 var(--s2) 0 0}
+main[data-view="custos"] .cu-kpis{display:flex;flex-wrap:wrap;gap:var(--s2)}
+main[data-view="custos"] .cu-tabs{display:flex;flex-wrap:wrap;gap:var(--s2)}
+main[data-view="custos"] .cu-tabs .tab{min-height:44px;padding:8px 16px;border-color:var(--ln)}
+main[data-view="custos"] .cu-tabs .tab[aria-selected="true"]{background:var(--ac);border-color:var(--ac);color:var(--on)}
+/* blocos */
+main[data-view="custos"] .cu-page{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
+main[data-view="custos"] .sec.cu-box{padding:var(--s4);background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3)}
+main[data-view="custos"] .cu-h{font-size:var(--t-xs);letter-spacing:.16em;text-transform:uppercase;color:var(--mu);font-weight:600;margin:0}
+main[data-view="custos"] .cu-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4);align-items:start}
+main[data-view="custos"] .cu-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+main[data-view="custos"] .cu-bar input[type=search]{flex:1 1 14rem;width:auto;min-height:44px}
+main[data-view="custos"] .cu-bar select{flex:2 1 16rem;width:auto;min-width:0;max-width:100%;min-height:44px}
+main[data-view="custos"] .cu-bar>button{min-height:44px}
+main[data-view="custos"] .cu-chips{display:flex;gap:var(--s1)}
+main[data-view="custos"] .cu-chip{min-height:40px;padding:6px 14px;border-radius:var(--pill);color:var(--mu);font-weight:600;background:transparent;border-color:var(--ln)}
+main[data-view="custos"] .cu-chip[aria-pressed="true"]{background:color-mix(in srgb,var(--ac) 14%,transparent);border-color:color-mix(in srgb,var(--ac) 55%,transparent);color:var(--ac)}
+/* avisos */
+main[data-view="custos"] .cu-warns{display:flex;flex-direction:column;gap:var(--s2)}
+main[data-view="custos"] .cu-warn{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);justify-content:space-between;padding:var(--s3) var(--s4);border-radius:var(--r3);color:var(--warn);font-weight:600;background:color-mix(in srgb,var(--warn) 10%,var(--sf));border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);overflow-wrap:anywhere}
+main[data-view="custos"] .cu-warn-b{min-height:40px;background:var(--warn);border-color:var(--warn);color:#1c1204;font-weight:650}
+main[data-view="custos"] .cu-warn-b:hover:not(:disabled){background:#fcd34d;border-color:#fcd34d}
+/* resumo */
+main[data-view="custos"] .cu-sums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3)}
+main[data-view="custos"] .cu-sum{display:flex;flex-direction:column;gap:2px;padding:var(--s4);background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);min-width:0}
+main[data-view="custos"] .cu-sum span{font-size:var(--t-sm);color:var(--mu)}
+main[data-view="custos"] .cu-sum b{font-size:var(--t-2xl);font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+main[data-view="custos"] .cu-sum small{font-size:var(--t-sm);color:var(--mu);overflow-wrap:anywhere}
+main[data-view="custos"] .cu-sum-ac{background:color-mix(in srgb,var(--ac) 12%,var(--sf));border-color:color-mix(in srgb,var(--ac) 55%,transparent)}
+main[data-view="custos"] .cu-sum-ac span,main[data-view="custos"] .cu-sum-ac b{color:var(--ac)}
+/* composição */
+main[data-view="custos"] .cu-stack{display:flex;height:16px;border-radius:var(--pill);overflow:hidden;background:var(--sf3);gap:2px}
+main[data-view="custos"] .cu-stack span{min-width:3px}
+main[data-view="custos"] .cu-leg{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);margin:0;padding:0;list-style:none;font-size:var(--t-md)}
+main[data-view="custos"] .cu-leg li{display:flex;align-items:center;gap:6px}
+main[data-view="custos"] .cu-leg i{width:12px;height:12px;border-radius:var(--r1)}
+/* por produto */
+main[data-view="custos"] .cu-prods{display:flex;flex-direction:column;gap:var(--s2)}
+main[data-view="custos"] .cu-prod{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--s3);padding:var(--s3);background:var(--bg2);border:1px solid var(--ln);border-radius:var(--r3)}
+main[data-view="custos"] .cu-prod-t,main[data-view="custos"] .cu-prod-v{display:flex;flex-direction:column;gap:2px;min-width:0}
+main[data-view="custos"] .cu-prod-t b{font-size:var(--t-lg);overflow-wrap:anywhere}
+main[data-view="custos"] .cu-prod-t span,main[data-view="custos"] .cu-prod-v span{font-size:var(--t-sm)}
+main[data-view="custos"] .cu-prod-v{text-align:right}
+main[data-view="custos"] .cu-prod-v b{font-size:var(--t-xl);color:var(--ac);font-variant-numeric:tabular-nums}
+/* tabelas e selos */
+main[data-view="custos"] .cu-scroll{overflow-x:auto}
+main[data-view="custos"] .cu-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+main[data-view="custos"] .cu-table th,main[data-view="custos"] .cu-table td{padding:8px 10px;border-bottom:1px solid var(--ln);text-align:left;white-space:nowrap;vertical-align:middle}
+main[data-view="custos"] .cu-table th{color:var(--mu);font-weight:600;font-size:var(--t-sm)}
+main[data-view="custos"] .cu-etapas td:last-child,main[data-view="custos"] .cu-etapas th:last-child,main[data-view="custos"] .cu-ex td:last-child,main[data-view="custos"] .cu-ex th:last-child{text-align:right}
+main[data-view="custos"] .cu-table .tag{margin:0}
+main[data-view="custos"] .st{font-size:var(--t-sm);padding:2px 10px;white-space:nowrap}
+main[data-view="custos"] .cu-o-real{--stc:var(--ok)}
+main[data-view="custos"] .cu-o-tp{--stc:var(--warn)}
+main[data-view="custos"] .cu-o-sem_tempo{--stc:color-mix(in srgb,var(--mu) 70%,var(--tx))}
+main[data-view="custos"] .cu-oleg{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);margin:0;padding:0;list-style:none;font-size:var(--t-sm);color:var(--mu)}
+main[data-view="custos"] .cu-oleg li{display:flex;align-items:center;gap:6px}
+/* por chapa */
+main[data-view="custos"] .cu-chapas summary{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);cursor:pointer;min-height:32px;font-size:var(--t-md)}
+main[data-view="custos"] .cu-chapas summary::marker{color:var(--mu)}
+main[data-view="custos"] .cu-aprov{display:inline-flex;align-items:center;gap:var(--s2)}
+main[data-view="custos"] .cu-mini{display:inline-block;width:72px;height:8px;border-radius:var(--pill);background:var(--sf3);overflow:hidden}
+main[data-view="custos"] .cu-mini i{display:block;height:100%;border-radius:inherit;background:var(--mu)}
+main[data-view="custos"] .cu-good i{background:var(--ok)}main[data-view="custos"] .cu-mid i{background:var(--warn)}main[data-view="custos"] .cu-low i{background:var(--bad)}
+/* preços e taxas */
+main[data-view="custos"] .cu-rows{display:flex;flex-direction:column;gap:var(--s2)}
+main[data-view="custos"] .cu-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s2) var(--s3);border:1px solid var(--ln);border-radius:var(--r3);background:var(--bg2)}
+main[data-view="custos"] .cu-row-sem{border-color:color-mix(in srgb,var(--warn) 40%,var(--ln))}
+main[data-view="custos"] .cu-row-new{border-style:dashed;background:transparent}
+main[data-view="custos"] .cu-row-new>input{flex:1 1 12rem;width:auto;min-height:44px}
+main[data-view="custos"] .cu-key{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+main[data-view="custos"] .cu-key .tag{margin:0}
+main[data-view="custos"] .cu-money{display:inline-flex;align-items:center;gap:6px;color:var(--mu);font-size:var(--t-md)}
+main[data-view="custos"] .cu-money input{width:8rem;min-height:44px;font-variant-numeric:tabular-nums}
+main[data-view="custos"] .cu-icon{width:44px;height:44px;padding:0;border-radius:var(--r3);background:transparent;border-color:transparent;color:var(--mu)}
+main[data-view="custos"] .cu-icon:hover:not(:disabled){color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+main[data-view="custos"] .cu-icon-sp{width:44px}
+main[data-view="custos"] .cu-row-new>button{min-height:44px}
+main[data-view="custos"] .cu-sobra{display:flex;align-items:center;gap:var(--s3)}
+main[data-view="custos"] .cu-sobra input[type=range]{flex:1;min-width:0;accent-color:var(--ac)}
+main[data-view="custos"] .cu-sobra .cu-money input{width:5.5rem}
+/* como é calculado */
+main[data-view="custos"] .cu-f{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s2) var(--s3)}
+main[data-view="custos"] .cu-f b{min-width:6rem}
+main[data-view="custos"] .cu-f code{font-family:ui-monospace,"Cascadia Mono","Consolas",monospace;font-size:var(--t-md);padding:4px 10px;border-radius:var(--r2);background:var(--fld);border:1px solid var(--ln);white-space:normal}
+@media(max-width:1100px){main[data-view="custos"] .cu-sums{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){main[data-view="custos"] .cu-cols{grid-template-columns:1fr}}
+@media(max-width:600px){
+main[data-view="custos"] .cu-sums{grid-template-columns:1fr}
+main[data-view="custos"] .cu-bar>*{flex:1 1 100%}
+main[data-view="custos"] .cu-bar select{min-width:0;width:100%}
+main[data-view="custos"] .cu-chip{flex:1}
+main[data-view="custos"] .cu-prod-v{text-align:left}
+main[data-view="custos"] .cu-money{flex:1}main[data-view="custos"] .cu-money input{flex:1;width:auto}
+}

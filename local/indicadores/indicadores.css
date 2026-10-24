@@ -1,0 +1,52 @@
+main[data-view="indicadores"]{grid-template-columns:minmax(0,1fr)}
+main[data-view="indicadores"] #iboard{display:flex}
+main[data-view="indicadores"] .viewbar,main[data-view="indicadores"] .runbar,main[data-view="indicadores"] #stage,main[data-view="indicadores"] .panel{display:none}
+#iboard{overflow:auto}
+#indicadoresRoot{width:100%}
+.ind{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
+.ind-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.ind-title{font-size:var(--t-2xl);font-weight:650;margin:0}
+.ind-live{font-size:var(--t-sm);color:var(--mu)}
+.ind-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ind-filters select,.ind-filters input{width:auto;min-width:9rem}
+.ind-grow{flex:1}
+.ind-seg{display:inline-flex;border:1px solid var(--ln);border-radius:var(--pill);overflow:hidden}
+.ind-seg button{border:0;border-radius:0;background:transparent;padding:6px 12px}
+.ind-seg button.on{background:var(--ac);color:var(--on)}
+.ind-dates{display:inline-flex;gap:6px}
+.ind-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ind-card{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.ind-card small{font-size:var(--t-xs);letter-spacing:.12em;text-transform:uppercase;color:var(--mu)}
+.ind-card b{font-size:var(--t-2xl);font-variant-numeric:tabular-nums}
+.ind-card.ok b{color:var(--ok)}.ind-card.warn b{color:var(--warn)}.ind-card.bad b{color:var(--bad)}
+.ind-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:12px}
+.ind-panel{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:14px;min-width:0}
+.ind-panel h3{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--mu);font-weight:500;margin:0 0 10px}
+.ind-chart{width:100%;height:auto;display:block;overflow:visible}
+.ind-chart text{font:12px system-ui,sans-serif}
+.ind-lab{fill:var(--mu)}.ind-val{fill:var(--tx)}
+.ind-bar{fill:var(--ac)}.ind-bar.on{fill:var(--ok)}
+.ind-hit{fill:transparent}
+.ind-axis{stroke:var(--ln);stroke-width:1}
+.ind-pick{cursor:pointer}
+.ind-pick:hover .ind-bar,.ind-pick:focus .ind-bar{fill:var(--alt)}
+.ind-pick:focus{outline:2px solid var(--ac);outline-offset:-2px}
+.ind-empty{color:var(--mu);font-size:var(--t-md);margin:0}
+.ind-tw{overflow:auto;max-height:420px}
+.ind-table{width:100%;border-collapse:collapse;font-size:var(--t-md)}
+.ind-table th{text-align:left;font-weight:500;color:var(--mu);font-size:var(--t-xs);text-transform:uppercase;letter-spacing:.08em;position:sticky;top:0;background:var(--sf)}
+.ind-table th,.ind-table td{padding:6px 8px;border-bottom:1px solid var(--ln)}
+.ind-table tr.ind-pick:hover td{background:var(--sf2)}
+@media print{
+  body:has(main[data-view="indicadores"]) *{visibility:hidden}
+  #iboard,#iboard *{visibility:visible}
+  #iboard{position:absolute;left:0;top:0;width:100%;overflow:visible}
+  .ind{color:#000}
+  .ind-filters,.ind-live{display:none}
+  .ind-card,.ind-panel{background:#fff;border-color:#bbb;break-inside:avoid}
+  .ind-card b,.ind-val{color:#000;fill:#000}
+  .ind-lab,.ind-card small,.ind-panel h3{color:#444;fill:#444}
+  .ind-bar{fill:#2563eb}
+  .ind-tw{max-height:none;overflow:visible}
+  .ind-table th{background:#fff;color:#444}
+}

@@ -1,8 +1,12 @@
 # dados locais dos projetos (pecas, historico, exportacoes)
 data/
 
-# modulos locais (local/<nome>/, ligam com NEST_LOCAL=1): nao vao para o GitHub nem para o instalador
-local/
+# modulos locais (local/<nome>/, ligam com NEST_LOCAL=1): nao vao para o instalador; no GitHub so os
+# independentes listados abaixo (os demais ficam so na maquina)
+local/*
+!local/producao/
+!local/custos/
+!local/indicadores/
 
 __pycache__/
 *.pyc
