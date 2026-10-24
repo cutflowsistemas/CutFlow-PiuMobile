@@ -631,8 +631,9 @@ $('#bkList').onclick=async e=>{const b=e.target.closest('[data-bk]');if(!b)retur
   const senha=await ask('Restaurar o backup '+b.dataset.bk+'?\nOs dados atuais vão para uma cópia de segurança e serão substituídos.\nDigite a senha do backup:','Restaurar',true,true);if(senha===false)return;
   try{await api('/api/backup/restaurar',{arquivo:b.dataset.bk,senha});toast('Backup restaurado. Recarregando…','ok');setTimeout(()=>location.reload(),900)}catch(x){toast(x.message,'bad')}};
 $('#modAdd').onclick=()=>$('#modFile').click();
-$('#modFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{const m=await api('/api/modulos/instalar',{nome_arquivo:f.name,dados:await b64(f)});toast('Módulo '+m.nome+' '+(m.versao||'')+' instalado.','ok')}catch(x){toast(x.message,'bad')}loadMaq()};
+$('#modFile').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  const ok=[],bad=[];for(const f of fs){try{const m=await api('/api/modulos/instalar',{nome_arquivo:f.name,dados:await b64(f)});ok.push(m.nome+' '+(m.versao||''))}catch(x){bad.push(f.name+': '+x.message)}}
+  toast([ok.length?'Instalado: '+ok.join(', ')+'.':'',bad.length?'Recusado: '+bad.join(' | '):''].filter(Boolean).join(' '),bad.length?'bad':'ok');loadMaq()};
 $('#modList').onclick=async e=>{const b=e.target.closest('[data-mod]');if(!b||!await ask('Remover o módulo '+b.dataset.mod+'?','Remover',true))return;
   try{await api('/api/modulos/remover',{nome:b.dataset.mod});toast('Módulo removido.','ok')}catch(x){toast(x.message,'bad')}loadMaq()};
 $('#licAdd').onclick=()=>$('#licFile').click();

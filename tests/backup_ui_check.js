@@ -88,6 +88,11 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     ok(/Nenhum módulo|Remover/.test($('#modList').textContent),'lista de módulos: '+$('#modList').textContent);
     $('#toast').hidden=true;setFile('#modFile','falso.cfmod',new Uint8Array([80,75,3,4,1,2,3]));
     ok(await until(()=>/bad/.test(toast())),'módulo inválido recusado: '+toast());
+    // vários de uma vez: um recusado não impede o próximo, e o aviso cita cada arquivo
+    {const el=$('#modFile'),n0=w.__calls.length,fl=['a.cfmod','b.cfmod'].map(n=>new w.File([new Uint8Array([1,2])],n));
+      Object.defineProperty(el,'files',{value:fl,configurable:true});$('#toast').hidden=true;el.dispatchEvent(new w.Event('change'));
+      ok(await until(()=>/a\.cfmod/.test(toast())&&/b\.cfmod/.test(toast())),'vários módulos: cada um tentado e citado: '+toast());
+      ok(w.__calls.slice(n0).filter(c=>c.p==='/api/modulos/instalar').length===2,'uma chamada por arquivo')}
     // licença
     ok(/Código da máquina/.test($('#licInfo').textContent)&&$('#licInfo code'),'licença mostra o código da máquina: '+$('#licInfo').textContent);
     $('#toast').hidden=true;setFile('#licFile','falsa.cflic','{"cliente":"<img src=x onerror=alert(1)>"}');

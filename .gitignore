@@ -33,6 +33,7 @@ tools/dwgconv/obj/
 # ferramenta do emissor (chaves, pacotes e licencas) e manuais internos: so no PC de quem emite
 tools/*cfchave*
 tools/CutFlow-Emissor.bat
+tools/emissor/
 docs/manual/
 
 # arquivos emitidos para clientes e backups
