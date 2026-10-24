@@ -26,3 +26,17 @@ installer/icone.ico
 # conversor DWG (build do .NET)
 tools/dwgconv/bin/
 tools/dwgconv/obj/
+
+# chave privada de assinatura (modulos e licencas): nunca no repositorio
+*.key
+
+# ferramenta do emissor (chaves, pacotes e licencas) e manuais internos: so no PC de quem emite
+tools/*cfchave*
+tools/CutFlow-Emissor.bat
+docs/manual/
+
+# arquivos emitidos para clientes e backups
+*.cflic
+*.cfmod
+*.cfbak
+nuitka-crash-report.xml

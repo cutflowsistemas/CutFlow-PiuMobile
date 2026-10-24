@@ -567,15 +567,17 @@ function toast(text,kind,undo){const el=$('#toast');if(!text){el.hidden=true;ret
   if(undo){const b=document.createElement('button');b.type='button';b.textContent='Desfazer';b.style.marginLeft='10px';b.onclick=()=>{el.hidden=true;undo()};el.appendChild(b)}
   el.className='toast '+(kind||'');el.hidden=false;el.style.animation='none';void el.offsetWidth;el.style.animation='';
   clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},undo?10000:3600)}
-function ask(text,yesLabel,danger){
+/* pw: mostra um campo de senha e devolve o texto digitado (ou false se cancelar); o campo é limpo ao fechar. */
+function ask(text,yesLabel,danger,pw){
   if(asking) return Promise.resolve(false);
   asking=true;
   return new Promise(resolve=>{
     $('#askText').textContent=text;
     $('#askYes').textContent=yesLabel||'Continuar';
     $('#askYes').className=danger?'danger':'pri';
-    showModal('ask','#askNo');
-    const done=v=>{asking=false;hideModal('ask');$('#askYes').onclick=null;$('#askNo').onclick=null;resolve(v)};
+    const P=$('#askPw');P.value='';P.hidden=!pw;P.onkeydown=e=>{if(e.key==='Enter')done(true)};
+    showModal('ask',pw?'#askPw':'#askNo');
+    const done=v=>{asking=false;hideModal('ask');$('#askYes').onclick=null;$('#askNo').onclick=null;const s=P.value;P.value='';P.hidden=true;P.onkeydown=null;resolve(v&&pw?s:v)};
     $('#askYes').onclick=()=>done(true);
     $('#askNo').onclick=()=>done(false);
   });
@@ -606,6 +608,37 @@ function renderNet(n){
 async function loadNet(){try{const n=await api('/api/rede');S.net=n;renderNet(n)}catch(e){$('#net').hidden=true}}
 $('#netOn').onchange=async e=>{try{const n=await api('/api/rede',{on:e.target.checked});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad');loadNet()}};
 $('#netPin').onclick=async()=>{if(!await ask('Gerar um PIN novo? Os aparelhos que já entraram vão precisar do PIN novo.','Gerar PIN'))return;try{const n=await api('/api/rede',{newpin:true});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad')}};
+/* Backup, módulos e licença: só no computador principal (o servidor responde 403 para aparelho da rede). A senha só passa pelo campo e pelo POST. */
+const fmtBytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+const b64=async f=>{const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
+function renderBk(d){const c=d.config||{},u=d.ultimo;$('#bkAuto').checked=!!c.auto;$('#bkInt').value=c.intervalo_h||'';$('#bkKeep').value=c.manter||'';$('#bkDir').value=c.destino||'';
+  $('#bkPw').value='';$('#bkPw').placeholder=c.tem_senha?'deixe em branco para manter':'obrigatória para criar o backup';
+  $('#bkMsg').className='msg'+(u&&!u.ok?' w':'');$('#bkMsg').textContent=!u?'Nenhum backup automático ainda.':u.ok?'Último backup automático: '+whenLabel(u.quando):'Último backup automático falhou ('+whenLabel(u.quando)+'): '+(u.erro||'erro');
+  $('#bkList').innerHTML=(d.arquivos||[]).map(a=>`<div class="pair"><span>${esc(whenLabel(a.data)||a.arquivo)} · ${esc(fmtBytes(+a.bytes||0))}</span><button type="button" data-bk="${esc(a.arquivo)}">Restaurar</button></div>`).join('')||'<div class="msg">Nenhum backup na pasta.</div>'}
+function renderMods(d){$('#modList').innerHTML=(d.modulos||[]).map(m=>`<div class="pair"><span>${esc(m.nome)} ${esc(m.versao||'')} <span class="tag ${m.ok?'on':'pend'}">${m.ok?'ok':'erro'}</span>${m.erro?' '+esc(m.erro):''}</span><button type="button" class="danger" data-mod="${esc(m.nome)}">Remover</button></div>`).join('')||'<div class="msg">Nenhum módulo instalado.</div>'}
+function renderLic(l){S.licMaq=l.maquina||'';
+  $('#licInfo').innerHTML=(l.ok?'':`<span class="msg w">${esc(l.erro||'Sem licença válida.')}</span>`)+`<span>Cliente: ${esc(l.cliente||'—')}</span><span>Validade: ${esc(l.validade||'—')}</span><span>Módulos liberados: ${esc((l.modulos||[]).join(', ')||'nenhum')}</span><span>Código da máquina:</span><code>${esc(S.licMaq)}</code>`}
+async function loadMaq(){const r=await Promise.allSettled([api('/api/backup'),api('/api/modulos'),api('/api/licenca')]),no=r.some(x=>x.reason&&x.reason.status===403);
+  $('#maqNote').hidden=!no;
+  ['#bk','#mods','#lic'].forEach((id,i)=>{const x=r[i];$(id).hidden=no||!!x.reason;if(!no&&x.value)[renderBk,renderMods,renderLic][i](x.value);if(!no&&x.reason&&x.reason.status!==404)toast(x.reason.message,'bad')})}
+const pickDir=window.cutflow&&window.cutflow.escolherPasta;$('#bkPick').hidden=!pickDir;
+$('#bkPick').onclick=async()=>{const p=await pickDir();if(p)$('#bkDir').value=p};
+$('#bkSave').onclick=async()=>{const b={auto:$('#bkAuto').checked,intervalo_h:+$('#bkInt').value,manter:+$('#bkKeep').value,destino:$('#bkDir').value.trim()},pw=$('#bkPw').value;if(pw)b.senha=pw;
+  try{renderBk(await api('/api/backup/config',b));toast('Configuração do backup salva.','ok')}catch(x){toast(x.message,'bad')}};
+$('#bkNow').onclick=async e=>{const B=e.currentTarget,pw=$('#bkPw').value;B.disabled=true;
+  try{const r=await api('/api/backup/agora',pw?{senha:pw}:{});$('#bkPw').value='';toast('Backup criado: '+r.arquivo,'ok')}catch(x){toast(x.message,'bad')}finally{B.disabled=false;loadMaq()}};
+$('#bkList').onclick=async e=>{const b=e.target.closest('[data-bk]');if(!b)return;
+  const senha=await ask('Restaurar o backup '+b.dataset.bk+'?\nOs dados atuais vão para uma cópia de segurança e serão substituídos.\nDigite a senha do backup:','Restaurar',true,true);if(senha===false)return;
+  try{await api('/api/backup/restaurar',{arquivo:b.dataset.bk,senha});toast('Backup restaurado. Recarregando…','ok');setTimeout(()=>location.reload(),900)}catch(x){toast(x.message,'bad')}};
+$('#modAdd').onclick=()=>$('#modFile').click();
+$('#modFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const m=await api('/api/modulos/instalar',{nome_arquivo:f.name,dados:await b64(f)});toast('Módulo '+m.nome+' '+(m.versao||'')+' instalado.','ok')}catch(x){toast(x.message,'bad')}loadMaq()};
+$('#modList').onclick=async e=>{const b=e.target.closest('[data-mod]');if(!b||!await ask('Remover o módulo '+b.dataset.mod+'?','Remover',true))return;
+  try{await api('/api/modulos/remover',{nome:b.dataset.mod});toast('Módulo removido.','ok')}catch(x){toast(x.message,'bad')}loadMaq()};
+$('#licAdd').onclick=()=>$('#licFile').click();
+$('#licFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const l=await api('/api/licenca',{dados:await b64(f)});renderLic(l);toast(l.ok?'Licença carregada.':l.erro||'Licença inválida.',l.ok?'ok':'bad')}catch(x){toast(x.message,'bad')}};
+$('#licCopy').onclick=async()=>{try{await navigator.clipboard.writeText(S.licMaq||'');toast('Código da máquina copiado.','ok')}catch(x){toast('Não deu para copiar: selecione o código e copie.','bad')}};
 function prefillPreset(){
   if($('#presetGap').value==='')$('#presetGap').value=$('#gap').value;if($('#presetMar').value==='')$('#presetMar').value=$('#mar').value;
   if(['presetMat','presetTh','presetW','presetH'].some(id=>$('#'+id).value))return;
@@ -946,11 +979,11 @@ function renderCore(){
   $('#tabs').innerHTML=tabs.map(k=>`<button type="button" class="tab ${k===S.tab?'on':''}" data-t="${esc(k)}">${esc(k)}</button>`).join('');
   const npl=((S.store&&S.store.plans)||[]).find(p=>p.id===(curProj()||{}).plan);$('#nestPlan').innerHTML=npl?'Planejamento: <b>'+esc(npl.name)+'</b>':'Sem planejamento: peças enviadas direto ao encaixe.';
   const ready=!!(R&&S.snap);$('#xLock').hidden=ready;patPreview();renderXSheets();
-  ['pdfPrev','pdfGo','lblGo'].forEach(id=>{const el=$('#'+id);if(el)el.disabled=!ready});document.querySelectorAll('[data-x]').forEach(b=>{b.disabled=!ready});
+  ['pdfPrev','pdfGo'].forEach(id=>{const el=$('#'+id);if(el)el.disabled=!ready});document.querySelectorAll('[data-x]').forEach(b=>{b.disabled=!ready});
   $('#pdfDl').disabled=!S.pdf;$('#modalDl').disabled=!S.pdf;
   const sv=S.savedNest,old=savedNestStale();$('#nestSave').disabled=!ready;$('#nestOpen').disabled=!sv||old;
   $('#nestInfo').className='msg'+(old?' w':'');$('#nestInfo').textContent=sv?'Encaixe salvo em '+whenLabel(sv.savedAt)+' · '+sv.sheets+' chapa(s).'+(old?' As peças ou chapas mudaram desde então: ele não pode mais ser aberto.':''):'Nenhum encaixe salvo neste projeto.';
-  if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else if(NEST.busy)stage.innerHTML='<div class="empty"><b>Calculando o encaixe…</b>As chapas aparecem aqui quando o cálculo terminar.</div>';else stage.innerHTML='<div class="empty"><span class="ev ev-encaixe"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</span><span class="ev ev-export"><b>Nada para exportar ainda.</b>Encaixe as peças para liberar os arquivos de corte.</span><span class="ev ev-presets"><b>Presets de encaixe.</b>Cada preset guarda a chapa, o espaço entre peças e a margem de um material.</span></div>';return}
+  if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else if(NEST.busy)stage.innerHTML='<div class="empty"><b>Calculando o encaixe…</b>As chapas aparecem aqui quando o cálculo terminar.</div>';else stage.innerHTML='<div class="empty"><span class="ev ev-encaixe"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</span><span class="ev ev-export"><b>Nada para exportar ainda.</b>Encaixe as peças para liberar os arquivos de corte.</span><span class="ev ev-presets"><b>Presets de encaixe.</b>Cada preset guarda a chapa, o espaço entre peças e a margem de um material.</span><span class="ev ev-sistema"><b>Sistema.</b>Backup, módulos, licença e acesso pela rede deste computador.</span></div>';return}
   const gr=R[S.tab],g=S.groups[S.tab];let tot=0,ar=0,ns=0;Object.keys(R).forEach(k=>{ns+=R[k].sheets.length;const gg=S.groups[k];ar+=R[k].sheets.length*sheetArea(gg);tot+=used(R[k])});
   /* folga medida pelo motor do servidor depois da compactação (o motor do navegador não mede) */
   const fol=gr.gapMin!=null?` · folga medida <b>${esc(nfmt(gr.gapMin,2))} mm</b>`+(gr.marMin!=null?` · margem <b>${esc(nfmt(gr.marMin,2))} mm</b>`:''):'';
@@ -1725,7 +1758,8 @@ function showView(v,toggle){
   if(v==='planejamento')renderPlan();
   if(v==='encaixe'&&changed)checkProdStale();
   if(bd&&changed){bd.classList.add('enter');clearTimeout(bd._t);bd._t=setTimeout(()=>bd.classList.remove('enter'),900)}
-  if(v==='presets'){prefillPreset();loadNet()}
+  if(v==='presets')prefillPreset();
+  if(v==='sistema'){loadNet();loadMaq()}
   if(NestLocal.views[v])NestLocal.views[v].open();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
   mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same);
@@ -2073,14 +2107,12 @@ function mapPdf(m,full){const images=[],blocks=[],per=pdfPer(),extra=full?detail
       pc.forEach((c,k)=>{o+=simpleCard(c.o,c.im,ML+(k%cols)*(cw+gap),t0-Math.floor(k/cols)*(ch+gap),cw,ch,fs,full)});return o}})}
   return paintPages(blocks,images,m.whenLabel)}
 function simplePdf(m){return mapPdf(m,false)}
-/* Módulos opcionais: Etiquetas com QR (etiquetas.js) só aparece quando ativo.
-   Módulo de local/<nome> registra a tela em NestLocal.views[<nome>] (definido no topo). */
+/* Módulos opcionais: módulo de local/<nome> registra a tela em NestLocal.views[<nome>] (definido no topo). */
 async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
   MODS=m;if(m.editor&&!window.PartEditor&&!$('script[src="/editor/editor.js"]')){   // ES module: define window.PartEditor ao carregar
     const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
     const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';sc.onload=()=>{if(PR.doc)renderProduct()};document.head.appendChild(sc)}
   if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
-  $('#lblCard').hidden=!m.etiquetas;if(m.etiquetas&&typeof labelsPdf!=='function'){const sc=document.createElement('script');sc.src='/etiquetas.js';document.body.appendChild(sc)}
   const loc=new Set((m.local||[]).map(x=>x.name));   // módulos de local/: cada um cria o próprio botão (.nav[data-local]) e tela
   document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});
   if(NestLocal.views[mainEl.dataset.view]&&!loc.has(mainEl.dataset.view))showView('produtos');
@@ -2251,7 +2283,7 @@ function pdfPer(){const v=$('#pdfPer').value;if(v!=='auto')return PER_GRID[+v]?+
 /* ---------- vários aparelhos: trava de edição e mudanças dos outros (POST /api/presence a cada 5 s, só com a aba visível) ----------
    hold = documento da tela (projeto nas telas de encaixe, produto aberto em Produtos, documento de um módulo local via NestLocal); em só leitura vai só
    watch e a faixa oferece Assumir edição (take). Sem resposta: "reconectando…"; o pedido seguinte refaz a trava. */
-const NO_PROJ=['produtos','planejamento','presets'];
+const NO_PROJ=['produtos','planejamento','presets','sistema'];
 function curDoc(){const v=mainEl.dataset.view;if(v==='produtos')return PR.id?{kind:'product',id:PR.id}:null;return!NO_PROJ.includes(v)&&!NestLocal.views[v]&&S.projectId?{kind:'project',id:S.projectId}:null}
 const docRO=d=>d&&(d.kind==='product'?PR.ro:S.readonly);
 function roUI(){const who=docRO(curDoc());$('#roBar').hidden=!who;if(who)$('#roWho').textContent='Em edição no '+who;document.body.classList.toggle('readonly',!!S.readonly)}

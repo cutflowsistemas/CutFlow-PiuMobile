@@ -57,12 +57,13 @@ class LocalModuleTests(unittest.TestCase):
         cls.srv.server_close()
 
     def setUp(self):
-        self._env = {k: os.environ.get(k) for k in ("NEST_LOCAL", "NEST_LOCAL_DIR", "NEST_DATA")}
+        self._env = {k: os.environ.get(k) for k in ("NEST_LOCAL", "NEST_LOCAL_DIR", "NEST_DATA", "NEST_MODULES")}
         self.data = Path(tempfile.mkdtemp(prefix="nest-local-data-"))
         self.mods = Path(tempfile.mkdtemp(prefix="nest-local-mods-"))
         os.environ["NEST_DATA"] = str(self.data)
         os.environ["NEST_LOCAL_DIR"] = str(self.mods)
         os.environ.pop("NEST_LOCAL", None)
+        os.environ.pop("NEST_MODULES", None)
         demo = self.mods / "demo"
         demo.mkdir()
         (demo / "api.py").write_text(STUB, encoding="utf-8")
@@ -109,6 +110,20 @@ class LocalModuleTests(unittest.TestCase):
         os.environ["NEST_LOCAL"] = "1"
         mods = json.loads(self.req("GET", "/api/modules")[2])
         self.assertEqual(mods["local"], [{"name": "demo", "page": ["/local/demo/demo.css", "/local/demo/demo.js"]}])
+
+    def test_pasta_do_instalado_vence(self):
+        self.assertEqual(server.local_dir(), self.mods)
+        os.environ["NEST_MODULES"] = str(self.data / "modulos")   # programa instalado (Electron)
+        self.assertEqual(server.local_dir(), self.data / "modulos")
+        os.environ["NEST_LOCAL"] = "1"
+        self.assertEqual(server.local_modules(), {})
+
+    def test_subpastas_reservadas_nao_sao_modulo(self):
+        os.environ["NEST_LOCAL"] = "1"
+        for n in ("pendentes", "removidos"):
+            (self.mods / n).mkdir()
+            (self.mods / n / "api.py").write_text(STUB, encoding="utf-8")
+        self.assertEqual(list(server.local_modules()), ["demo"])
 
     def test_pasta_sem_api_ou_nome_ruim_nao_conta(self):
         os.environ["NEST_LOCAL"] = "1"

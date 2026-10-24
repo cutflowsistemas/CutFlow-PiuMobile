@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import html
 import ipaddress
 import json
 import re
@@ -24,8 +26,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
+import assinatura
+import backup
 import engine
 import eps
+import licenca
+import modpack
 import store
 
 ROOT = Path(__file__).resolve().parent
@@ -55,11 +61,6 @@ button{font:inherit;font-weight:600;padding:11px;border:0;border-radius:10px;bac
 %s<input name="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus aria-label="PIN"><button>Entrar</button></form></body></html>"""
 
 
-def labels_available() -> bool:
-    """Etiquetas com QR: em desenvolvimento, ocultas até NEST_ETIQUETAS=1 (e fora do instalador)."""
-    return os.environ.get("NEST_ETIQUETAS") == "1" and (ROOT / "etiquetas.js").is_file()
-
-
 # Módulos locais (pasta local/<nome>/): ficam fora do Git e do instalador, e só ligam com NEST_LOCAL=1.
 # Contrato do local/<nome>/api.py: handle(method, rest, body, ctx) atende /api/local/<nome>/<rest>;
 # STATIC = arquivos que podem sair da pasta; PAGE = os que a página carrega; KINDS = tipos extras de trava;
@@ -67,12 +68,84 @@ def labels_available() -> bool:
 LOCAL_NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 LOCAL_FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(js|css)$")
 _LOCAL_MODS: dict = {}   # nome -> ((caminho, mtime), módulo)
+MOD_RESERVED = modpack.RESERVADOS   # subpastas de local_dir() que não são módulo
+_VERIF: dict = {}        # pasta -> (carimbo dos arquivos, manifest | None, erro)
+_LIC: dict = {}          # "v" -> (carimbo do arquivo + dia, dados | None, erro)
+_AVISOS: set = set()     # recusas já registradas: local_modules() roda a cada pedido
+MODS_LOCK = threading.Lock()   # instalar/remover um de cada vez (modpack usa <nome>.tmp fixo)
 
 
 def local_dir() -> Path:
-    """NEST_LOCAL_DIR só existe para o teste não escrever na pasta real."""
-    raw = os.environ.get("NEST_LOCAL_DIR")
+    """NEST_MODULES = programa instalado (Electron); NEST_LOCAL_DIR só existe para o teste não escrever na pasta real."""
+    raw = os.environ.get("NEST_MODULES") or os.environ.get("NEST_LOCAL_DIR")
     return Path(raw) if raw else ROOT / "local"
+
+
+def _aviso(msg: str) -> None:
+    if msg not in _AVISOS:
+        _AVISOS.add(msg)
+        print("[aviso] " + msg, file=sys.stderr)
+        _file_log().warning(msg)
+
+
+def _sem_caminho(msg: str) -> str:
+    """Tira caminhos absolutos citados (texto de OSError) de mensagens que vão para a página."""
+    return re.sub(r"'(?:[A-Za-z]:\\\\|\\\\\\\\|/)[^']*'", "'…'", msg)
+
+
+def licenca_path() -> Path:
+    raw = os.environ.get("NEST_LICENSE")
+    return Path(raw) if raw else store.data_dir() / "licenca.cflic"
+
+
+def licenca_atual() -> tuple:
+    """(dados, None) da licença válida ou (None, motivo). Relida quando o arquivo muda ou vira o dia."""
+    p = licenca_path()
+    try:
+        st = p.stat()
+    except OSError:
+        return None, "Licença não encontrada."
+    stamp = (str(p), st.st_mtime_ns, st.st_size, time.strftime("%Y-%m-%d"))
+    hit = _LIC.get("v")
+    if hit and hit[0] == stamp:
+        return hit[1], hit[2]
+    try:
+        dados, erro = licenca.ler(p), None
+    except ValueError as exc:
+        dados, erro = None, str(exc)
+    _LIC["v"] = (stamp, dados, erro)
+    return dados, erro
+
+
+def licenca_info() -> dict:
+    dados, erro = licenca_atual()
+    try:
+        maquina = licenca.codigo_maquina()
+    except OSError:
+        maquina = None
+    d = dados or {}
+    out = {"ok": dados is not None, "cliente": d.get("cliente"), "validade": d.get("validade"),
+           "modulos": list(d.get("modulos") or []), "maquina": maquina}
+    if erro:
+        out["erro"] = erro
+    return out
+
+
+def verificado(p: Path) -> tuple:
+    """(manifest, None) ou (None, motivo) da pasta instalada; só confere de novo se algum arquivo mudou."""
+    try:
+        stamp = tuple(sorted((f.name, s.st_mtime_ns, s.st_size) for f in p.iterdir() for s in (f.stat(),)))
+    except OSError:
+        return None, "Módulo %s ilegível." % p.name
+    hit = _VERIF.get(str(p))
+    if hit and hit[0] == stamp:
+        return hit[1], hit[2]
+    try:
+        m, erro = modpack.verificar_instalado(p), None
+    except ValueError as exc:
+        m, erro = None, _sem_caminho(str(exc))
+    _VERIF[str(p)] = (stamp, m, erro)
+    return m, erro
 
 
 def _load_local(name: str, path: Path):
@@ -93,16 +166,36 @@ def _load_local(name: str, path: Path):
     return mod
 
 
-def local_modules() -> dict:
-    """nome -> módulo. Sem NEST_LOCAL=1 ou sem api.py, nada muda na página."""
-    if os.environ.get("NEST_LOCAL") != "1":
-        return {}
+def _mod_dirs() -> list:
     try:
-        found = sorted(p for p in local_dir().iterdir() if LOCAL_NAME_RE.match(p.name) and (p / "api.py").is_file())
+        return sorted(p for p in local_dir().iterdir()
+                      if LOCAL_NAME_RE.fullmatch(p.name) and p.name not in MOD_RESERVED and (p / "api.py").is_file())
     except OSError:
+        return []
+
+
+def local_modules() -> dict:
+    """nome -> módulo. Do código-fonte: só com NEST_LOCAL=1, sem assinatura. Compilado: só pacote
+    assinado e intacto (modpack) que a licença desta máquina libera."""
+    compiled = assinatura.compilado()
+    if compiled:
+        sys.dont_write_bytecode = True   # um .pyc gravado na pasta tomaria o lugar do .py assinado
+        lic = licenca_atual()[0]
+        if lic is None:
+            return {}
+    elif os.environ.get("NEST_LOCAL") != "1":
         return {}
     out = {}
-    for p in found:
+    for p in _mod_dirs():
+        if compiled:
+            if not licenca.modulo_liberado(lic, p.name):
+                _aviso("módulo %s fora da licença: não carregado" % p.name)
+                continue
+            erro = verificado(p)[1]
+            if erro:
+                _aviso("módulo %s recusado: %s" % (p.name, erro))
+                continue
+            # shortcut: entre conferir e carregar o api.py pode ser trocado; quem escreve na pasta já manda na conta do usuário
         try:
             out[p.name] = _load_local(p.name, p / "api.py")
         except Exception:
@@ -469,6 +562,244 @@ def dwg_to_dxf(data: bytes, filename: str) -> str:
         shutil.rmtree(out_dir, ignore_errors=True)
 
 
+# Backup, módulos e licença: rotas só da própria máquina (Handler._maquina), nunca de aparelho com PIN.
+MAX_CFMOD = 25 * 1024 * 1024
+BACKUP_EVERY = 300      # segundos entre as conferências do backup automático
+BACKUP_LAST = None      # resultado do último backup automático: {quando, ok, erro}
+
+
+class Recusa(ValueError):
+    def __init__(self, msg: str, status: int = 400):
+        super().__init__(msg)
+        self.status = status
+
+
+def _b64(raw, limite: int) -> bytes:
+    if not isinstance(raw, str) or not raw:
+        raise ValueError("Arquivo ausente.")
+    if len(raw) > limite // 3 * 4 + 8:   # recusa antes de decodificar
+        raise Recusa("Arquivo grande demais.", 413)
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except ValueError:
+        raise ValueError("Arquivo inválido (base64).") from None
+    if len(data) > limite:
+        raise Recusa("Arquivo grande demais.", 413)
+    return data
+
+
+def _destino(raw: str) -> Path:
+    if not raw:
+        raise ValueError("Escolha a pasta de destino do backup.")
+    p = Path(raw)
+    if not p.is_dir():
+        raise ValueError("Pasta de destino não encontrada: %s" % raw)
+    return p
+
+
+def backup_info() -> dict:
+    cfg = backup.config_publica()
+    return {"config": cfg, "arquivos": backup.listar(Path(cfg["destino"])) if cfg["destino"] else [], "ultimo": BACKUP_LAST}
+
+
+def backup_config(body: dict) -> dict:
+    cfg = backup.ler_config()
+    destino = body.get("destino", cfg["destino"])
+    if not isinstance(destino, str):
+        raise ValueError("Pasta de destino inválida.")
+    destino = destino.strip()
+    if destino:
+        if not Path(destino).is_absolute():
+            raise ValueError("Escolha a pasta de destino do backup (caminho completo).")
+        p = _destino(destino).resolve()
+        for base in (ROOT.resolve(), store.data_dir().resolve()):   # apagar o programa levaria o backup junto
+            if p == base or base in p.parents:
+                raise ValueError("Escolha uma pasta fora da pasta do programa e dos dados.")
+        destino = str(p)
+    senha = body.get("senha")
+    token = backup.guardar_senha(senha) if senha not in (None, "") else cfg["senha"]
+    backup.gravar_config({**cfg, **{k: body[k] for k in ("auto", "intervalo_h", "manter") if k in body},
+                          "destino": destino, "senha": token})
+    return backup_info()
+
+
+def backup_agora(body: dict) -> dict:
+    cfg = backup.ler_config()
+    destino = _destino(cfg["destino"])
+    senha = body.get("senha") or (backup.ler_senha(cfg["senha"]) if cfg["senha"] else "")
+    out = backup.criar(destino, senha)
+    backup.podar(destino, cfg["manter"])
+    return {"arquivo": out.name}
+
+
+def caches_limpar() -> None:
+    """Depois de restaurar: nada em memória segue com a cópia dos dados antigos."""
+    _REV_CACHE.clear()
+    with LEASE_LOCK:
+        DOC_REVS.clear()
+    with NET_LOCK:   # sessoes.json voltou do backup: todo aparelho entra de novo com o PIN
+        SESSIONS.clear()
+        _sessions_write()
+    _LOCAL_MODS.clear()   # módulo pode guardar dados de data/ em memória: recarrega
+
+
+def backup_restaurar(body: dict) -> dict:
+    destino = _destino(backup.ler_config()["destino"])
+    arquivo = body.get("arquivo")
+    # só um nome que listar() devolveu: nada de caminho vindo da página
+    if not isinstance(arquivo, str) or arquivo not in {b["arquivo"] for b in backup.listar(destino)}:
+        raise ValueError("Backup não encontrado na pasta de destino.")
+    antes = backup.restaurar(destino / arquivo, body.get("senha"))   # store.LOCK por dentro: nenhuma gravação no meio
+    # shortcut: gravação que terminou antes do restauro e chama set_doc_rev depois desta limpeza deixa a rev velha no watchRev até a próxima gravação
+    caches_limpar()
+    return {"ok": True, "antes": antes.name}
+
+
+def backup_tick(now: float | None = None) -> bool:
+    """Um passo do backup automático; True se gravou. Nunca levanta (roda na thread do agendador)."""
+    global BACKUP_LAST
+    now = time.time() if now is None else now
+    try:
+        cfg = backup.ler_config()
+        if not cfg["auto"]:
+            return False
+        destino = _destino(cfg["destino"])
+        feitos = backup.listar(destino)
+        if feitos and now - time.mktime(time.strptime(feitos[0]["data"], "%Y-%m-%dT%H:%M:%S")) < cfg["intervalo_h"] * 3600:
+            return False
+        backup.criar(destino, backup.ler_senha(cfg["senha"]))
+        backup.podar(destino, cfg["manter"])
+        BACKUP_LAST = {"quando": store.now(), "ok": True, "erro": None}
+        return True
+    except Exception as exc:
+        if isinstance(exc, ValueError):
+            erro = str(exc)
+        elif isinstance(exc, OSError):
+            erro = "Não foi possível gravar o backup (%s)." % (exc.strerror or type(exc).__name__)
+        else:
+            erro = "Erro interno no backup (detalhe no registro)."
+            _file_log().error("backup automático: %r", exc)
+        if not BACKUP_LAST or BACKUP_LAST["erro"] != erro:   # pen drive fora: não repete a cada 5 min
+            _file_log().warning("backup automático falhou: %s", erro)
+        BACKUP_LAST = {"quando": store.now(), "ok": False, "erro": erro}
+        return False
+
+
+def backup_loop() -> None:
+    while True:
+        backup_tick()
+        time.sleep(BACKUP_EVERY)
+
+
+def modulos_info() -> dict:
+    if not assinatura.compilado():
+        mods = [{"nome": n, "versao": None, "ok": True} for n in local_modules()]
+    else:
+        lic = licenca_atual()[0]
+        mods = []
+        for p in _mod_dirs():
+            m, erro = verificado(p)
+            if not erro and not (lic and licenca.modulo_liberado(lic, p.name)):
+                erro = "Módulo fora da licença desta máquina."
+            item = {"nome": p.name, "versao": m["version"] if m else None, "ok": not erro}
+            if erro:
+                item["erro"] = erro
+            mods.append(item)
+    return {"compilado": assinatura.compilado(), "modulos": mods, "licenca": licenca_info()}
+
+
+def modulo_instalar(body: dict) -> dict:
+    nome_arq = body.get("nome_arquivo")
+    if not isinstance(nome_arq, str) or not nome_arq.lower().endswith(".cfmod"):
+        raise ValueError("Escolha um arquivo .cfmod.")
+    data = _b64(body.get("dados"), MAX_CFMOD)
+    pend = local_dir() / "pendentes"
+    pend.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=pend)   # sem .cfmod no nome: a partida não o pega como pendente
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        with MODS_LOCK:
+            m = modpack.verificar_pacote(tmp)   # versão antiga e nome reservado: modpack.instalar recusa
+            # min_app: server.py não tem número de versão do app, então não é conferido
+            nome = modpack.instalar(tmp, local_dir())
+            _LOCAL_MODS.pop(nome, None)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    return {"nome": nome, "versao": m["version"]}
+
+
+def modulo_remover(body: dict) -> dict:
+    nome = body.get("nome")
+    if not isinstance(nome, str) or not LOCAL_NAME_RE.fullmatch(nome) or nome in MOD_RESERVED:
+        raise ValueError("Nome de módulo inválido.")
+    pasta = local_dir() / nome
+    with MODS_LOCK:
+        if not pasta.is_dir():
+            raise Recusa("Módulo não instalado.", 404)
+        base = local_dir() / "removidos" / ("%s-%s" % (nome, time.strftime("%Y-%m-%d-%H%M%S")))
+        alvo, n = base, 1
+        while alvo.exists():
+            n += 1
+            alvo = base.with_name("%s-%d" % (base.name, n))
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(pasta, alvo)   # nunca apaga: dá para mover de volta
+        _LOCAL_MODS.pop(nome, None)
+        _VERIF.pop(str(pasta), None)
+    return {"ok": True}
+
+
+def licenca_gravar(body: dict) -> dict:
+    data = _b64(body.get("dados"), licenca.MAX_LICENCA)
+    alvo = licenca_path()
+    alvo.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", suffix=".cflic", dir=alvo.parent)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        licenca.ler(tmp)   # confere antes de trocar: arquivo ruim não derruba a licença boa
+        store._replace(Path(tmp), alvo)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    _LIC.clear()
+    return licenca_info()
+
+
+ADMIN = {("GET", "/api/backup"): lambda b: backup_info(), ("POST", "/api/backup/config"): backup_config,
+         ("POST", "/api/backup/agora"): backup_agora, ("POST", "/api/backup/restaurar"): backup_restaurar,
+         ("GET", "/api/modulos"): lambda b: modulos_info(), ("POST", "/api/modulos/instalar"): modulo_instalar,
+         ("POST", "/api/modulos/remover"): modulo_remover, ("GET", "/api/licenca"): lambda b: licenca_info(),
+         ("POST", "/api/licenca"): licenca_gravar}
+
+ATIVAR_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Encaixe Chapa</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f14;color:#f1f5f9;font:16px system-ui,sans-serif}
+main{background:#151d27;border:1px solid #283444;border-radius:14px;padding:28px;width:min(420px,calc(100vw - 32px));box-sizing:border-box;display:grid;gap:14px}
+h1{font-size:20px;margin:0}p{margin:0;color:#9aa9ba;font-size:14px}code{font-size:20px;letter-spacing:.08em;text-align:center;padding:10px;border-radius:10px;border:1px solid #3a4a60;background:#0d131b;user-select:all}
+.e{color:#f87171}</style></head>
+<body><main><h1>Ativar o Encaixe Chapa</h1><p>Mande o código desta máquina para o suporte e carregue o arquivo de licença (.cflic) que receber.</p>
+<code>%s</code>%s<input type="file" id="lic" accept=".cflic" aria-label="Arquivo de licença"><p id="msg" class="e" role="status"></p></main>
+<script src="/ativar.js"></script></body></html>"""
+# fora da página porque a CSP não deixa script inline
+ATIVAR_JS = """document.getElementById("lic").addEventListener("change", function () {
+  var f = this.files[0], msg = document.getElementById("msg"), r = new FileReader();
+  if (!f) return;
+  r.onload = function () {
+    fetch("/api/licenca", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({dados: String(r.result).split(",")[1] || ""})})
+      .then(function (res) { return res.ok ? location.reload() : res.text().then(function (t) { msg.textContent = t; }); })
+      .catch(function () { msg.textContent = "Falha ao enviar a licença."; });
+  };
+  r.readAsDataURL(f);
+});
+"""
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -538,12 +869,52 @@ class Handler(SimpleHTTPRequestHandler):
         return False
 
     def _login_page(self, error: str) -> None:
-        raw = (LOGIN_PAGE % ('<p class="e">%s</p>' % error if error else "")).encode("utf-8")
+        self._page(LOGIN_PAGE % ('<p class="e">%s</p>' % error if error else ""))
+
+    def _page(self, text: str, mime: str = "text/html; charset=utf-8") -> None:
+        raw = text.encode("utf-8")
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
-        self.wfile.write(raw)
+        if self.command != "HEAD":
+            self.wfile.write(raw)
+
+    def _maquina(self) -> bool:
+        """Pedido da própria máquina: loopback, sem túnel e com Host local (IP da rede não conta)."""
+        return not self._remote() and self.headers.get("Host") in self._local()
+
+    def _sem_licenca(self, path: str) -> bool:
+        """Compilado sem licença válida: só a ativação funciona. True = já respondeu."""
+        if not assinatura.compilado() or licenca_atual()[0] is not None or path == "/api/licenca":
+            return False
+        if path == "/ativar.js" and self.command != "POST":
+            self._page(ATIVAR_JS, STATIC_TYPES[".js"])
+        elif path.startswith("/api/") or self.command == "POST" or not self._maquina():
+            self._fail(403, "Licença ausente ou inválida.")
+        else:
+            info = licenca_info()
+            erro = '<p class="e">%s</p>' % html.escape(info["erro"]) if info.get("erro") else ""
+            self._page(ATIVAR_PAGE % (html.escape(info["maquina"] or "indisponível"), erro))
+        return True
+
+    def _admin(self, path: str, data: bytes) -> None:
+        """Backup, módulos e licença: só da própria máquina, nunca de aparelho com PIN."""
+        if not self._maquina():
+            return self._fail(403, "Só no computador principal.")
+        try:
+            body = json.loads(data.decode("utf-8")) if data else {}
+        except (UnicodeError, ValueError):
+            return self._fail(400, "JSON inválido.")
+        if not isinstance(body, dict):
+            return self._fail(400, "Pedido inválido.")
+        try:
+            out = ADMIN[(self.command, path)](body)
+        except ValueError as exc:   # validação: mensagem pronta, sem senha nem caminho
+            return self._fail(getattr(exc, "status", 400), _sem_caminho(str(exc)))
+        except Exception as exc:
+            return self._fail(500, "Falha: %s" % self._why(exc))
+        self._json(out)
 
     def _static(self) -> bool:
         # só a página é servida; dados, código e .git ficam de fora
@@ -551,7 +922,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.path = "/index.html"
             return True
-        if path in ("/app.js", "/etiquetas.js"):  # os scripts da página; nada mais sai da pasta
+        if path == "/app.js":  # o script da página; nada mais sai da pasta
             return True
         if path in EDITOR_FILES and editor_available():
             return True
@@ -582,7 +953,7 @@ class Handler(SimpleHTTPRequestHandler):
         return STATIC_TYPES.get(Path(path).suffix.lower()) or super().guess_type(path)
 
     def do_HEAD(self):
-        if self._host_ok() and self._auth_ok() and self._static():
+        if self._host_ok() and self._auth_ok() and not self._sem_licenca(self.path.split("?", 1)[0]) and self._static():
             super().do_HEAD()
 
     def _json(self, obj, status: int = 200) -> None:
@@ -600,10 +971,14 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._host_ok() or not self._auth_ok():
             return
         path = self.path.split("?", 1)[0]
+        if self._sem_licenca(path):
+            return
+        if ("GET", path) in ADMIN:
+            return self._admin(path, b"")
         if path == "/api/modules":
             local = [{"name": n, "page": ["/local/%s/%s" % (n, f) for f in _local_files(m, "PAGE") if f in _local_files(m, "STATIC")]}
                      for n, m in local_modules().items()]
-            return self._json({"etiquetas": labels_available(), "editor": editor_available(), "local": local})
+            return self._json({"editor": editor_available(), "local": local})
         if path.startswith("/api/local/"):
             return self._local_api("GET", path, b"")
         if path == "/api/rede":
@@ -730,8 +1105,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if not self._auth_ok():
+        if not self._auth_ok() or self._sem_licenca(path):
             return
+        if ("POST", path) in ADMIN:
+            return self._admin(path, data)
         if path == "/api/rede":
             if self._remote():
                 return self._fail(403, "Só no computador principal.")
@@ -898,6 +1275,8 @@ class Server(ThreadingHTTPServer):
 
 def main() -> None:
     global POOL, NET_ON
+    if assinatura.compilado():
+        sys.dont_write_bytecode = True   # antes de qualquer módulo carregar: .pyc na pasta sombrearia o .py assinado
     os.chdir(ROOT)
     NET_ON = net_config()["on"]
     sessions_load()
@@ -910,6 +1289,13 @@ def main() -> None:
         store.snapshot()
     except Exception as exc:  # backup nunca impede o servidor de subir
         print("Aviso: backup diário dos dados falhou: %s" % exc)
+    if os.environ.get("NEST_MODULES"):   # pacotes que o instalador deixou em pendentes/
+        for r in modpack.processar_pendentes(local_dir()):
+            if r["ok"]:
+                print("Módulo instalado: %s" % r["nome"])
+            else:
+                _aviso("pacote %s recusado: %s" % (r["arquivo"], r["erro"]))
+    threading.Thread(target=backup_loop, name="backup-auto", daemon=True).start()
     POOL =ProcessPoolExecutor(max_workers=WORKERS)
     print(f"Encaixe: {WORKERS} núcleos do processador em uso.")
     print(f"Aberto em http://{HOST}:{PORT}")
