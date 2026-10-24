@@ -227,7 +227,7 @@ Regras: o editor nunca chama `/api/*` diretamente; quem grava é o `app.js`. Tex
 ## 8. Verificação
 
 - Python: `py -3 -m unittest discover -s tests`
-- Node: `node tests/e2e_jsdom.js`, `node tests/sim_check.js`, `node tests/qr_check.js`, `node tests/sketch_check.js`, `node tests/editor_ui_check.js`
+- Node: `node tests/e2e_jsdom.js`, `node tests/sim_check.js`, `node tests/sketch_check.js`, `node tests/editor_ui_check.js`
 - Rust: `cargo test` em `esboco/`; build: `cargo build --release --target wasm32-unknown-unknown` + `wasm-bindgen --target web --out-dir ../editor`
 - Navegador: preview `nesting-teste` (`.claude/launch.json`, dados em pasta temporária — nunca nos dados reais).
 

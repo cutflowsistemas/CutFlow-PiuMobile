@@ -1,116 +1,266 @@
-# CutFlow (Encaixe/Chapa · NESTING V2)
+<div align="center">
 
-Encaixe e corte da estrutura de estofados. Identidade visual em `docs/marca/` (abra `identidade.html`).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/marca/svg/cutflow-horizontal.svg">
+  <img alt="CutFlow" src="docs/marca/svg/cutflow-horizontal-claro.svg" width="380">
+</picture>
 
-Aplicativo web local para **encaixe de peças em chapa** (nesting). Você importa os desenhos, organiza as peças por projeto e por modelo, o programa distribui tudo nas chapas e exporta os arquivos para a máquina de corte.
+### Encaixe de peças em chapa (nesting) para a estrutura de estofados
 
-Roda no seu computador, sem instalar bibliotecas: o servidor usa só a biblioteca padrão do Python e a página é HTML e JavaScript puros.
+Importe os desenhos, organize por produto e planejamento, deixe o motor distribuir tudo nas chapas<br>
+e exporte os arquivos prontos para a máquina de corte.
 
-## O que faz
+[![Testes](https://github.com/GustavoGT-01/CutFlow/actions/workflows/test.yml/badge.svg)](https://github.com/GustavoGT-01/CutFlow/actions/workflows/test.yml)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Rust](https://img.shields.io/badge/motor-Rust-000000?logo=rust&logoColor=white)
+![JavaScript](https://img.shields.io/badge/interface-HTML%20%2B%20JS%20puro-F7DF1E?logo=javascript&logoColor=black)
+![Windows](https://img.shields.io/badge/instalador-Windows-0078D6?logo=windows&logoColor=white)
+![Formatos](https://img.shields.io/badge/formatos-DXF%20%C2%B7%20DWG%20%C2%B7%20SVG%20%C2%B7%20EPS%20%C2%B7%20PDF-38bdf8)
 
-- **Produtos (base de produtos).** Cada produto tem nome e as peças importadas (DXF, DWG e SVG, com SPLINE e ELLIPSE), com quantidade, giro, espelhamento, material e espessura, e espaço entre peças e margem da chapa próprios (vazio = os do encaixe). As peças aparecem separadas por material e espessura.
-- **Planejamento (banco de planejamentos).** Cada planejamento (ex.: PLANEJAMENTO-LOTE1010) junta produtos e quantidades, com uma cor por produto que não se repete no planejamento. Opções: encaixar na ordem da lista e manter as peças de cada produto juntas (mesma chapa ou chapas vizinhas). "Enviar para o encaixe" leva as peças multiplicadas pelas quantidades.
-- **Encaixe salvo no planejamento**, com toda a definição usada (espaço, margem, rotação, resolução, tempo, opções e chapas); "Abrir encaixe salvo" restaura tudo.
-- **Importação com revisão.** Mostra peças encontradas, material, espessura e avisos de cada arquivo; camadas `REBAIXO_x` e `FURO_x` viram rebaixo e furo cego.
-- **Detecção de duplicados** por SHA-256 do arquivo.
-- **Encaixe** com rotação livre ou em passos, espelhamento por peça, preenchimento de furos e espaço/margem por peça, calculado no servidor em vários núcleos (Rust, com o Python de reserva) ou no navegador.
-- **Tempo de otimização à escolha**, de 10 segundos a 2 horas, com prévia do encaixe em tempo real, barra de progresso e botão para parar antes e ficar com o melhor até ali.
-- **Exportação** em EPS, DXF, DWG e SVG, mais relatório em PDF. Nome padrão `NN-<espessura>MM-<material>-<planejamento>`, com NN na ordem de corte do planejamento (ex.: `01-18MM-MDF-PLANEJAMENTO-LOTE1010.eps`).
-- **Acesso pela rede e túnel** com PIN (Presets › Acesso pela rede).
-- **EPS conferido.** O arquivo só é baixado se a releitura bater com o desenho (medida da chapa, número de contornos e desvio de até 0,01 mm).
-- **Histórico** de importações, alterações e exportações.
-- **Layout responsivo** para desktop, tablet e celular.
+[Recursos](#-recursos) ·
+[Telas](#️-telas) ·
+[Como rodar](#-como-rodar) ·
+[Como usar](#-como-usar) ·
+[Arquitetura](#️-arquitetura) ·
+[Segurança](#-segurança) ·
+[Testes](#-testes) ·
+[Limitações](#️-limitações-conhecidas)
 
-## Como rodar
+<br>
 
-Requisitos: **Python 3.10 ou mais novo**. **DWG** é lido e gravado pelo conversor próprio `tools/dwgconv` (C#, ACadSharp, licença MIT; compile com `dotnet build -c Release` na pasta, .NET SDK 10). Ele lê DWG do R14 ao 2018+ e grava DWG 2004. O [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter), se estiver instalado, vira reserva: é usado para gravar DWG e quando o conversor próprio não consegue ler (DWG anterior ao R14). DXF e SVG não dependem de nenhum dos dois.
+<img src="docs/img/encaixe.png" alt="Tela de encaixe do CutFlow com duas chapas preenchidas pelas peças de três produtos" width="900">
 
-No Windows, dê dois cliques em `iniciar.bat`. Ele liga o servidor e abre a página no navegador.
+</div>
 
-Em qualquer sistema:
+---
+
+## ✨ Recursos
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="docs/marca/svg/modulo-produtos.svg" width="40" align="left" alt="">
+
+**Produtos**<br>
+Base de produtos com as peças importadas (DXF, DWG e SVG, com SPLINE e ELLIPSE). Cada peça tem quantidade, giro, espelhamento, material, espessura, espaço entre peças e margem próprios.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/marca/svg/modulo-planejamento.svg" width="40" align="left" alt="">
+
+**Planejamento**<br>
+Junta produtos e quantidades por lote (ex.: `PLANEJAMENTO-LOTE1010`), com cliente, OP, entrega, status e uma cor por produto. Pode encaixar na ordem da lista e manter as peças de cada produto juntas.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="docs/marca/svg/modulo-encaixar.svg" width="40" align="left" alt="">
+
+**Encaixe**<br>
+Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no servidor em vários núcleos (motor Rust, com Python de reserva), de 10 s a 2 h, com prévia ao vivo e botão para parar e ficar com o melhor até ali.
+
+</td>
+<td valign="top">
+
+<img src="docs/marca/svg/modulo-exportar.svg" width="40" align="left" alt="">
+
+**Exportação**<br>
+EPS, DXF, DWG e SVG, mais relatório em PDF. Nome padrão `NN-<espessura>MM-<material>-<planejamento>`. O EPS só é baixado se a releitura bater com o desenho (desvio de até 0,01 mm).
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="docs/marca/svg/modulo-editor.svg" width="40" align="left" alt="">
+
+**Editor de Peças** <sub>em desenvolvimento</sub><br>
+Esboço paramétrico 2D com solver próprio em WebAssembly: cotas, relações, spline, padrão linear, espelho, equações e variantes do produto.
+
+</td>
+<td valign="top">
+
+<img src="docs/marca/svg/modulo-presets.svg" width="40" align="left" alt="">
+
+**Presets e Sistema**<br>
+Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros aparelhos da rede local com PIN (vários ao mesmo tempo sem conflito), backup, módulos e licença.
+
+</td>
+</tr>
+</table>
+
+**E também:** importação com revisão (peças, material, espessura e avisos de cada arquivo; camadas `REBAIXO_x` e `FURO_x` viram rebaixo e furo cego) · detecção de duplicados por SHA-256 · encaixe salvo no planejamento com toda a configuração usada · histórico de importações, alterações e exportações · gravação atômica com backup diário · layout responsivo para desktop, tablet e celular.
+
+---
+
+## 🖼️ Telas
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/produtos.png" alt="Lista de produtos"><p align="center"><sub><b>Produtos</b>: base de produtos com contagem de peças e unidades</sub></p></td>
+<td width="50%"><img src="docs/img/importar-revisao.png" alt="Revisão de importação"><p align="center"><sub><b>Importação com revisão</b>: material e espessura de cada arquivo</sub></p></td>
+</tr>
+<tr>
+<td><img src="docs/img/produto.png" alt="Peças de um produto"><p align="center"><sub><b>Peças do produto</b>: quantidade, giro, espaço e margem por peça</sub></p></td>
+<td><img src="docs/img/planejamento.png" alt="Planejamento"><p align="center"><sub><b>Planejamento</b>: produtos, quantidades, ordem e cores</sub></p></td>
+</tr>
+<tr>
+<td><img src="docs/img/exportar.png" alt="Exportação"><p align="center"><sub><b>Exportar</b>: EPS, DXF, DWG, SVG e relatório PDF</sub></p></td>
+<td><img src="docs/img/editor.png" alt="Editor de Peças"><p align="center"><sub><b>Editor de Peças</b>: esboço paramétrico 2D</sub></p></td>
+</tr>
+</table>
+
+<p align="center">
+  <img src="docs/img/celular-planejamento.png" alt="Planejamento no celular" width="230">
+  &nbsp;&nbsp;
+  <img src="docs/img/celular-encaixe.png" alt="Encaixe no celular" width="230">
+  <br><sub><b>No celular</b>: mesma aplicação, navegação pela barra inferior</sub>
+</p>
+
+---
+
+## 🚀 Como rodar
+
+### Instalador para Windows (usuário final)
+
+Execute `EncaixeChapa-Setup-<versão>.exe`. O programa abre na própria janela, sem console nem navegador, e não precisa de Python, Rust nem permissão de administrador. Ele é instalado em `%LOCALAPPDATA%\Programs\EncaixeChapa` e os dados ficam em `%LOCALAPPDATA%\EncaixeChapa\data`, que a desinstalação não apaga.
+
+### A partir do código-fonte
+
+Requisito: **Python 3.10 ou mais novo**. O servidor usa só a biblioteca padrão e a página é HTML e JavaScript puros, sem `npm install`.
 
 ```bash
 python server.py
 ```
 
-Depois abra http://127.0.0.1:8080. O programa funciona enquanto o servidor estiver rodando.
+Abra http://127.0.0.1:8080. No Windows, basta dar dois cliques em `iniciar.bat`, que liga o servidor e abre o navegador.
 
-### Variáveis de ambiente (opcionais)
+### Motor compilado (opcional, recomendado)
 
-| Variável | Para que serve |
-|---|---|
-| `NEST_DATA` | Pasta onde os dados são gravados (padrão: `data/`) |
-| `NEST_WORKERS` | Número de núcleos usados no encaixe (padrão: todos) |
-| `ODA_FILE_CONVERTER` | Caminho do ODA File Converter (opcional, reserva), se não estiver no local padrão |
-| `NEST_DWGCONV` | Caminho do conversor DWG próprio, se não estiver ao lado do programa nem em `tools/dwgconv/bin/Release` |
-| `NEST_MOTOR` | Caminho do motor compilado, se não estiver em `motor/target/release/` |
-
-## Motor compilado (opcional, recomendado)
-
-O encaixe funciona só com Python, mas o motor em Rust testa muito mais arranjos no mesmo tempo. Ele não tem dependências externas. Com o [Rust](https://rustup.rs) instalado:
+O encaixe funciona só com Python, mas o motor em Rust testa muito mais arranjos no mesmo tempo. Com o [Rust](https://rustup.rs) instalado:
 
 ```bash
 cd motor
 cargo build --release
 ```
 
-O servidor encontra o executável sozinho em `motor/target/release/` e avisa no início qual motor está em uso. Os dois motores dão exatamente as mesmas posições para a mesma ordem de peças; a diferença é quantas ordens cada um consegue testar no prazo.
+O servidor encontra o executável sozinho em `motor/target/release/` e avisa no início qual motor está em uso. Os dois motores dão exatamente as mesmas posições para a mesma ordem de peças; a diferença é quantas ordens cada um testa no prazo.
 
-## Etiquetas com QR
+<details>
+<summary><b>DWG: conversor próprio e ODA de reserva</b></summary>
 
-**Módulo opcional, em desenvolvimento:** `etiquetas.js`. Fica fora do instalador e oculto na tela; para ativar em desenvolvimento, ligue o servidor com `NEST_ETIQUETAS=1` (`/api/modules` informa o que está instalado).
+<br>
 
-**Módulos locais:** uma pasta `local/<nome>/` com `api.py` vira um módulo próprio deste computador. Fica fora do Git e do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`.
+DWG é lido e gravado pelo conversor próprio `tools/dwgconv` (C#, ACadSharp, licença MIT). Ele lê DWG do R14 ao 2018+ e grava DWG 2004. Para compilar (.NET SDK 10):
 
-## Editor de Peças (paramétrico 2D)
-
-**Módulo opcional, em desenvolvimento:** pasta `editor/` (`editor.js`, `editor.css`, `sketch.js` e o solver `esboco.js` + `esboco_bg.wasm`, gerados a partir de `esboco/`). Com `editor/editor.js` presente, `/api/modules` responde `"editor": true`, a página carrega o módulo e cada peça do produto ganha o botão **Editar peça** (com a edição liberada). Sem o arquivo, nada aparece. O servidor entrega só esses cinco arquivos da pasta; a CSP permite WebAssembly (`'wasm-unsafe-eval'`), nunca `eval`. O instalador não leva `editor/` nem `esboco/`.
-
-Para gerar o solver: em `esboco/`, `cargo build --release --target wasm32-unknown-unknown` e depois `wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>`.
-
-- O esboço fica na peça do produto (`sketch`), os parâmetros no produto (`params`); o formato está em `docs/EDITOR-CONTRATO.md`. O servidor confere tudo antes de gravar (tipos, números finitos, IDs únicos, referências, limites, 2 MB por esboço) e descarta campos fora do contrato.
-- Quem grava é a página, com a revisão do produto: se outra janela gravou antes, nada é sobrescrito e o produto é recarregado.
-- Peças importadas de DXF/DWG guardam as entidades de origem (`src`: linhas, arcos, círculos, polilinhas com bulge) para o editor. Peças-modelo ficam na biblioteca (`data/part_<id>.json`, índice `library` no `store.json`). O "DXF de desenho" com cotas é baixado à parte pelo editor e nunca se mistura aos arquivos de corte.
-- Variantes viram produtos novos (`origin` aponta a base e a revisão dela); atualizar uma variante já criada pede confirmação.
-- O encaixe leva só o contorno. Se a geometria de uma peça mudar no produto depois do envio ao encaixe, aparece "Peças alteradas desde o encaixe — reencaixar" e a exportação fica bloqueada até enviar o planejamento de novo. Arquivos de corte nunca levam cotas nem esboço.
-
-## Instalador para Windows
-
-`installer\build.ps1` gera `installer\out\EncaixeChapa-Setup-<versão>.exe`, que já leva a janela do programa (Electron), o Python portátil (python.org) e o motor Rust compilado. O programa abre na própria janela, sem console nem navegador: ela liga o servidor escondido e o desliga ao fechar (`desktop/main.js`). Quem instala não precisa de Python nem de Rust, nem de permissão de administrador: o programa vai para `%LOCALAPPDATA%\Programs\EncaixeChapa` e os dados para `%LOCALAPPDATA%\EncaixeChapa\data`, que a desinstalação não apaga.
-
-O instalador já leva o conversor DWG próprio (`dwgconv.exe`, compilado em arquivo único, sem precisar do .NET no cliente). O ODA não é mais necessário nem oferecido; se o cliente já o tiver, o programa usa como reserva.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Version 2.0.0
+```bash
+cd tools/dwgconv
+dotnet build -c Release
 ```
 
-Para gerar é preciso ter o Inno Setup 6 (`winget install JRSoftware.InnoSetup`), o Rust e o Node.js (o `npx` baixa o Electron).
+O [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter), se estiver instalado, vira reserva: é usado quando o conversor próprio não consegue ler (DWG anterior ao R14). DXF e SVG não dependem de nenhum dos dois.
 
-## Como usar
+</details>
 
-1. Em **Produtos**, crie o produto e importe as peças dele; ajuste quantidade, giro, espelhamento, espaço e margem de cada peça.
-2. Em **Planejamento**, crie um planejamento, adicione os produtos, defina quantidades, ordem e cores, e clique em **Enviar para o encaixe**.
-3. Em **Encaixar**, confira a medida das chapas e a configuração, clique em **Encaixar** e depois em **Salvar encaixe** (fica no planejamento).
-4. Exporte em **EPS**, DXF, DWG ou SVG ou gere o relatório em PDF.
+<details>
+<summary><b>Variáveis de ambiente</b></summary>
 
-## Estrutura
+<br>
 
-| Arquivo | Papel |
+| Variável | Para que serve |
+|---|---|
+| `NEST_DATA` | Pasta onde os dados são gravados (padrão: `data/`) |
+| `NEST_WORKERS` | Número de núcleos usados no encaixe (padrão: todos) |
+| `NEST_MOTOR` | Caminho do motor compilado, se não estiver em `motor/target/release/` |
+| `NEST_DWGCONV` | Caminho do conversor DWG próprio, se não estiver ao lado do programa nem em `tools/dwgconv/bin/Release` |
+| `ODA_FILE_CONVERTER` | Caminho do ODA File Converter (reserva), se não estiver no local padrão |
+| `NEST_LOCAL` | `1` liga os módulos locais de `local/<nome>/` |
+
+</details>
+
+<details>
+<summary><b>Gerar o instalador</b></summary>
+
+<br>
+
+`installer\build.ps1` gera `installer\out\EncaixeChapa-Setup-<versão>.exe` com a janela do programa (Electron), o Python portátil (python.org), o motor Rust e o conversor DWG compilado em arquivo único (sem .NET no cliente). A janela liga o servidor escondido e o desliga ao fechar (`desktop/main.js`).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Version 2.1.1
+```
+
+Precisa do Inno Setup 6 (`winget install JRSoftware.InnoSetup`), do Rust e do Node.js (o `npx` baixa o Electron).
+
+</details>
+
+---
+
+## 🧭 Como usar
+
+1. **Produtos**: crie o produto e importe as peças; ajuste quantidade, giro, espelhamento, espaço e margem de cada peça.
+2. **Planejamento**: crie um planejamento, adicione os produtos, defina quantidades, ordem e cores e clique em **Enviar para o encaixe**.
+3. **Encaixar**: confira a medida das chapas e a configuração, clique em **Encaixar** e depois em **Salvar encaixe** (fica guardado no planejamento).
+4. **Exportar**: gere EPS, DXF, DWG ou SVG, ou o relatório em PDF. Exemplo de nome: `01-18MM-MDF-PLANEJAMENTO-LOTE1010.eps`.
+
+---
+
+## 🏗️ Arquitetura
+
+```mermaid
+flowchart LR
+    UI["Página<br/>index.html + app.js"] -->|HTTP local| S["server.py<br/>API + segurança"]
+    D["desktop/<br/>janela Electron"] -.->|abre| UI
+    S --> ST["store.py<br/>JSON atômico + .bak"]
+    S --> E["engine.py"]
+    E -->|compilado| R["motor/ (Rust)<br/>vários núcleos"]
+    E -->|reserva| P["nest.py<br/>Python"]
+    S --> X["eps.py<br/>EPS conferido"]
+    S --> W["tools/dwgconv<br/>DWG (C#)"]
+    UI -.->|opcional| ED["editor/<br/>solver WASM"]
+    S -.->|NEST_LOCAL=1| L["local/&lt;nome&gt;/<br/>módulos locais"]
+```
+
+<details>
+<summary><b>Estrutura de pastas</b></summary>
+
+<br>
+
+| Caminho | Papel |
 |---|---|
 | `index.html` | Interface (HTML e CSS) |
-| `app.js` | Lógica da página |
-| `desktop/`, `installer/` | Janela Electron e gerador do instalador |
+| `app.js` | Lógica da página, leitura de DXF/SVG |
 | `server.py` | Servidor local e rotas da API |
-| `nest.py` | Algoritmo de encaixe em Python (reserva) |
-| `motor/` | O mesmo algoritmo em Rust, compilado: dezenas de vezes mais rápido |
 | `engine.py` | Escolhe o motor: o compilado quando existe, senão o `nest.py` |
+| `nest.py` | Algoritmo de encaixe em Python (reserva) |
+| `motor/` | O mesmo algoritmo em Rust, dezenas de vezes mais rápido |
 | `eps.py` | Geração do EPS e conferência por releitura |
 | `store.py` | Gravação dos dados em JSON |
-| `iniciar.bat` | Atalho para ligar o programa no Windows |
+| `editor/`, `esboco/` | Editor de Peças e o solver paramétrico (Rust → WASM) |
+| `tools/dwgconv/` | Conversor DWG próprio |
+| `desktop/`, `installer/` | Janela Electron e gerador do instalador |
+| `docs/` | Contratos, decisões e identidade visual (`docs/marca/identidade.html`) |
 | `bench.py` | Mede chapas usadas e aproveitamento de um projeto gravado |
 | `tests/` | Testes automáticos |
 
-## Dados
+</details>
+
+<details>
+<summary><b>Módulos locais</b></summary>
+
+<br>
+
+Uma pasta `local/<nome>/` com `api.py` vira um módulo próprio deste computador. Fica fora do Git e do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`.
+
+</details>
+
+<details>
+<summary><b>Dados e backup</b></summary>
+
+<br>
 
 Tudo fica na pasta `data/`, que **não vai para o repositório**:
 
@@ -118,37 +268,82 @@ Tudo fica na pasta `data/`, que **não vai para o repositório**:
 - `product_<id>.json`: peças e arquivos de origem de cada produto.
 - `plan_<id>.json`: encaixe salvo do planejamento (peças, chapas, posições e definição usada).
 - `project_<id>.json`: área de encaixe (e projetos antigos, guardados).
-- `rede.json`: acesso pela rede (ligado/desligado e PIN).
+- `part_<id>.json`: peças-modelo da biblioteca do editor.
+- `rede.json`, `sessoes.json`: acesso pela rede e sessões do PIN (só o hash do token).
 - `history.jsonl`, `exports.jsonl`: histórico e exportações.
 
-A gravação é atômica e mantém uma cópia `.bak`. Um arquivo corrompido é preservado ao lado, nunca apagado, e o `.bak` válido volta a ser o arquivo principal. Se os dois estiverem ruins, a página mostra erro em vez de abrir vazia.
+A gravação é atômica e mantém uma cópia `.bak`. Um arquivo corrompido é preservado ao lado, nunca apagado, e o `.bak` válido volta a ser o principal. Se os dois estiverem ruins, a página mostra erro em vez de abrir vazia.
 
-- Cada projeto tem uma revisão (`rev`): uma gravação com a versão antiga recebe aviso, em vez de apagar o que a outra janela fez.
+**Backup automático:** ao ligar, o servidor copia `data/` para `data/backups/AAAA-MM-DD/` (uma vez por dia, guarda os 14 mais recentes). Para restaurar, feche o servidor, copie os arquivos do dia desejado de volta para `data/` e ligue de novo.
 
-### Vários aparelhos ao mesmo tempo
+</details>
 
-- `store.json` grava item por item. Dois aparelhos mexendo em produtos, planos ou presets diferentes não se atrapalham. Se os dois mudam o mesmo item, fica o que chegou primeiro e o outro recebe um aviso.
-- Projeto e produto abertos em dois aparelhos: o primeiro edita e o outro fica só leitura, com a faixa "Em edição no …" e o botão **Assumir edição**. Quando o dono sai, o outro assume sozinho. A trava fica só na memória do servidor e vence em 20 s sem sinal.
+<details>
+<summary><b>Vários aparelhos ao mesmo tempo</b></summary>
+
+<br>
+
+- `store.json` grava item por item: dois aparelhos mexendo em produtos, planos ou presets diferentes não se atrapalham. Se os dois mudam o mesmo item, fica o que chegou primeiro e o outro recebe aviso.
+- Projeto ou produto aberto em dois aparelhos: o primeiro edita e o outro fica só leitura, com a faixa "Em edição no …" e o botão **Assumir edição**. Quando o dono sai, o outro assume sozinho. A trava fica na memória do servidor e vence em 20 s sem sinal.
 - Cada aba visível avisa o servidor a cada 5 s (`/api/presence`) e recebe as mudanças dos outros sem recarregar. Com o servidor fora, aparece "reconectando…" e a aba volta sozinha.
-- Encaixe: rodam 2 ao mesmo tempo. Os seguintes (até 6) esperam na fila, que aparece na tela como "Na fila (Nº)".
-- As sessões do PIN ficam em `data/sessoes.json` (só o hash do token), por isso reiniciar o servidor não desloga ninguém.
-- Backup automático: ao ligar, o servidor copia os arquivos de `data/` para `data/backups/AAAA-MM-DD/` (uma vez por dia, guarda os 14 mais recentes). Para restaurar: feche o servidor, copie os arquivos da pasta do dia desejado de volta para `data/` e ligue de novo.
+- Encaixe: rodam 2 ao mesmo tempo; os seguintes (até 6) esperam na fila, que aparece como "Na fila (Nº)".
 
-## Segurança
+</details>
 
-O servidor só atende em `127.0.0.1` e só serve a página (`/` e `/index.html`) e a API. Ele recusa pedidos com `Host` diferente de `127.0.0.1:8080`/`localhost:8080` e gravações vindas de outros sites (cabeçalho `Origin`), o que impede uma página aberta no navegador de ler ou apagar os projetos. Abra sempre por `http://127.0.0.1:8080`. Só um servidor pode usar a porta: um segundo `iniciar.bat` avisa e fecha.
+<details>
+<summary><b>Editor de Peças (detalhes técnicos)</b></summary>
 
-**Acesso pela rede** (Presets › Acesso pela rede, desligado por padrão). Ligado, o servidor passa a atender a rede local na próxima vez que abrir. Outros computadores e celulares do mesmo Wi-Fi entram por `http://<IP do computador>:8080` e precisam do PIN de 6 dígitos mostrado no computador principal. O PIN abre uma sessão de 30 dias por cookie `HttpOnly`/`SameSite=Strict`; 5 PINs errados bloqueiam aquele IP por 5 minutos; gerar um PIN novo derruba todas as sessões. O PIN e a chave liga/desliga só aparecem no próprio computador (`/api/rede` recusa pedidos da rede). A configuração fica em `data/rede.json`. É HTTP sem criptografia: use só em rede de confiança. Na primeira vez, o Windows pergunta se libera o programa no firewall.
+<br>
 
-## Testes
+Com `editor/editor.js` presente, `/api/modules` responde `"editor": true` e cada peça ganha o botão **Editar peça**. Sem o arquivo, nada aparece. O servidor entrega só os cinco arquivos da pasta; a CSP permite WebAssembly (`'wasm-unsafe-eval'`), nunca `eval`. O instalador não leva `editor/` nem `esboco/`.
+
+Para gerar o solver, em `esboco/`:
+
+```bash
+cargo build --release --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>
+```
+
+- O esboço fica na peça do produto (`sketch`) e os parâmetros no produto (`params`); o formato está em [`docs/EDITOR-CONTRATO.md`](docs/EDITOR-CONTRATO.md). O servidor confere tudo antes de gravar (tipos, números finitos, IDs únicos, referências, limites, 2 MB por esboço).
+- Peças importadas de DXF/DWG guardam as entidades de origem (linhas, arcos, círculos, polilinhas com bulge) para o editor.
+- Variantes viram produtos novos (`origin` aponta a base e a revisão dela).
+- O encaixe leva só o contorno. Se a geometria mudar depois do envio, aparece "Peças alteradas desde o encaixe — reencaixar" e a exportação fica bloqueada até reenviar. Arquivos de corte nunca levam cotas nem esboço.
+
+</details>
+
+---
+
+## 🔒 Segurança
+
+- O servidor atende só em `127.0.0.1` e serve apenas a página e a API.
+- Recusa `Host` diferente do esperado (contra DNS rebinding) e gravações vindas de outros sites (cabeçalho `Origin`).
+- Só um servidor por porta: um segundo `iniciar.bat` avisa e fecha.
+
+**Acesso pela rede** (Sistema › Acesso pela rede, desligado por padrão): outros computadores e celulares do mesmo Wi-Fi entram por `http://<IP do computador>:8080` com o PIN de 6 dígitos mostrado no computador principal.
+
+- Sessão de 30 dias por cookie `HttpOnly` / `SameSite=Strict`.
+- 5 PINs errados bloqueiam aquele IP por 5 minutos; gerar PIN novo derruba todas as sessões.
+- O PIN e a chave liga/desliga só aparecem no próprio computador (`/api/rede` recusa pedidos da rede).
+
+> [!WARNING]
+> O acesso pela rede é HTTP sem criptografia. Use só em rede de confiança. Na primeira vez, o Windows pergunta se libera o programa no firewall.
+
+---
+
+## 🧪 Testes
 
 ```bash
 py -3 -m unittest discover -s tests
 ```
 
-São 44 testes: gravação de dados, EPS, segurança do servidor, limites do encaixe e paridade entre o motor Python e o compilado (este pula se `motor.exe` não existir).
+**162 testes**: gravação de dados, EPS, DWG, segurança do servidor, acesso pela rede, concorrência, módulos locais, limites e fila do encaixe, Editor de Peças e paridade entre o motor Python e o compilado (este pula se o motor não estiver compilado). O GitHub Actions roda tudo a cada push e pull request, incluindo o build do motor Rust.
 
-Há também um teste de fluxo completo em `tests/e2e_jsdom.js`, que precisa do Node.js com o pacote `jsdom` instalado em qualquer pasta (`npm i jsdom` e `NODE_PATH` apontando para o `node_modules` dela):
+<details>
+<summary><b>Testes de fluxo completo (Node.js)</b></summary>
+
+<br>
+
+Precisam do Node.js com o pacote `jsdom` instalado em qualquer pasta (`npm i jsdom` e `NODE_PATH` apontando para o `node_modules` dela):
 
 ```bash
 node tests/e2e_jsdom.js
@@ -157,22 +352,30 @@ node tests/editor_e2e.js
 
 `tests/editor_e2e.js` testa a integração do Editor de Peças com um `editor/` falso numa pasta temporária (não precisa do módulo compilado).
 
-## Medir o aproveitamento
+</details>
+
+### 📊 Medir o aproveitamento
 
 ```bash
 python bench.py --seconds 30
+python bench.py --seconds 30 --motor rust
 ```
 
-Use `--motor python` ou `--motor rust` para comparar os dois motores.
+Lê os projetos gravados em `data/` (sem alterar nada), roda o encaixe e mostra, por material e espessura, as chapas usadas, o comprimento usado na última chapa e o aproveitamento. Serve para comparar o motor antes e depois de uma mudança, com peças reais.
 
-Lê os projetos gravados em `data/` (sem alterar nada), roda o encaixe e mostra, por material e espessura, as chapas usadas, o comprimento usado na última chapa e o aproveitamento. Serve para comparar o motor antes e depois de uma mudança, com as peças reais.
+---
 
-## Limitações conhecidas
+## ⚠️ Limitações conhecidas
 
 - **O EPS ainda não foi testado em máquina de corte**, nem no CorelDRAW ou Ghostscript.
-- **Eixo Y do EPS.** A origem segue a tela (canto superior esquerdo). Confirme o que a sua máquina espera antes de cortar.
-- **Curvas viram retas.** Arcos e círculos são convertidos em polilinhas, e o EPS sai só com segmentos de reta.
-- **Entidades de DXF não lidas:** INSERT (blocos). O programa avisa e pede confirmação antes de importar; no CAD, exploda os blocos. POLYLINE antiga (2D, com arcos), SPLINE e ELLIPSE são lidas e convertidas em polilinha.
-- **Uma janela por vez.** Com duas abas abertas, a segunda recebe conflito e para de gravar.
+- **Eixo Y do EPS:** a origem segue a tela (canto superior esquerdo). Confirme o que a sua máquina espera antes de cortar.
+- **Curvas viram retas:** arcos e círculos são convertidos em polilinhas; o EPS sai só com segmentos de reta.
+- **Blocos de DXF (INSERT) não são lidos:** o programa avisa e pede confirmação; no CAD, exploda os blocos. POLYLINE antiga, SPLINE e ELLIPSE são lidas e convertidas em polilinha.
 - **Modelos e cores são compartilhados** entre todos os projetos.
-- Peças idênticas dentro do mesmo arquivo viram quantidade; entre arquivos diferentes nunca se fundem.
+- Peças idênticas no mesmo arquivo viram quantidade; entre arquivos diferentes nunca se fundem.
+
+---
+
+<div align="center">
+<sub>CutFlow · Encaixe Chapa · feito para a produção de estofados</sub>
+</div>
