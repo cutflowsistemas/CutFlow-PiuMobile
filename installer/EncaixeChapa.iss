@@ -62,7 +62,7 @@ procedure InitializeWizard;
 begin
   ExtraPage := CreateInputFilePage(wpSelectTasks, 'Módulo personalizado (opcional)',
     'Arquivos entregues só para a sua empresa.',
-    'Se recebeu um módulo (.cfmod) ou uma licença (.cflic), escolha abaixo. Pode deixar em branco e carregar depois pelo programa, em Presets.');
+    'Se recebeu um módulo (.cfmod) ou uma licença (.cflic), escolha abaixo. Pode deixar em branco e carregar depois pelo programa, em Sistema.');
   ExtraPage.Add('Módulo (.cfmod):', 'Módulo CutFlow (*.cfmod)|*.cfmod', '.cfmod');
   ExtraPage.Add('Licença (.cflic):', 'Licença CutFlow (*.cflic)|*.cflic', '.cflic');
   ExtraPage.Values[0] := ExpandConstant('{param:MODULO}');

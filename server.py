@@ -57,7 +57,7 @@ LOGIN_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><m
 form{background:#151d27;border:1px solid #283444;border-radius:14px;padding:28px;width:min(320px,calc(100vw - 32px));box-sizing:border-box;display:grid;gap:14px}
 h1{font-size:20px;margin:0}p{margin:0;color:#9aa9ba;font-size:14px}input{font:inherit;font-size:22px;letter-spacing:.3em;text-align:center;padding:10px;border-radius:10px;border:1px solid #3a4a60;background:#0d131b;color:inherit}
 button{font:inherit;font-weight:600;padding:11px;border:0;border-radius:10px;background:#38bdf8;color:#04121c;cursor:pointer}.e{color:#f87171}</style></head>
-<body><form method="post" action="/api/login"><h1>Encaixe Chapa</h1><p>Digite o PIN mostrado no computador principal, em Presets &rsaquo; Acesso pela rede.</p>
+<body><form method="post" action="/api/login"><h1>Encaixe Chapa</h1><p>Digite o PIN mostrado no computador principal, em Sistema &rsaquo; Acesso pela rede.</p>
 %s<input name="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus aria-label="PIN"><button>Entrar</button></form></body></html>"""
 
 
