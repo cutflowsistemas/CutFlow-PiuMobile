@@ -30,6 +30,8 @@ pub enum Ent {
     Line(usize, usize),
     Arc(usize, usize, usize),
     Circle(usize, usize),
+    /// índice em `Model::spl` (a lista de pontos fica fora porque `Ent` é `Copy`)
+    Spline(usize),
 }
 
 pub struct Model<'a> {
@@ -37,6 +39,7 @@ pub struct Model<'a> {
     pub ents: Vec<Ent>,
     pub idx: HashMap<String, usize>,
     pub x: Vec<f64>,
+    pub spl: Vec<Vec<usize>>,
     pub cons: &'a [Value],
     pub dims: &'a [Value],
 }
@@ -140,7 +143,7 @@ impl<'a> Model<'a> {
         if ents.len() > 2000 || cons.len() > 4000 || dims.len() > 1000 {
             return Err("Esboço acima dos limites (2000 entidades, 4000 restrições, 1000 cotas)".into());
         }
-        let mut m = Model { ids: vec![], ents: vec![], idx: HashMap::new(), x: vec![], cons, dims };
+        let mut m = Model { ids: vec![], ents: vec![], idx: HashMap::new(), x: vec![], spl: vec![], cons, dims };
         for pass in 0..2 {
             for e in ents {
                 let (id, t) = (sid(e, "id"), sid(e, "t"));
@@ -161,6 +164,24 @@ impl<'a> Model<'a> {
                         let c = m.ptv(&sid(e, "c"))?;
                         m.x.push(num(e, "r")?);
                         Ent::Circle(c, m.x.len() - 1)
+                    }
+                    "spline" => {
+                        let ps = arr(e, "p");
+                        let closed = e.get("closed").and_then(Value::as_bool).unwrap_or(false);
+                        if ps.len() < 2 || ps.len() > 500 || closed && ps.len() < 3 {
+                            return Err(format!("Spline “{id}” precisa de 2 a 500 pontos (3 se fechada)"));
+                        }
+                        let mut vs = Vec::with_capacity(ps.len());
+                        for q in ps {
+                            let q = q.as_str().unwrap_or("");
+                            let v = m.ptv(q)?;
+                            if vs.contains(&v) {
+                                return Err(format!("Spline “{id}” repete o ponto “{q}”"));
+                            }
+                            vs.push(v);
+                        }
+                        m.spl.push(vs);
+                        Ent::Spline(m.spl.len() - 1)
                     }
                     _ => return Err(format!("Tipo de entidade desconhecido “{t}”")),
                 };
@@ -187,13 +208,14 @@ impl<'a> Model<'a> {
             Ent::Line(..) => 'l',
             Ent::Arc(..) => 'a',
             Ent::Circle(..) => 'c',
+            Ent::Spline(_) => 's',
         })
     }
     /// ponto, ou centro de arco/círculo
     fn lp(&self, b: &mut Lb, id: &str) -> Result<usize, String> {
         match self.ent(id)? {
             Ent::Pt(v) | Ent::Arc(v, ..) | Ent::Circle(v, _) => Ok(b.p(v)),
-            Ent::Line(..) => Err(format!("“{id}”: esperado ponto")),
+            Ent::Line(..) | Ent::Spline(_) => Err(format!("“{id}”: esperado ponto")),
         }
     }
     fn ll(&self, b: &mut Lb, id: &str) -> Result<(usize, usize), String> {
@@ -225,6 +247,7 @@ impl<'a> Model<'a> {
             Ent::Line(a, b) => vec![a, a + 1, b, b + 1],
             Ent::Arc(c, a, b) => vec![c, c + 1, a, a + 1, b, b + 1],
             Ent::Circle(c, r) => vec![c, c + 1, r],
+            Ent::Spline(s) => self.spl[s].iter().flat_map(|&p| [p, p + 1]).collect(),
         }
     }
 
@@ -240,7 +263,10 @@ impl<'a> Model<'a> {
             };
         }
         let k: Vec<char> = e.iter().map(|i| self.kind(i)).collect::<Result<_, _>>()?;
-        let isc = |ch: char| ch == 'a' || ch == 'c';
+        if k.contains(&'s') {
+            return Err(format!("“{t}” não se aplica a spline"));
+        }
+        let isc =|ch: char| ch == 'a' || ch == 'c';
         match t.as_str() {
             "coincident" | "concentric" => {
                 need(2)?;
@@ -433,6 +459,9 @@ impl<'a> Model<'a> {
             return Err(format!("Cota “{}” sem entidades", sid(d, "id")));
         }
         let k: Vec<char> = e.iter().map(|i| self.kind(i)).collect::<Result<_, _>>()?;
+        if k.contains(&'s') {
+            return Err(format!("“{t}” não se aplica a spline"));
+        }
         let mut b = Lb::default();
         let deg = std::f64::consts::PI / 180.0;
         let (f, ang, sc): (F, bool, f64) = match t.as_str() {
@@ -858,11 +887,12 @@ fn drag_eqs(m: &Model, d: &Value) -> Result<Vec<Eq>, String> {
         Ent::Line(a, b) => (vec![a, b], usize::MAX),
         Ent::Arc(c, a, b) => (vec![c, a, b], c),
         Ent::Circle(c, _) => (vec![c], c),
+        Ent::Spline(s) => (m.spl[s].clone(), usize::MAX),
     };
-    // alvo é o novo lugar do ponto de referência (meio da linha; centro do arco/círculo)
+    // alvo é o novo lugar do ponto de referência (meio da linha, média dos nós da spline; centro do arco/círculo)
     let (rx, ry) = if refp == usize::MAX {
-        let (a, b) = (pts[0], pts[1]);
-        ((m.x[a] + m.x[b]) / 2.0, (m.x[a + 1] + m.x[b + 1]) / 2.0)
+        let k = pts.len() as f64;
+        (pts.iter().map(|&p| m.x[p]).sum::<f64>() / k, pts.iter().map(|&p| m.x[p + 1]).sum::<f64>() / k)
     } else {
         (m.x[refp], m.x[refp + 1])
     };

@@ -1,7 +1,7 @@
 // Teste da interface do Editor de Peças (editor/editor.js) em jsdom, com o solver WASM e a geometria reais.
 // rodar: NODE_PATH=<pasta com jsdom>/node_modules node tests/editor_ui_check.js
 // jsdom não carrega ES modules: o teste importa esboco.js/sketch.js no Node e injeta no lugar dos dois `import` do editor.
-const {JSDOM}=require('jsdom'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url');
+const {JSDOM}=require('jsdom'),{spawnSync}=require('child_process'),fs=require('fs'),path=require('path'),{pathToFileURL}=require('url');
 const REPO=path.resolve(__dirname,'..'),ED=path.join(REPO,'editor');
 let pass=0,fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);c?pass++:fail++;if(!c)process.exitCode=1};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -33,7 +33,7 @@ function product(){
   ok(src.includes(imp1)&&src.includes(imp2),'editor.js importa ./esboco.js e ./sketch.js (contrato §4/§5)');
   ok(!/\beval\s*\(|new Function|Function\s*\(/.test(src),'sem eval/Function no editor');
   src=src.replace(imp1,'const E=window.__E,init=async()=>{};').replace(imp2,'const G=window.__G;').replace(/export default API;\s*$/,'');
-  const dom=new JSDOM('<!doctype html><html><body><button id="opener">abrir</button><div id="partEditor" class="part-editor" hidden></div></body></html>',{runScripts:'outside-only',pretendToBeVisual:true});
+  const dom=new JSDOM('<!doctype html><html><body><button id="opener">abrir</button><div id="partEditor" class="part-editor" hidden></div></body></html>',{runScripts:'outside-only',pretendToBeVisual:true,url:'http://localhost/'});
   const w=dom.window,d=w.document;w.__E=E;w.__G=G;w.Element.prototype.scrollIntoView=function(){};
   w.addEventListener('error',e=>console.log('PAGE ERROR',e.message));
   w.eval(src);const PE=w.PartEditor;ok(!!PE&&typeof PE.open==='function'&&typeof PE.rebuildPart==='function'&&typeof PE.close==='function','window.PartEditor exposto');
@@ -295,6 +295,7 @@ function product(){
     const ft=$('[data-r=pbody] [data-tp=ftol]');ft.value='0.01';ft.dispatchEvent(new w.Event('input',{bubbles:true}));ft.dispatchEvent(new w.Event('change',{bubbles:true}));
     $('[data-r=pbody] [data-c=toolapply]').click();ok(nArc()===0&&/tolerância de 0,01/.test(toastT()),'desvio acima do editado recusa: '+toastT());
     key(d.body,'Escape');ST().sel=new Set();$('[data-r=ribbon] .pe-car[data-fly="soffset,sfitarc,sreduce"]').click();$$('.pe-fly button')[2].click();ok(ST().tool==='sreduce','ferramenta Reduzir nós');
+    {const rm=$('[data-r=pbody] [data-red=max]');rm.checked=true;rm.dispatchEvent(new w.Event('change',{bubbles:true}))}   // §9.4: o padrão agora é Exato; a tolerância só existe no Máximo
     const rt=$('[data-r=pbody] [data-tp=rtol]');rt.value='2';rt.dispatchEvent(new w.Event('input',{bubbles:true}));rt.dispatchEvent(new w.Event('change',{bubbles:true}));
     const n0=lines();$('[data-r=pbody] [data-c=toolapply]').click();ok(lines()<n0&&/\d+ nó\(s\) removido\(s\) \(peça toda\)/.test(toastT()),'Reduzir nós na peça toda: '+toastT());
     key(d.body,'z',{ctrlKey:true});ok(lines()===n0,'desfazer Reduzir nós em 1 passo');key(d.body,'Escape')}
@@ -443,5 +444,247 @@ function product(){
   $('[data-tab="marc"]').click();$('[data-cmd="f:hole"]').click();const fx=$('[data-r=pbody] [data-fp=x]');fx.value='5000';fx.dispatchEvent(new w.Event('input',{bubbles:true}));$('[data-r=pbody] [data-pm=ok]').click();
   key(d.body,'s',{ctrlKey:true});await sleep(20);ok(/Furo\d+/.test(T3())&&!/(Furo\d+): \1:/.test(T3()),'mensagem de recurso sem nome duplicado: '+T3());
   PE.close();
+
+  /* ======== §9 (23/10): modo escuro, spline, padrão linear, espelho, reduzir nós, configurações, atalhos, repetir ======== */
+  const LS=w.localStorage,r2t=v=>Math.round(v*100)/100;LS.clear();
+  const chg9=el=>el.dispatchEvent(new w.Event('change',{bubbles:true})),ku=k=>d.body.dispatchEvent(new w.KeyboardEvent('keyup',{key:k,bubbles:true,cancelable:true}));
+  const up9=()=>d.dispatchEvent(new w.MouseEvent('pointerup',{bubbles:true})),mv9=(x,y)=>d.dispatchEvent(new w.MouseEvent('pointermove',{bubbles:true,...at(x,y)}));
+  const cv9=()=>$('[data-r=cv]'),MI=()=>$('[data-r=modIn]'),hasPt=(x,y)=>ST().sk.ents.some(e=>e.t==='pt'&&Math.abs(e.x-x)<1e-6&&Math.abs(e.y-y)<1e-6);
+  const view9=()=>{ST().vb={x:-100,y:-450,w:800,h:480};$('[data-r=hud] [data-cmd="showrel"]').click();$('[data-r=hud] [data-cmd="showrel"]').click()};   // 0,8 mm/px; redesenha
+  const prod9=()=>{const p=product();p.parts[0].sketch={v:1,name:'Esboço1',ents:[],cons:[],dims:[],feats:[],groups:[]};return p};
+  const saved9=[];const o9=(pr=prod9(),id=1)=>({product:pr,partId:id,calc:{makeParts,partSig},library,onExport,nestInfo:[],onClose:()=>{},onSave:async x=>{saved9.push(x);return{rev:8}}});
+  /* ---- modo escuro ---- */
+  LS.setItem('pe-dark','1');await PE.open(o9());
+  ok(ST().dark&&$('#pe').classList.contains('pe-dark')&&LS.getItem('pe-dark')===null&&JSON.parse(LS.getItem('pe-cfg')).dark===true,'pe-dark antigo migrado para pe-cfg e removido');
+  $('[data-r=hud] [data-cmd="dark"]').click();ok(!$('#pe').classList.contains('pe-dark')&&JSON.parse(LS.getItem('pe-cfg')).dark===false,'modo escuro: alternar grava em pe-cfg');
+  PE.close();await PE.open(o9());ok(!ST().dark&&!$('#pe').classList.contains('pe-dark'),'modo escuro: o claro continua padrão e é lembrado');
+  $('[data-r=hud] [data-cmd="dark"]').click();PE.close();await PE.open(o9());ok(ST().dark&&$('#pe').classList.contains('pe-dark'),'modo escuro: persiste ao reabrir');$('[data-r=hud] [data-cmd="dark"]').click();
+  {const css=fs.readFileSync(path.join(ED,'editor.css'),'utf8'),blk=re=>(re.exec(css)||[])[1]||'',toks=b=>new Map([...b.matchAll(/(--pe-[\w-]+)\s*:\s*([^;]+)/g)].map(m=>[m[1],m[2].trim()]));
+   const L=toks(blk(/#pe\{([^}]*)\}/)),D=toks(blk(/#pe\.pe-dark\{([^}]*)\}/)),col=[...L].filter(([,v])=>/^#[0-9a-f]{3,8}$|^\d+,\d+,\d+$/i.test(v)).map(([k])=>k),miss=col.filter(k=>!D.has(k));
+   ok(col.length>100&&!miss.length,`todo token de cor --pe-* do bloco claro (${col.length}) redefinido em #pe.pe-dark${miss.length?' · faltam: '+miss.join(', '):''}`);
+   ok(!/#[0-9a-f]{3,8}\b/i.test(fs.readFileSync(path.join(ED,'editor.js'),'utf8')),'nenhuma cor hex fixa no SVG/HTML do editor.js (tudo por var(--pe-*))')}
+  /* ---- spline ---- */
+  ok(!!$('[data-r=ribbon] [data-cmd="spline"] svg')&&$$('[data-menu]').some(b=>{b.click();const r=$$('.pe-fly button').some(x=>(x.querySelector('span')||{}).textContent==='Spline');key(d.body,'Escape');return r}),'Spline no ribbon (com ícone) e no menu Inserir');
+  view9();key(d.body,'s');ok(ST().tool==='spline','S = Spline (atalho padrão)');
+  for(const q of[[100,100],[300,80],[320,260],[120,280]])ev(cv9(),'pointerdown',at(...q));
+  mv9(200,150);await sleep(40);ok($$('[data-r=cv] .pe-prev').length===1&&$$('[data-r=cv] .pe-sppt').length===4,'prévia ao vivo da curva e dos nós');
+  ev(cv9(),'pointerdown',at(101,101));
+  const S1=ST().sk.ents.find(e=>e.t==='spline');ok(S1&&S1.closed&&S1.p.length===4,'4 cliques + clique no 1º ponto fecham a spline');
+  ok(ST().out.rings.length===1&&ST().out.rings[0].length>20&&ST().chk.ok,'spline fechada vira o contorno da peça ('+(ST().out.rings[0]||[]).length+' pontos tesselados)');
+  ok(/L/.test(($(`[data-ent="${S1.id}"] .pe-ent`)||{getAttribute:()=>''}).getAttribute('d')),'spline desenhada como curva no canvas');
+  key(d.body,'Escape');
+  {const hn=ST().hist.length,r0=JSON.stringify(ST().out.rings[0]),n=pt(S1.p[1]),x0=n.x,y0=n.y;
+   ev($(`[data-ent="${S1.p[1]}"] .pe-hitf`),'pointerdown',at(x0,y0));mv9(x0+30,y0+20);await sleep(60);up9();
+   ok(Math.abs(pt(S1.p[1]).x-x0-30)<0.5&&JSON.stringify(ST().out.rings[0])!==r0&&ST().hist.length===hn+1,'arrastar um nó muda o anel e vira 1 ação de desfazer');
+   key(d.body,'z',{ctrlKey:true});ok(Math.abs(pt(S1.p[1]).x-x0)<1e-6,'desfazer volta o nó')}
+  {const n0=S1.p.map(id=>[pt(id).x,pt(id).y]),q=G.shape(ST().sk,null,S1.id).pts[6];
+   ev($(`[data-ent="${S1.id}"] .pe-hit`),'pointerdown',at(...q));mv9(q[0]+20,q[1]-10);await sleep(60);up9();
+   ok(S1.p.every((id,i)=>Math.abs(pt(id).x-n0[i][0]-20)<0.05&&Math.abs(pt(id).y-n0[i][1]+10)<0.05),'arrastar a spline translada os nós sem pular (alvo = média dos nós)');key(d.body,'z',{ctrlKey:true})}
+  {const ns=ST().sk.ents.length;$('[data-tab="esboco"]').click();$('[data-r=ribbon] [data-cmd="spline"]').click();ev(cv9(),'pointerdown',at(400,100));ev(cv9(),'pointerdown',at(450,150));key(d.body,'Escape');
+   ok(ST().sk.ents.length===ns&&!ST().draw.pts.length&&ST().tool==='spline','Esc cancela a spline em andamento')}
+  ev(cv9(),'pointerdown',at(400,100));ev(cv9(),'pointerdown',at(450,150));ev(cv9(),'pointerdown',at(500,120));key(d.body,'Enter');
+  const S2=ST().sk.ents.filter(e=>e.t==='spline').pop();ok(S2.id!==S1.id&&!S2.closed&&S2.p.length===3,'Enter termina a spline aberta (3 nós)');
+  ev(cv9(),'pointerdown',at(400,0));ev(cv9(),'pointerdown',at(450,30));ev(cv9(),'pointerdown',at(450,30));
+  const S3=ST().sk.ents.filter(e=>e.t==='spline').pop();ok(S3.id!==S2.id&&S3.p.length===2,'duplo clique termina a spline (2 nós)');key(d.body,'Escape');
+  {const q=G.shape(ST().sk,null,S2.id).pts[8];ev($(`[data-ent="${S2.id}"] .pe-hit`),'contextmenu',{button:2,...at(...q)});$$('.pe-fly button').find(b=>/Inserir nó aqui/.test(b.textContent)).click();
+   ok(ST().sk.ents.find(e=>e.id===S2.id).p.length===4,'inserir nó na spline (menu de contexto)');
+   const mid=ST().sk.ents.find(e=>e.id===S2.id).p[1];ST().sel=new Set([mid]);key(d.body,'Delete');const s2=ST().sk.ents.find(e=>e.id===S2.id);
+   ok(s2&&s2.p.length===3&&!s2.p.includes(mid),'Del num nó selecionado exclui o nó e mantém a spline')}
+  {$$('[data-menu]').find(b=>/Ferramentas/.test(b.textContent)).click();$$('.pe-fly button').find(b=>/Spline em linhas/.test(b.textContent)).click();ok(ST().tool==='spl2l','Ferramentas › Spline em linhas');
+   const nl=ST().sk.ents.filter(e=>e.t==='line').length,q=G.shape(ST().sk,null,S3.id).pts[3];ev($(`[data-ent="${S3.id}"] .pe-hit`),'pointerdown',at(...q));
+   ok(!ST().sk.ents.some(e=>e.id===S3.id)&&ST().sk.ents.filter(e=>e.t==='line').length>nl+2&&/linha/.test(toastT()),'Spline em linhas (ops.splineToLines): '+toastT());key(d.body,'Escape')}
+  {const st=ST().sel.size;ST().sel=new Set([S1.id]);$('[data-ptab=pm]').click();ok(/Spline/.test($('[data-r=pbody]').textContent)&&/Nós/.test($('[data-r=pbody]').textContent)&&!$('[data-r=pbody] [data-rel]'),'painel da spline: nós e comprimento; sem relações na curva (só nos pontos)')}
+  /* ---- parametrização com o solver real: cota hdist "= L" entre dois nós ---- */
+  PE.close();saved9.length=0;await PE.open(o9());view9();
+  key(d.body,'s');for(const q of[[50,20],[650,20],[650,320],[50,320],[50,20]])ev(cv9(),'pointerdown',at(...q));key(d.body,'Escape');
+  const SP=ST().sk.ents.find(e=>e.t==='spline');ok(SP&&SP.closed,'spline fechada para parametrizar');
+  $('[data-tab="cotas"]').click();$('[data-r=ribbon] [data-cmd="hdim"]').click();ev($(`[data-ent="${SP.p[0]}"] .pe-hitf`),'pointerdown',at(50,20));ev($(`[data-ent="${SP.p[1]}"] .pe-hitf`),'pointerdown',at(650,20));ev(cv9(),'pointerdown',at(350,-40));
+  const DH=ST().sk.dims.find(x=>x.t==='hdist');ok(DH&&DH.e.join()===SP.p.slice(0,2).join()&&!$('[data-r=modify]').hidden,'cota horizontal entre dois nós da spline');
+  MI().value='= L';key(MI(),'Enter');ok(ST().sk.dims.find(x=>x.id===DH.id).expr==='L'&&Math.abs(pt(SP.p[1]).x-pt(SP.p[0]).x-600)<1e-6,'cota dirigida por L = 600');
+  {const r0=JSON.stringify(ST().out.rings);$('[data-cmd="eq"]').click();const g=$$('[data-r=eqTable] input[data-kind=g][data-f=expr]').find(i=>i.dataset.id==='L');g.value='700';g.dispatchEvent(new w.Event('input',{bubbles:true}));$('[data-r=eqOk]').click();
+   ok(Math.abs(pt(SP.p[1]).x-pt(SP.p[0]).x-700)<1e-6&&JSON.stringify(ST().out.rings)!==r0,'Equações: L = 700 move o nó e regenera o contorno')}
+  {const r0=JSON.stringify(ST().out.rings);$('[data-ptab=cfg]').click();$('[data-r=pbody] [data-c=vadd]').click();const vi=$$('[data-vset]').find(i=>i.dataset.vp==='L');vi.value='500';chg9(vi);
+   ev($(`[data-var="${ST().variants[0].id}"]`),'dblclick');ok(Math.abs(pt(SP.p[1]).x-pt(SP.p[0]).x-500)<1e-6&&JSON.stringify(ST().out.rings)!==r0,'variante L = 500 regenera o contorno da spline');
+   const sl=$('[data-rvar]');sl.value='';chg9(sl)}
+  key(d.body,'s',{ctrlKey:true});await sleep(30);
+  {const sp=saved9[0]&&saved9[0].part;ok(sp&&sp.sketch.ents.some(e=>e.t==='spline'),'salvar grava o esboço com a spline: '+toastT());
+   const pr=prod9();pr.params=saved9[0].params;const a=PE.rebuildPart(pr,sp,{L:'450'}),b=PE.rebuildPart(pr,sp,{L:'650'});
+   ok(a&&b&&!a.err&&!b.err&&b.w-a.w>50&&JSON.stringify(a.rings)!==JSON.stringify(b.rings),`rebuildPart com outro conjunto devolve outro anel (w ${a&&r2t(a.w)} → ${b&&r2t(b.w)})`)}
+  /* ---- padrão linear de esboço: grade 3 × 2, pulo e cota do passo ---- */
+  PE.close();await PE.open(o9());view9();
+  $('[data-tab="esboco"]').click();$('[data-r=ribbon] [data-cmd="circle"]').click();ev(cv9(),'pointerdown',at(100,100));ev(cv9(),'pointerdown',at(110,100));key(d.body,'Escape');key(d.body,'Escape');
+  const C0=ST().sk.ents.find(e=>e.t==='circle');ST().sk.cons.push({id:'kfx9',t:'fix',e:[C0.c]});   // semente fixa: a cota do passo só move as cópias
+  ST().sel=new Set([C0.id]);$('[data-r=ribbon] [data-cmd="slpattern"]').click();
+  ok(['n1','d1','ang1','n2','d2','ang2'].every(k=>$(`[data-r=pbody] [data-lp="${k}"]`))&&['lpdir1','lpdir2'].every(c=>$(`[data-r=pbody] [data-c="${c}"]`))&&['rev1','rev2','seedOnly','dim'].every(c=>$(`[data-r=pbody] [data-lpc="${c}"]`))&&!!$('[data-r=pbody] [data-lpm=total]'),'painel do padrão: 2 direções (quantidade, passo, ângulo, linha de direção, inverter), distância total, só a semente, cotar o passo');
+  const setLp=(k,v)=>{const i=$(`[data-r=pbody] [data-lp="${k}"]`);i.value=v;i.dispatchEvent(new w.Event('input',{bubbles:true}));chg9(i)};
+  setLp('n1','3');setLp('d1','50');setLp('n2','2');setLp('d2','40');
+  ok($$('[data-r=cv] [data-inst]').length===5&&$$('[data-r=cv] .pe-prev').length===5,'prévia ao vivo: 5 marcas de instância e 5 cópias');
+  ev($('[data-r=cv] [data-inst="2,1"] circle'),'pointerdown',{clientX:5,clientY:5});ok(ST().lp.skip.includes('2,1')&&$('[data-r=cv] [data-inst="2,1"]').classList.contains('pe-skip')&&$$('[data-r=cv] .pe-prev').length===4,'clicar na marca pula a instância (2,1)');
+  {const c=$('[data-r=pbody] [data-lpc=seedOnly]');c.checked=true;chg9(c);ok($$('[data-r=cv] [data-inst]').length===3,'só a semente na direção 2: 3 marcas');const c2=$('[data-r=pbody] [data-lpc=seedOnly]');c2.checked=false;chg9(c2)}
+  {const c=$('[data-r=pbody] [data-lpm=total]');c.checked=true;chg9(c);const xs=$$('[data-r=cv] [data-inst] circle').map(e=>+e.getAttribute('cx')).sort((a,b)=>b-a);ok(Math.abs(xs[0]-(pt(C0.c).x+50))<1e-6,'distância total: a última instância fica a 50 mm');const p=$('[data-r=pbody] [data-lpm=pitch]');p.checked=true;chg9(p)}
+  {const c=$('[data-r=pbody] [data-lpc=dim]');c.checked=true;chg9(c)}
+  const nc=ST().sk.ents.filter(e=>e.t==='circle').length,nd0=ST().sk.dims.length,hp=ST().hist.length;$('[data-r=pbody] [data-c=toolapply]').click();
+  ok(ST().sk.ents.filter(e=>e.t==='circle').length===nc+4&&ST().hist.length===hp+1,`grade 3 × 2 com 1 pulada = 4 cópias, 1 passo de desfazer (${ST().sk.ents.filter(e=>e.t==='circle').length-nc} cópias, ${ST().hist.length-hp} passo) · `+toastT());
+  const nd9=ST().sk.dims.slice(nd0);ok(nd9.length===2&&nd9.every(x=>x.t==='len')&&/Cota\(s\) do passo/.test(toastT()),'cotar o passo: '+nd9.map(x=>x.name+' = '+x.expr).join(', '));
+  {const sd=pt(C0.c),cs=()=>ST().sk.ents.filter(e=>e.t==='circle').map(e=>pt(e.c));ev(dimEl(nd9[0].id),'dblclick');MI().value='= L / 10';key(MI(),'Enter');
+   ok(cs().some(p=>Math.abs(p.x-sd.x-60)<0.05&&Math.abs(p.y-sd.y)<0.05)&&cs().some(p=>Math.abs(p.x-sd.x-120)<0.05&&Math.abs(p.y-sd.y)<0.05),'a cota do passo dirigida por L / 10 move o padrão (passo 60) · '+JSON.stringify(cs().map(p=>[r2t(p.x-sd.x),r2t(p.y-sd.y)]))+' '+toastT())}
+  /* ---- padrão linear do recurso (Marcenaria) ---- */
+  PE.close();await PE.open(o9(product()));
+  $('[data-tab="marc"]').click();$('[data-cmd="f:hole"]').click();ev(cv9(),'pointerdown',at(100,100));$('[data-r=pbody] [data-pm=ok]').click();
+  {const FH=ST().sk.feats.slice(-1)[0];ST().sel=new Set([FH.id]);$('[data-cmd="f:lpattern"]').click();const FL=ST().featEdit.f;
+   ok(['n1','d1','ang1','n2','d2','ang2'].every(k=>$(`[data-r=pbody] [data-fp="${k}"]`))&&!!$('[data-r=pbody] [data-lpc=total]')&&!!$('[data-r=pbody] [data-c=lpdir1]')&&FL.names.n1==='D1','recurso Padrão linear: campos novos (nomes D1…)');
+   const fp=(k,v)=>{const i=$(`[data-r=pbody] [data-fp="${k}"]`);i.value=v;i.dispatchEvent(new w.Event('input',{bubbles:true}))};fp('n1','3');fp('d1','30');fp('n2','2');fp('d2','25');
+   ok(ST().out.rings.length===7&&$$('[data-r=cv] [data-inst]').length===5,'recurso 3 × 2: 6 furos e 5 marcas');
+   ev($('[data-r=cv] [data-inst="1,1"] circle'),'pointerdown',{clientX:5,clientY:5});ok(ST().out.rings.length===6&&String(ST().featEdit.f.skip)==='1,1','pular instância do recurso (skip)');
+   const rv=$('[data-r=pbody] [data-lpc=rev1]');rv.checked=true;chg9(rv);ok(ST().featEdit.f.p.d1==='-30'&&ST().out.rings.length===6,'inverter direção 1 = passo negativo');
+   $('[data-r=pbody] [data-c=lpdir1]').click();ev($('[data-ent="l4"] .pe-hit'),'pointerdown',at(0,200));ok(String(ST().featEdit.f.dir)==='l4,','linha de direção escolhida clicando na linha');
+   $('[data-r=pbody] [data-pm=ok]').click();ok(ST().sk.feats.some(f=>f.t==='lpattern'&&f.dir[0]==='l4'&&String(f.skip)==='1,1')&&ST().hist.length>0,'recurso gravado com dir e skip')}
+  /* ---- espelho: modos H / V / Ponto; recurso com am ---- */
+  PE.close();await PE.open(o9());view9();
+  $('[data-tab="esboco"]').click();$('[data-r=ribbon] [data-cmd="line"]').click();ev(cv9(),'pointerdown',at(100,50));ev(cv9(),'pointerdown',at(200,150));key(d.body,'Escape');key(d.body,'Escape');
+  const ML=ST().sk.ents.filter(e=>e.t==='line').pop();
+  const mir9=(mode,ref,o={})=>{ST().sel=new Set([ML.id]);$('[data-r=ribbon] [data-cmd="smirror"]').click();const r=$(`[data-r=pbody] [data-mirm="${mode}"]`);r.checked=true;chg9(r);
+    if(ref){const q=$(`[data-r=pbody] [data-mira="${ref}"]`);q.checked=true;chg9(q)}for(const k in o){const c=$(`[data-r=pbody] [data-mirc="${k}"]`);c.checked=o[k];chg9(c)}};
+  mir9('h','origin');ok(!!$('[data-r=pbody] [data-mirc=copy]')&&!!$('[data-r=pbody] [data-mirc=rel]'),'painel do espelho: modo, referência, manter original, relações');
+  $('[data-r=pbody] [data-c=mirapply]').click();ok(hasPt(100,-50)&&hasPt(200,-150)&&ST().sk.cons.some(c=>c.t==='symmetric'),'espelho Horizontal pela origem, com simetria');
+  mir9('v','origin');$('[data-r=pbody] [data-c=mirapply]').click();ok(hasPt(-100,50)&&hasPt(-200,150),'espelho Vertical pela origem');
+  mir9('point','click');ok(!!$('[data-r=pbody] [data-mirc=rel]').disabled,'Ponto: sem relação de simetria');ev(cv9(),'pointerdown',at(300,0));ok(hasPt(500,-50)&&hasPt(400,-150),'espelho Ponto clicado (300; 0)');
+  {const n=ST().sk.ents.filter(e=>e.t==='line').length;mir9('v','center',{copy:false});$('[data-r=pbody] [data-c=mirapply]').click();ok(ST().sk.ents.filter(e=>e.t==='line').length===n&&!hasPt(100,50),'sem Manter original: substitui (centro da peça)')}
+  PE.close();await PE.open(o9(product()));
+  {$('[data-tab="marc"]').click();$('[data-cmd="f:hole"]').click();ev(cv9(),'pointerdown',at(100,100));$('[data-r=pbody] [data-pm=ok]').click();const FH=ST().sk.feats.slice(-1)[0];ST().sel=new Set([FH.id]);
+   $('[data-cmd="f:mirror"]').click();const am=$('[data-r=pbody] [data-fam]');am.value='2';chg9(am);const fp=(k,v)=>{const i=$(`[data-r=pbody] [data-fp="${k}"]`);i.value=v;i.dispatchEvent(new w.Event('input',{bubbles:true}))};fp('ax','300');
+   ok(ST().featEdit.f.p.am==='2'&&ST().out.rings.length===3&&ST().out.rings.slice(1).some(r=>r.every(q=>q[0]>480&&q[0]<520)),'recurso Espelhar vertical por X = 300 (am, ax, ay)');$('[data-r=pbody] [data-pm=ok]').click()}
+  /* ---- espelho dinâmico ---- */
+  PE.close();await PE.open(o9());view9();
+  $('[data-tab="esboco"]').click();$('[data-r=ribbon] [data-cmd="dynmirror"]').click();ok(!$('[data-r=ask]').hidden&&/Espelho dinâmico/.test($('[data-r=askTitle]').textContent),'Espelho dinâmico pergunta o eixo');
+  {const rv=$$('[data-r=ask] input[type=radio]').find(i=>i.value==='v:origin');rv.checked=true;$('[data-r=ask] [data-ask="0"]').click()}
+  ok(!!ST().dyn&&!$('[data-r=dyn]').hidden&&/ligado/.test($('[data-r=dyn]').textContent)&&!!$('[data-r=cv] .pe-dynax')&&$('[data-r=ribbon] [data-cmd="dynmirror"]').classList.contains('pe-on'),'ligado: eixo tracejado, etiqueta e botão aceso');
+  {const ne=ST().sk.ents.length,hh=ST().hist.length;$('[data-r=ribbon] [data-cmd="line"]').click();ev(cv9(),'pointerdown',at(50,50));ev(cv9(),'pointerdown',at(150,100));key(d.body,'Escape');
+   ok(hasPt(-50,50)&&hasPt(-150,100)&&ST().sk.cons.some(c=>c.t==='symmetric')&&ST().hist.length===hh+1,'desenho ganha a cópia espelhada com simetria, numa única ação');
+   ev(cv9(),'pointerdown',at(60,200));ev(cv9(),'pointerdown',at(160,250));key(d.body,'Escape');
+   ok(hasPt(-60,200)&&ST().sk.ents.filter(e=>e.t==='line'&&e.aux).length===1,'o eixo de construção é reaproveitado no 2º desenho');
+   key(d.body,'z',{ctrlKey:true});key(d.body,'z',{ctrlKey:true});ok(ST().sk.ents.length===ne,'desfazer tira desenho e cópia juntos (2 passos para 2 desenhos)')}
+  $('[data-r=dyn]').click();ok(!ST().dyn&&$('[data-r=dyn]').hidden,'clicar na etiqueta desliga o espelho dinâmico');
+  /* ---- reduzir nós: Exato numa peça importada ---- */
+  {const pr=product(),P=[[0,0],[150,0],[300,0],[300,40],[300,80],[0,80]];   // como vem de um DXF: lado inferior e direito partidos em nós colineares
+   pr.parts[1].sketch={v:1,name:'Esboço1',ents:[...P.map((q,i)=>({id:'q'+i,t:'pt',x:q[0],y:q[1]})),...P.map((q,i)=>({id:'m'+i,t:'line',a:'q'+i,b:'q'+(i+1)%P.length}))],cons:[],dims:[],feats:[],groups:[]};PE.close();await PE.open(o9(pr,2));
+   $('[data-tab="esboco"]').click();$('[data-r=ribbon] .pe-car[data-fly="soffset,sfitarc,sreduce"]').click();$$('.pe-fly button')[2].click();
+   ok(ST().tool==='sreduce'&&$('[data-r=pbody] [data-red=exact]').checked&&!$('[data-r=pbody] [data-tp=rtol]'),'Reduzir nós: Exato é o padrão e não pede tolerância');
+   const r0=JSON.stringify(ST().out.rings.map(r=>r.length));$('[data-r=pbody] [data-c=toolapply]').click();const inf=$('[data-r=pbody] .pe-redinfo');
+   ok(inf&&/7 → 5/.test(inf.textContent)&&/desvio 0 mm/.test(inf.textContent)&&ST().sk.ents.filter(e=>e.t==='line').length===4,'Exato: nós antes → depois e desvio 0 · '+(inf&&inf.textContent));
+   const rm=$('[data-r=pbody] [data-red=max]');rm.checked=true;chg9(rm);ok(!!$('[data-r=pbody] [data-tp=rtol]'),'Máximo mostra a tolerância')}
+  /* ---- configurações ---- */
+  LS.clear();PE.close();await PE.open(o9());$('[data-r=qa] [data-cmd="options"]').click();ok(/Configurações/.test($('[data-r=pbody]').textContent)&&!!$('[data-r=pbody] [data-kcap="line"]'),'painel Configurações com a tabela de atalhos');
+  const so=(k,v)=>{const i=$(`[data-r=pbody] [data-opt="${k}"]`);if(i.type==='checkbox')i.checked=v;else i.value=v;chg9(i)};
+  so('grid','5');so('rtol','0.3');so('repeat',false);so('rmode','max');so('dynMirror','h:center');
+  {const c=JSON.parse(LS.getItem('pe-cfg'));ok(c.v===1&&c.grid===5&&c.rtol===0.3&&c.repeat===false&&c.rmode==='max'&&c.dynMirror==='h:center','Configurações gravam em pe-cfg')}
+  PE.close();await PE.open(o9());ok(ST().grid===5&&ST().tp.rtol==='0.3'&&ST().tp.rmode==='max'&&ST().cfg.repeat===false&&ST().cfg.dynMirror==='h:center','e voltam ao reabrir');
+  LS.setItem('pe-cfg','{isto não é json');PE.close();await PE.open(o9());ok(ST().grid===10&&ST().cfg.rmode==='exact'&&ST().cfg.repeat===true&&ST().cfg.keys.line==='L','JSON inválido: tudo no padrão');
+  LS.setItem('pe-cfg',JSON.stringify({v:1,grid:-3,dark:'sim',snap:{end:false,mid:3},keys:{line:'Ctrl+W',dim:'Q',fit:'Q'},rtol:0.5}));PE.close();await PE.open(o9());
+  ok(ST().grid===10&&ST().dark===false&&ST().snap.end===false&&ST().snap.mid===true&&ST().cfg.keys.line==='L'&&ST().cfg.keys.dim==='Q'&&ST().cfg.keys.fit==='F4'&&ST().cfg.rtol===0.5,'cada chave inválida cai no padrão; as válidas ficam (reservada e duplicada recusadas)');
+  LS.clear();PE.close();await PE.open(o9());$('[data-r=qa] [data-cmd="options"]').click();
+  {const n=exported.length;$('[data-r=pbody] [data-c=cfgexp]').click();await sleep(20);const x=exported[n];ok(x&&/\.json$/.test(x.name)&&x.type==='application/json'&&JSON.parse(x.text).v===1&&JSON.parse(x.text).keys.line==='L','Exportar JSON pelo onExport ('+(x&&x.name)+')')}
+  {const fi=$('[data-r=pbody] [data-cfgimp]'),txt=JSON.stringify({v:1,grid:7,evil:'<img src=x onerror=alert(1)>',keys:{line:'<script>alert(1)</script>',spline:'K','<b>x</b>':'J'},dynMirror:'<script>x</script>'});
+   Object.defineProperty(fi,'files',{value:[new w.File([txt],'cfg.json',{type:'application/json'})],configurable:true});chg9(fi);await sleep(80);
+   const c=JSON.parse(LS.getItem('pe-cfg'));ok(c.grid===7&&ST().grid===7&&!('evil' in c)&&c.keys.line==='L'&&c.keys.spline==='K'&&!('<b>x</b>' in c.keys)&&c.dynMirror==='v:origin','Importar: chave estranha descartada, valor inválido no padrão, válido aplicado');
+   ok(!d.querySelector('#pe script, #pe img')&&!/<script|<img/i.test($('#pe').innerHTML),'Importar: nada do arquivo vira HTML');
+   const fb=$('[data-r=pbody] [data-cfgimp]');Object.defineProperty(fb,'files',{value:[new w.File(['x'.repeat(70000)],'big.json')],configurable:true});chg9(fb);await sleep(40);ok(/64 KB/.test(toastT()),'Importar recusa arquivo acima de 64 KB')}
+  /* ---- atalhos editáveis ---- */
+  $('[data-r=qa] [data-cmd="options"]').click();$('[data-r=pbody] [data-kcap="line"]').click();ok(ST().capKey==='line'&&/pressione/.test($('[data-r=pbody] [data-kcap="line"]').textContent),'captura “pressione a tecla”');
+  key(d.body,'d');ok(ST().capKey==='line'&&ST().cfg.keys.line==='L'&&/já é o atalho/.test(toastT()),'conflito recusado: '+toastT());
+  key(d.body,'w',{ctrlKey:true});ok(ST().cfg.keys.line==='L'&&/reservada/.test(toastT()),'reservada recusada: '+toastT());
+  key(d.body,'F5');ok(ST().cfg.keys.line==='L'&&/reservada/.test(toastT()),'F5 reservada');key(d.body,'Enter');ok(ST().cfg.keys.line==='L'&&/reservada/.test(toastT()),'Enter reservada');
+  key(d.body,'j');ok(ST().cfg.keys.line==='J'&&!ST().capKey&&JSON.parse(LS.getItem('pe-cfg')).keys.line==='J','atalho de Linha remapeado para J e gravado');
+  key(d.body,'Escape');key(d.body,'l');ok(ST().tool==='select','a tecla antiga (L) deixou de funcionar');key(d.body,'j');ok(ST().tool==='line','a tecla nova (J) abre Linha');key(d.body,'Escape');
+  ok(/J linha/.test($('.pe-hint').textContent)&&(()=>{$$('[data-menu]').find(b=>/Inserir/.test(b.textContent)).click();const r=$$('.pe-fly button').find(b=>/^Linha/.test(b.textContent.trim()));const k=r&&r.querySelector('small');key(d.body,'Escape');return k&&k.textContent==='J'})(),'dica e menus leem o mapa de atalhos');
+  $('[data-r=qa] [data-cmd="options"]').click();$('[data-r=pbody] [data-c=kdef]').click();ok(ST().cfg.keys.line==='L','Restaurar padrão');
+  {const i=$('[data-r=srch]');i.focus();$('[data-r=qa] [data-cmd="options"]').click();key(i,'l');ok(ST().tool==='select','atalho com foco num campo não dispara')}
+  /* ---- repetir último comando ---- */
+  key(d.body,'Escape');$('[data-r=ribbon] [data-cmd="circle"]').click();key(d.body,'Escape');ok(ST().tool==='select','Selecionar ativo');
+  key(d.body,'Enter');ok(ST().tool==='circle','Enter com Selecionar repete o último comando (Círculo)');key(d.body,'Escape');
+  key(d.body,' ');ku(' ');ok(ST().tool==='circle','toque curto no espaço repete');key(d.body,'Escape');
+  {view9();key(d.body,' ');const vx=ST().vb.x;ev(cv9(),'pointerdown',{clientX:300,clientY:300});d.dispatchEvent(new w.MouseEvent('pointermove',{bubbles:true,clientX:360,clientY:300}));up9();ku(' ');
+   ok(ST().vb.x!==vx&&ST().tool==='select','espaço segurado + arrasto move a vista e não repete')}
+  ST().cfg.repeat=false;key(d.body,'Enter');ok(ST().tool==='select','repeat desligado: Enter não repete');ST().cfg.repeat=true;
+  {$('[data-r=ribbon] [data-cmd="line"]').click();ev(cv9(),'pointerdown',at(10,10));key(d.body,'Escape');ok(ST().tool==='line'&&!ST().draw.pts.length,'Esc com desenho em andamento só cancela o desenho');key(d.body,'Escape');
+   ST().draw.pts=[{p:[1,1]}];key(d.body,'Enter');ok(ST().tool==='select','com algo em andamento, Enter não repete');ST().draw.pts=[]}
+  /* ---- dblclick e contextmenu continuam respondendo ---- */
+  PE.close();await PE.open(o9(product()));
+  ev(dimEl('d1'),'dblclick');ok(!$('[data-r=modify]').hidden&&ST().modKey==='d1','dblclick numa cota ainda abre Modificar');key(MI(),'Escape');
+  ev($('[data-ent="l1"] .pe-hit'),'contextmenu',{button:2,clientX:100,clientY:100});ok(!!$('.pe-fly')&&/Excluir/.test($('.pe-fly').textContent),'contextmenu ainda abre o menu da entidade');key(d.body,'Escape');
+  /* ======== revisão 23/10: o esboço que o onSave recebe passa no store.validate_sketch real (C1), dir pendurado (A2), Enter em botão (M3), quantidade fracionária (B3), Shift+F (B6) ======== */
+  const storeCheck=sk=>{const code='import sys,json;sys.path.insert(0,sys.argv[1]);import store;sys.stdout.write(json.dumps(store.validate_sketch(json.loads(sys.stdin.buffer.read().decode("utf-8")))))';
+    const run=py=>spawnSync(py,[...(py==='py'?['-3']:[]),'-c',code,REPO],{input:JSON.stringify(sk),encoding:'utf8'});
+    let r=run(process.env.PYTHON||(process.platform==='win32'?'py':'python3'));if(r.error&&r.error.code==='ENOENT')r=run('python');
+    if(r.error||r.status!==0)return{err:String(r.error||r.stderr).trim().split('\n').pop()};return{out:JSON.parse(r.stdout)}};
+  const canon=v=>Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).filter(k=>k[0]!=='_').sort().map(k=>[k,canon(v[k])])):v;
+  const roundTrip=(sk,what)=>{const r=storeCheck(sk);ok(!r.err,`store.validate_sketch aceita ${what}${r.err?' · '+r.err:''}`);
+    if(!r.err){const df=(x,y,p='')=>{if(JSON.stringify(x)===JSON.stringify(y))return'';if(x&&y&&typeof x==='object'&&typeof y==='object'){for(const k of new Set([...Object.keys(x),...Object.keys(y)])){const q=df(x[k],y[k],p+'.'+k);if(q)return q}}return`${p}: ${JSON.stringify(x)} ≠ ${JSON.stringify(y)}`};
+      const q=df(canon(sk),canon(r.out));ok(!q,`${what}: volta igual do store${q?' · '+q:''}`)}};
+  roundTrip(saved9[0].part.sketch,'esboço com spline');
+  PE.close();saved9.length=0;await PE.open(o9(product()));
+  {$('[data-tab="marc"]').click();const fp=(k,v)=>{const i=$(`[data-r=pbody] [data-fp="${k}"]`);i.value=v;i.dispatchEvent(new w.Event('input',{bubbles:true}))};
+   const flag=(k,on)=>{const c=$(`[data-r=pbody] [data-lpc="${k}"]`);c.checked=on;chg9(c)};
+   const hole=(x,y)=>{$('[data-cmd="f:hole"]').click();ev(cv9(),'pointerdown',at(x,y));$('[data-r=pbody] [data-pm=ok]').click();return ST().sk.feats.slice(-1)[0]};
+   const lp=h=>{ST().sel=new Set([h.id]);$('[data-cmd="f:lpattern"]').click();return ST().featEdit.f};
+   /* A: total e seed ligados, ang2, dir nas duas direções e skip */
+   const FA=lp(hole(100,100));fp('n1','3');fp('d1','60');fp('n2','2');fp('d2','50');
+   ok(!('ang2' in FA.names)&&!('total' in FA.names)&&!('seed' in FA.names),'recurso novo: names só das chaves de p ('+Object.keys(FA.names).join(',')+')');
+   flag('total',true);flag('seed',true);fp('ang2','90');ok(FA.names.total==='D7'&&FA.names.seed==='D8'&&FA.names.ang2==='D6','ligar total/seed e preencher ang2 devolve D7/D8/D6');
+   $('[data-r=pbody] [data-c=lpdir1]').click();ev($('[data-ent="l1"] .pe-hit'),'pointerdown',at(300,0));$('[data-r=pbody] [data-c=lpdir2]').click();ev($('[data-ent="l4"] .pe-hit'),'pointerdown',at(0,200));
+   ok(String(FA.dir)==='l1,l4','linhas de direção 1 e 2');$('[data-r=pbody] [data-pm=ok]').click();
+   /* B: total e seed ligados e depois desligados; nome renomeado volta como D-n livre */
+   const FB=lp(hole(100,300));fp('n1','2');fp('d1','40');flag('total',true);flag('seed',true);flag('total',false);flag('seed',false);
+   ok(!('total' in FB.p)&&!('total' in FB.names)&&!('seed' in FB.names),'desligar total/seed apaga p e names');
+   FB.names.n1='D7';flag('total',true);ok(FB.names.total!=='D7'&&new Set(Object.values(FB.names).map(s=>s.toLowerCase())).size===Object.keys(FB.names).length,'nome que volta não repete um D-n já usado ('+FB.names.total+')');
+   flag('total',false);ev($('[data-r=cv] [data-inst="1,0"] circle'),'pointerdown',{clientX:5,clientY:5});ok(String(FB.skip)==='1,0','skip no recurso B');$('[data-r=pbody] [data-pm=ok]').click();
+   /* C: espelho com am */
+   const H3=hole(400,100);ST().sel=new Set([H3.id]);$('[data-cmd="f:mirror"]').click();const am=$('[data-r=pbody] [data-fam]');am.value='2';chg9(am);fp('ax','300');$('[data-r=pbody] [data-pm=ok]').click();
+   key(d.body,'s',{ctrlKey:true});await sleep(30);const sk=saved9[0]&&saved9[0].part.sketch;ok(!!sk,'Ctrl+S com padrões e espelho: '+toastT());
+   if(sk){ok(sk.feats.some(f=>f.t==='lpattern'&&f.p.total==='1'&&f.p.seed==='1'&&f.p.ang2)&&sk.feats.some(f=>f.t==='mirror'&&f.p.am==='2'),'o esboço salvo leva total/seed/ang2 e am');roundTrip(sk,'esboço com padrão linear (flags, dir, skip) e espelho am')}
+   /* A2: apagar a linha de direção 1 deixa dir[0] = null, sem id pendurado */
+   ST().sel=new Set(['l1']);ST().selDim=null;ST().selCons=null;key(d.body,'Delete');const fa=ST().sk.feats.find(f=>f.id===FA.id);
+   ok(fa&&fa.dir&&fa.dir[0]===null&&fa.dir[1]==='l4','apagar a linha de direção: dir = '+JSON.stringify(fa&&fa.dir));roundTrip(JSON.parse(JSON.stringify(ST().sk)),'esboço depois de apagar a linha de direção');
+   key(d.body,'z',{ctrlKey:true})}
+  /* A2: colar (inserir modelo) remapeia dir; id fora do modelo vira null */
+  {const src=JSON.parse(JSON.stringify(product().parts[0].sketch));src.feats=[{id:'fh',name:'Furo1',t:'hole',on:true,p:{x:'100',y:'100',d:'8',z:'10'},ref:[]},{id:'fl',name:'Padrão linear1',t:'lpattern',on:true,p:{n1:'2',d1:'50',n2:'2',d2:'40'},names:{n1:'D1',d1:'D2',n2:'D4',d2:'D5'},ref:['fh'],dir:['l1','lfora']}];
+   LIBM.set('mdir',{id:'mdir',name:'Com direção',part:{sketch:src}});ST().lib=null;$('[data-ptab=lib]').click();await sleep(30);const ne=ST().sk.ents.length;
+   const b=$$('[data-libins]').find(x=>x.dataset.libins==='mdir');b&&b.click();const nf=ST().sk.feats.slice(-1)[0];
+   ok(ST().sk.ents.length>ne&&nf.t==='lpattern'&&nf.dir&&nf.dir[0]!=='l1'&&ST().sk.ents.some(e=>e.id===nf.dir[0]&&e.t==='line')&&nf.dir[1]===null,'inserir modelo: dir remapeado para a linha nova, id desconhecido vira null ('+JSON.stringify(nf.dir)+')');
+   roundTrip(JSON.parse(JSON.stringify(ST().sk)),'esboço com padrão colado');LIBM.delete('mdir')}
+  /* M3: Enter num botão focado não repete o último comando */
+  {$('[data-tab="esboco"]').click();$('[data-r=ribbon] [data-cmd="circle"]').click();key(d.body,'Escape');key(d.body,'Escape');ok(ST().tool==='select','Selecionar ativo (M3)');
+   const bt=$('[data-r=qa] [data-cmd="options"]');bt.focus();const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});bt.dispatchEvent(e);
+   ok(ST().tool==='select'&&!e.defaultPrevented,'Enter num <button> focado não repete nem engole o Enter');key(d.body,'Enter');ok(ST().tool==='circle','Enter fora de botão ainda repete');key(d.body,'Escape')}
+  /* B3: quantidade fracionária recusada com mensagem */
+  PE.close();await PE.open(o9());view9();
+  {$('[data-tab="esboco"]').click();$('[data-r=ribbon] [data-cmd="circle"]').click();ev(cv9(),'pointerdown',at(100,100));ev(cv9(),'pointerdown',at(110,100));key(d.body,'Escape');key(d.body,'Escape');
+   const C=ST().sk.ents.find(e=>e.t==='circle');ST().sel=new Set([C.id]);$('[data-r=ribbon] [data-cmd="slpattern"]').click();
+   const i=$('[data-r=pbody] [data-lp="n1"]');i.value='2.5';i.dispatchEvent(new w.Event('input',{bubbles:true}));chg9(i);
+   const nc=ST().sk.ents.filter(e=>e.t==='circle').length;$('[data-r=pbody] [data-c=toolapply]').click();
+   ok(ST().sk.ents.filter(e=>e.t==='circle').length===nc&&/inteiro/.test(toastT()),'quantidade 2,5 recusada: '+toastT());key(d.body,'Escape');key(d.body,'Escape')}
+  /* B6: Shift+F4 e Shift+F10 valem como F4/F10; Shift+letra continua sem atalho */
+  {ST().vb={x:-5000,y:-5000,w:100,h:60};key(d.body,'F4',{shiftKey:true});ok(ST().vb.w!==100,'Shift+F4 enquadra');
+   key(d.body,'F10',{shiftKey:true});ok(ST().tool==='node','Shift+F10 = ferramenta Nó');key(d.body,'Escape');
+   key(d.body,'L',{shiftKey:true});ok(ST().tool==='select','Shift+L não abre Linha')}
+  /* B7: nó de spline com pointOn numa linha: o arrasto pega o nó (não a spline) e ele desliza na linha */
+  {const pr=prod9();pr.parts[0].sketch={v:1,name:'Esboço1',ents:[{id:'o0',t:'pt',x:0,y:0},{id:'p2',t:'pt',x:600,y:0},{id:'p3',t:'pt',x:600,y:400},{id:'p4',t:'pt',x:0,y:400},
+     {id:'l1',t:'line',a:'o0',b:'p2'},{id:'l2',t:'line',a:'p2',b:'p3'},{id:'l3',t:'line',a:'p3',b:'p4'},{id:'l4',t:'line',a:'p4',b:'o0'}],
+     cons:[{id:'k1',t:'horizontal',e:['l1']},{id:'k2',t:'vertical',e:['l2']},{id:'k3',t:'horizontal',e:['l3']},{id:'k4',t:'vertical',e:['l4']},{id:'k5',t:'fix',e:['o0']}],dims:[],feats:[],groups:[]};
+   PE.close();await PE.open(o9(pr));view9();key(d.body,'s');
+   for(const q of[[150,100],[80,200],[0,300],[120,350]])ev(cv9(),'pointerdown',at(...q));key(d.body,'Enter');key(d.body,'Escape');
+   const S=ST().sk.ents.find(e=>e.t==='spline'),nd=S&&S.p[2],po=nd&&ST().sk.cons.find(c=>c.t==='pointOn'&&c.e.includes(nd)&&c.e.includes('l4'));
+   ok(S&&S.p.length===4&&po,'3º nó da spline sobre l4 ganha pointOn: '+JSON.stringify(ST().sk.cons.slice(5)));
+   if(S&&po){const hn=ST().hist.length,n0=S.p.map(id=>[pt(id).x,pt(id).y]),l40=['p4','o0'].map(id=>[pt(id).x,pt(id).y]),x0=pt(nd).x,y0=pt(nd).y;
+    /* press na geometria do nó, mas o alvo do DOM é a curva (no Chromium a ordem de pintura pode deixar a curva por cima) */
+    ev($(`[data-ent="${S.id}"] .pe-hit`),'pointerdown',at(x0,y0));mv9(x0,y0+28);await sleep(60);up9();
+    const n1=S.p.map(id=>[pt(id).x,pt(id).y]);
+    ok(Math.abs(n1[2][0])<1e-6&&Math.abs(n1[2][1]-y0-28)<0.5,`arrastar o nó com pointOn: desliza em l4 (${r2t(n1[2][0])}, ${r2t(n1[2][1])})`);
+    ok([0,1,3].every(i=>Math.abs(n1[i][0]-n0[i][0])<1e-6&&Math.abs(n1[i][1]-n0[i][1])<1e-6),'os outros nós não mudam');
+    ok(['p4','o0'].every((id,i)=>Math.abs(pt(id).x-l40[i][0])<1e-6&&Math.abs(pt(id).y-l40[i][1])<1e-6),'l4 (retângulo) não deforma');
+    ok(ST().hist.length===hn+1,'arrasto do nó = 1 ação de desfazer');key(d.body,'z',{ctrlKey:true});ok(Math.abs(pt(nd).y-y0)<1e-6,'desfazer volta o nó');
+    ev($(`[data-ent="${nd}"] .pe-hitf`),'pointerdown',at(x0,y0));mv9(x0,y0-28);await sleep(60);up9();
+    ok(Math.abs(pt(nd).x)<1e-6&&Math.abs(pt(nd).y-y0+28)<0.5&&[0,1,3].every(i=>Math.abs(pt(S.p[i]).y-n0[i][1])<1e-6),'press direto no círculo do nó: mesmo resultado');key(d.body,'z',{ctrlKey:true})}}
+  PE.close();LS.clear();
   console.log(`\n${pass} ok, ${fail} falha(s)`);
 })().catch(e=>{console.error(e);process.exitCode=1});

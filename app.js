@@ -2143,7 +2143,7 @@ const LIB={
   async remove(id){const ix=libIdx().find(x=>x.id===id);if(!ix)return false;
     await api('/api/part/'+id+'/delete',{});S.store.library=libIdx().filter(x=>x!==ix);autosave();hist('library.remove',{id,name:ix.name});return true}};
 /* "DXF de desenho" (com cotas) gerado pelo editor: só baixa, separado dos arquivos de corte. */
-const EXPORT_TYPES={dxf:'application/dxf',svg:'image/svg+xml',txt:'text/plain'};
+const EXPORT_TYPES={dxf:'application/dxf',svg:'image/svg+xml',txt:'text/plain',json:'application/json'};
 function editorExport({name,text,type}={}){
   if(typeof text!=='string'||!text)throw Error('Nada para exportar.');
   if(text.length>50*1024*1024)throw Error('Arquivo grande demais para exportar.');

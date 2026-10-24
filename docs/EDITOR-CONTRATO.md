@@ -18,7 +18,7 @@ contrato sozinho.
 | interface | `editor/editor.js`, `editor/editor.css`, `tests/editor_ui_check.js` |
 | integração | `server.py`, `store.py`, `app.js`, `index.html`, `tests/test_sketch.py`, `tests/editor_e2e.js`, `README.md` |
 
-Ninguém faz commit, troca de branch ou mexe em `installer/`, `motor/`, `nest.py`, `engine.py`, `eps.py`, `cam.py`.
+Ninguém faz commit, troca de branch ou mexe em `installer/`, `motor/`, `engine.py`, `eps.py`.
 
 ## 2. Unidades e limites
 
@@ -193,7 +193,7 @@ PartEditor.open({
     remove: async (id) => true|false,         //   tira da biblioteca (o arquivo fica marcado como excluído em data/)
   },
   onExport: ({name, text, type}) => nomeBaixado, // "DXF de desenho" (drawingDXF de sketch.js): o app baixa com dl().
-                                              //   extensões aceitas dxf/svg/txt; sem extensão usa type (padrão .dxf); até 50 MB.
+                                              //   extensões aceitas dxf/svg/txt/json; sem extensão usa type (padrão .dxf); até 50 MB.
                                               //   Separado do corte: nunca passa pelos arquivos de corte do encaixe.
 })
 PartEditor.rebuildPart(product, part, set)  // recalcula uma peça com outro conjunto de valores (variantes) -> part | {err}
@@ -230,3 +230,82 @@ Regras: o editor nunca chama `/api/*` diretamente; quem grava é o `app.js`. Tex
 - Node: `node tests/e2e_jsdom.js`, `node tests/sim_check.js`, `node tests/qr_check.js`, `node tests/sketch_check.js`, `node tests/editor_ui_check.js`
 - Rust: `cargo test` em `esboco/`; build: `cargo build --release --target wasm32-unknown-unknown` + `wasm-bindgen --target web --out-dir ../editor`
 - Navegador: preview `nesting-teste` (`.claude/launch.json`, dados em pasta temporária — nunca nos dados reais).
+
+## 9. Adendo 23/10/2026 — spline, padrão linear, espelho, reduzir nós, configurações
+
+Vale como contrato para todas as frentes. Tudo é opcional e compatível: esboço gravado antes continua abrindo igual.
+
+### 9.1 Spline (curva livre)
+- Entidade: `{"id":"s1","t":"spline","p":["p1","p2",...],"closed":false}`. `p` = 2 a 500 ids de `pt` existentes, sem repetir
+  id; `closed: true` exige 3+ pontos. `aux` vale como nas outras entidades.
+- Curva **Catmull-Rom centrípeta** (alfa 0,5) que passa por todos os pontos na ordem de `p`. Aberta: pontas fantasmas por
+  reflexão (`P-1 = 2·P0 − P1`, idem no fim). Fechada: o último ponto liga no primeiro, contínua.
+- Pontas da cadeia (encadear contorno, `chainOf`, snaps de ponta): `p[0]` e `p[último]` (aberta). Snaps: nós da spline = `end`.
+- Solver: entra como `Ent::Spline` (tabela lateral de índices). Não acrescenta variáveis: GL = GL dos seus pontos. `drag.id`
+  de spline translada todos os pontos (alvo = média dos nós; a interface usa a mesma referência). Restrição ou cota que cite a spline (não os pontos dela) → erro
+  `“<tipo>” não se aplica a spline`. Restrições e cotas nos **pontos** funcionam normalmente (`coincident`, `fix`, `dist`, `hdist`...).
+- `tessellate`: erro de corda ≤ `TOL` (0,05 mm) por subdivisão adaptativa. Arquivo de corte recebe o anel tesselado.
+- `drawingDXF`: **R12 não tem SPLINE** → `POLYLINE` tesselada na camada `CONTORNO` (ou `CONSTRUCAO` se `aux`).
+- `shape(sketch, solved, id)` de spline: `{t:'spline', pts:[[x,y]...] (tesselado), ctrl:[[x,y]...], closed}`; `measure` = comprimento.
+- Ops que aceitam spline: `draw {kind:'spline', pts:[[x,y]...], closed?}`, `move`, `copy`, `rotate`, `scale`, `stretch`, `mirror`,
+  `lpattern`, `cpattern`, `convert` (aux), `insertNode {id: splineId, at:[x,y]}` (põe um ponto no trecho mais perto),
+  `deleteNode` (mínimo 2 pontos; 3 se fechada), apagar. Nova `ops.splineToLines(sketch, {id, tol=TOL})` → linhas encadeadas
+  (para quem precisar aparar). `trim`, `extend`, `offset`, `fillet`, `chamfer`, `fitArc`, `reduceNodes` sobre spline → `err`
+  `Converta a spline em linhas antes (Ferramentas › Spline em linhas)`. shortcut: tangência/aparar em spline ficam para depois.
+- `store.py`: valida o formato acima; qualquer outra chave da entidade é descartada.
+
+### 9.2 Padrão linear (esboço `ops.lpattern` e recurso `lpattern`)
+Argumentos do esboço (`ops.lpattern(sketch, a)`), todos opcionais exceto `ids`:
+- `n1` (total na direção 1, com a semente; padrão `n`, depois 2), `d1` (mm), `ang1` (graus) **ou** `dir1` (id de linha: direção
+  da linha de `a` para `b`), `rev1` (bool, inverte).
+- `n2` (padrão 1), `d2`, `ang2` (padrão `ang1 + 90`) **ou** `dir2`, `rev2`.
+- `mode: 'pitch'` (padrão: `d` = passo entre instâncias) | `'total'` (`d` = distância da semente à última; passo = d/(n−1)).
+- `skip: [[i,j], ...]` instâncias puladas (i em 0..n1−1, j em 0..n2−1; `[0,0]` = semente, proibido).
+- `seedOnly: true` = a direção 2 só repete a semente (instâncias `(0,j)`), não a linha inteira.
+- `dim: true` = **cotar o passo**: cria linhas de construção ligando um ponto da semente ao ponto correspondente de cada instância
+  ao longo de cada direção, com `equal` e `collinear` entre elas e uma cota `len` (nome automático `Dn`, `expr` = valor) na
+  primeira linha de cada direção; devolve as cotas novas em `dims`. Mudar a cota (ou uma equação/variante que a dirija) move o padrão.
+  Rigidez: cada ponto da cópia liga ao ponto de apoio da própria cópia por linha de construção com `equal` + `parallel` à linha
+  equivalente da semente (`coincident` se coincide); círculos copiados ganham `equal`; colunas da grade seguem a de baixo; a 1ª linha
+  de cada direção fica presa (`parallel` à `dir`, `horizontal`/`vertical` em eixo, `perpendicular` à direção 1 a 90°). Passou de
+  2000 entidades → recusa.
+- Compatível: `{n, dx, dy}` sem os novos = comportamento antigo (direção e passo = vetor `dx,dy`).
+- Limites: `n1·n2 ≤ 500`; entidades finais ≤ 2000; passo 0 recusado.
+
+Recurso `lpattern`: `p` ganha `n1 d1 ang1 n2 d2 ang2 total seed` (expressões; `total`/`seed` = 0 ou 1); `n/dx/dy` antigos
+continuam valendo quando `n1` falta. Campos novos no recurso (fora de `p`): `skip: [[i,j]...]` (até 500 pares de inteiros 0..499)
+e `dir: [idLinha|null, idLinha|null]` (direção por linha, sobrepõe `ang`). `store.py` valida e descarta o resto.
+
+### 9.3 Espelho (esboço `ops.mirror` e recurso `mirror`)
+- `ops.mirror(sketch, {ids, mode, axis?, at?, copy=true, rel=true})`:
+  `mode: 'line'` (padrão; `axis` = id da linha), `'h'` (eixo horizontal por `at`), `'v'` (vertical por `at`), `'point'`
+  (simetria central em `at`). `at` = `[x,y]` | `'origin'` (padrão) | `'center'` (centro da caixa das entidades não-construção do esboço).
+- `h`/`v` com `rel: true` criam uma linha de construção como eixo (com `horizontal`/`vertical`) e usam `symmetric`, como no modo linha.
+  Com `at:'origin'` o eixo ganha `pointOn [o0, eixo]` (ou `fix` numa ponta se o esboço não tem `o0`); pontos reaproveitados sobre o eixo
+  ganham `pointOn` (menos as pontas do eixo e os já presos).
+  `rel: false` = cópia solta, sem relação. `point` nunca cria relação. `copy: false` = substitui (move) o original.
+- Recurso `mirror`: `p` ganha `am` (0 linha, 1 horizontal, 2 vertical, 3 ponto), `ax`, `ay` (expressões, mm). Com `am` = 0,
+  `ref[0]` é a linha do eixo (como hoje); com `am` > 0, `ref` são só os recursos.
+- **Espelho dinâmico** é só da interface: com ele ligado, cada `ops.draw` que cria entidades é seguido de `ops.mirror`
+  (copy, rel) sobre o criado, na mesma ação de desfazer.
+
+### 9.4 Reduzir nós (`ops.reduceNodes`)
+- `ops.reduceNodes(sketch, {ids?, mode, tol})`. `mode: 'exact'` | `'max'`. Sem `mode`: `'max'` se vier `tol`, senão `'exact'`
+  (compatível com as chamadas antigas).
+- `exact`: remove só o que não muda a forma — pontos coincidentes (≤ 1e-6 mm) fundidos, segmentos de comprimento zero,
+  nós colineares (desvio ≤ 1e-6 mm), arcos vizinhos concêntricos de mesmo raio e mesmo sentido fundidos num só.
+  Mantém todas as proteções de hoje (pontas, grau 3+, restrição/cota/recurso).
+- `max`: o Douglas-Peucker de hoje com `tol` (padrão 0,1) **e** troca por arco as cadeias de 3+ linhas cujos nós estão no mesmo
+  círculo dentro de `tol` (mesma lógica de `fitArc`).
+- **Conferência obrigatória**: depois de reduzir, mede o desvio de Hausdorff (nos dois sentidos) entre a geometria tesselada de
+  antes e de depois de cada cadeia mexida. Passou do limite (1e-6 mm no `exact`, `tol` no `max`) → aquela cadeia volta como era.
+- Devolve também `info: {before, after, dev}` (nós antes/depois no esboço todo e maior desvio medido, mm).
+
+### 9.5 Configurações do editor (`localStorage` `pe-cfg`, só interface)
+- JSON `{v:1, grid, nudge, step, snapOn, snap:{end,mid,center,inter,tan,grid,guide}, ang:'deg'|'rad', dark, rtol, ftol,
+  rmode:'exact'|'max', repeat, dynMirror, keys:{<comando>: "<tecla>"}}`. Lido com `try/catch`; chave desconhecida, tipo errado
+  ou número fora da faixa → padrão daquela chave. `pe-dark` antigo é migrado e removido.
+- `keys`: tecla simples (letra, dígito, F1–F12) ou `Ctrl+<letra>`; sem duplicar; reservadas (recusadas): `Ctrl+W`, `Ctrl+T`,
+  `Ctrl+N`, `Ctrl+R`, `Ctrl+L`, `Ctrl+P`, `Ctrl+Shift+*`, `F5`, `F11`, `F12`, Esc, Del, Backspace, Tab, Enter, espaço, setas.
+  Importar JSON: até 64 KB, mesma validação; nada do arquivo vira HTML sem `esc()`.
+- `repeat: true` = Enter/espaço com a ferramenta Selecionar e nada em andamento repete a última ferramenta de desenho/modificação.

@@ -101,7 +101,7 @@ class ValidateTests(unittest.TestCase):
             (("cons", 0, "t"), "teleport", "tipo desconhecido"),
             (("dims", 0, "t"), "volume", "tipo desconhecido"),
             (("feats", 0, "t"), "explode", "tipo desconhecido"),
-            (("ents", 0, "t"), "spline", "tipo desconhecido"),
+            (("ents", 0, "t"), "bezier", "tipo desconhecido"),   # spline passou a valer (§9.1)
             (("feats", 0, "ref"), ["nada"], "referência inexistente"),
         ]
         for (lst, i, key), val, frag in cases:
@@ -212,6 +212,84 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before, "recusa não muda o arquivo")
         self.assertEqual(path.with_name(path.name + ".bak").read_bytes(), bak, "nem a cópia .bak")
         self.assertEqual(store.load_project("pr1", "product")["name"], "Poltrona 2")
+
+
+class SplineAndPatternTests(unittest.TestCase):
+    """Contrato §9.1/9.2/9.3: spline, campos skip/dir do lpattern e parâmetros novos do espelho."""
+
+    def bad(self, sk, fragment):
+        with self.assertRaises(ValueError) as cm:
+            store.validate_sketch(sk)
+        self.assertIn(fragment, str(cm.exception))
+
+    def with_spline(self, **s):
+        sk = sketch()
+        sk["ents"].append(dict({"id": "s1", "t": "spline", "p": ["p1", "p2", "p3"]}, **s))
+        return sk
+
+    def test_spline_open_and_closed_accepted(self):
+        for closed in (False, True):
+            out = store.validate_sketch(self.with_spline(closed=closed, cor="x"))
+            self.assertEqual(out["ents"][-1], {"id": "s1", "t": "spline", "p": ["p1", "p2", "p3"], "closed": closed})
+        out = store.validate_sketch(self.with_spline(p=["p1", "p2"], aux=True))
+        self.assertEqual(out["ents"][-1], {"id": "s1", "t": "spline", "p": ["p1", "p2"], "aux": True})
+
+    def test_spline_rejected(self):
+        self.bad(self.with_spline(p=["p1"]), "lista de 2 a 500")
+        sk = sketch()
+        sk["ents"] += [{"id": "q%d" % i, "t": "pt", "x": i, "y": 0} for i in range(501)]
+        sk["ents"].append({"id": "s1", "t": "spline", "p": ["q%d" % i for i in range(501)]})
+        self.bad(sk, "lista de 2 a 500")
+        self.bad(self.with_spline(p=["p1", "l1"]), "referência inexistente")
+        self.bad(self.with_spline(p=["p1", "p2", "p1"]), "ponto repetido")
+        self.bad(self.with_spline(closed=1), "'closed' deve ser")
+        self.bad(self.with_spline(p=["p1", "p2"], closed=True), "3 pontos ou mais")
+        self.bad(self.with_spline(t="bezier"), "tipo desconhecido")
+
+    def test_cons_dims_on_spline(self):
+        # o solver recusa restrição/cota na entidade spline; nos pontos dela vale (§9.1)
+        sk = self.with_spline()
+        sk["cons"].append({"id": "k9", "t": "tangent", "e": ["l1", "s1"]})
+        self.bad(sk, "Restrição k9: “tangent” não se aplica a spline")
+        sk = self.with_spline()
+        sk["dims"].append({"id": "d9", "name": "D9", "t": "len", "e": ["s1"], "expr": "100"})
+        self.bad(sk, "Cota d9: “len” não se aplica a spline")
+        sk = self.with_spline()
+        sk["cons"].append({"id": "k9", "t": "coincident", "e": ["p3", "p4"]})
+        sk["dims"].append({"id": "d9", "name": "D9", "t": "hdist", "e": ["p1", "p3"], "expr": "600"})
+        out = store.validate_sketch(sk)
+        self.assertEqual(out["cons"][-1]["e"], ["p3", "p4"])
+        self.assertEqual(out["dims"][-1]["e"], ["p1", "p3"])
+
+    def pattern(self, **f):
+        sk = sketch()
+        sk["feats"].append(dict({"id": "f2", "name": "Padrão1", "t": "lpattern",
+                                 "p": {"n1": "3", "d1": "50", "ang1": "0", "n2": "2", "d2": "40", "ang2": "90",
+                                       "total": "0", "seed": "1"}, "ref": ["f1"]}, **f))
+        return sk
+
+    def test_lpattern_skip_dir_accepted(self):
+        out = store.validate_sketch(self.pattern(skip=[[1, 0], [2, 1]], dir=["l1", None], lixo=1))
+        f = out["feats"][-1]
+        self.assertEqual((f["skip"], f["dir"]), ([[1, 0], [2, 1]], ["l1", None]))
+        self.assertNotIn("lixo", f)
+        self.assertEqual(store.validate_sketch(self.pattern(dir=[]))["feats"][-1]["dir"], [])
+
+    def test_lpattern_skip_dir_rejected(self):
+        self.bad(self.pattern(skip=[[500, 0]]), "'skip' espera pares")
+        self.bad(self.pattern(skip=[[0, 0]]), "'skip' espera pares")
+        self.bad(self.pattern(skip=[[1, True]]), "'skip' espera pares")
+        self.bad(self.pattern(skip=[[i % 499 + 1, 0] for i in range(501)]), "no máximo 500")
+        self.bad(self.pattern(dir=["c1"]), "linha existente")
+        self.bad(self.pattern(dir=["l1", None, None]), "no máximo 2")
+
+    def test_mirror_expressions(self):
+        sk = sketch()
+        sk["feats"].append({"id": "f2", "name": "Espelho1", "t": "mirror", "p": {"am": "2", "ax": "L / 2", "ay": "0"},
+                            "ref": ["f1"], "skip": [[1, 0]]})
+        f = store.validate_sketch(sk)["feats"][-1]
+        self.assertEqual(f["p"], {"am": "2", "ax": "L / 2", "ay": "0"})
+        self.assertNotIn("skip", f)   # skip só vale para lpattern
 
 
 class SrcAndLibraryTests(unittest.TestCase):

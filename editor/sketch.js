@@ -8,10 +8,11 @@ export const TOL = 0.05;                 // erro de corda máximo da tessellatio
 const AREA_STEP = 0.0775;                // rad: polígono inscrito perde no máx. 0,1% da área do círculo
 const MIN_D = 1;                         // menor furo/rasgo fabricável (mm)
 const MIN_WALL = 1;                      // parede mínima entre furos e até a borda (mm)
-const MAX_LEN = 20000, MAX_N = 500, MAX_ENTS = 2000;
+const MAX_LEN = 20000, MAX_N = 500, MAX_ENTS = 2000, MAX_SPL = 500;
 const TAU = 2 * Math.PI, D2R = Math.PI / 180;
-const CURVE = new Set(['line', 'arc', 'circle']);
-const PFX = { pt: 'p', line: 'l', arc: 'a', circle: 'c' };
+const CURVE = new Set(['line', 'arc', 'circle', 'spline']);
+const PFX = { pt: 'p', line: 'l', arc: 'a', circle: 'c', spline: 's' };
+const SPL = 'Converta a spline em linhas antes (Ferramentas › Spline em linhas)';
 
 class GeoErr extends Error {}
 const fail = m => { throw new GeoErr(m); };
@@ -57,10 +58,42 @@ function clearance(A, B) { let m = Infinity; for (let i = 0; i < A.length; i++) 
 /* ---------- arcos e tessellation ---------- */
 function steps(r, sw) { const st = r > TOL / 2 ? Math.min(AREA_STEP, 2 * Math.acos(1 - TOL / r)) : AREA_STEP; return Math.max(1, Math.ceil(sw / st - 1e-9)); }
 function arcPts(c, r, a0, sw) { const n = steps(r, sw), o = []; for (let i = 0; i <= n; i++) { const t = a0 + sw * i / n; o.push([c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]); } return o; }
+// Catmull-Rom centrípeta (alfa 0,5, forma de Barry-Goldman): um trecho por intervalo de nós, cada um [nó k, ..., nó k+1].
+// Aberta: nós fantasmas por reflexão. Subdivide até o meio de cada corda ficar a ≤ tol da curva (mínimo 8 cordas por trecho,
+// para a estimativa pelo meio valer também perto de inflexão).
+function splineSegs(P, closed, tol = TOL) {
+  const n = P.length, Q = i => closed ? P[(i % n + n) % n] : i < 0 ? sub(mul(P[0], 2), P[1]) : i >= n ? sub(mul(P[n - 1], 2), P[n - 2]) : P[i];
+  const kn = (p, q) => Math.max(Math.sqrt(dist(p, q)), 1e-6), out = [];
+  for (let k = 0, m = closed ? n : n - 1; k < m; k++) {
+    const p0 = Q(k - 1), p1 = Q(k), p2 = Q(k + 1), p3 = Q(k + 2), t1 = kn(p0, p1), t2 = t1 + kn(p1, p2), t3 = t2 + kn(p2, p3);
+    const L = (a, b, ta, tb, t) => add(mul(a, (tb - t) / (tb - ta)), mul(b, (t - ta) / (tb - ta)));
+    const C = t => { const A1 = L(p0, p1, 0, t1, t), A2 = L(p1, p2, t1, t2, t), A3 = L(p2, p3, t2, t3, t); return L(L(A1, A2, 0, t2, t), L(A2, A3, t1, t3, t), t1, t2, t); };
+    const seg = [p1], rec = (ta, pa, tb, pb, d) => { const tm = (ta + tb) / 2, pm = C(tm);
+      if (d < 3 || (d < 20 && segPt(pm, pa, pb) > tol)) { rec(ta, pa, tm, pm, d + 1); rec(tm, pm, tb, pb, d + 1); } else seg.push(pb); };
+    rec(t1, p1, t2, p2, 0); seg[seg.length - 1] = p2; out.push(seg);
+  }
+  return out;
+}
+function splinePts(P, closed, tol) { const o = []; for (const s of splineSegs(P, closed, tol)) o.push(...(o.length ? s.slice(1) : s)); return o; }   // fechada: último = primeiro
+function polyNear(r, p) { let best = r[0], bd = Infinity; for (let i = 1; i < r.length; i++) { const a = r[i - 1], d = sub(r[i], a), l = dot(d, d), q = add(a, mul(d, l ? Math.max(0, Math.min(1, dot(sub(p, a), d) / l)) : 0)), e = dist(p, q); if (e < bd) { bd = e; best = q; } } return best; }
+const plen = r => r.reduce((s, p, i) => i ? s + dist(r[i - 1], p) : 0, 0);
+// shortcut: Hausdorff amostrado nos vértices e meios de aresta das duas polilinhas; basta para cadeias de retas/arcos tesselados.
+function haus(A, B) { const d = (X, Y) => { let m = 0; for (let i = 0; i < X.length; i++) for (const p of i ? [X[i], mid(X[i - 1], X[i])] : [X[0]]) { let b = Y.length > 1 ? Infinity : dist(p, Y[0]); for (let j = 1; j < Y.length; j++) b = Math.min(b, segPt(p, Y[j - 1], Y[j])); m = Math.max(m, b); } return m; };
+  return Math.max(d(A, B), d(B, A)); }
+// Distância de p à curva resolvida s (geometria exata, não a tesselada) e desvio de Hausdorff entre duas curvas pelos nós da tessellation.
+function curveD(p, s) {
+  if (s.t === 'pt') return dist(p, s.p); if (s.t === 'line') return segPt(p, s.a, s.b); if (s.t === 'circle') return Math.abs(dist(p, s.c) - s.r);
+  if (s.t === 'arc') { const u = n2pi(angOf(p, s.c) - s.a0); return u <= s.sw + 1e-9 || u >= TAU - 1e-9 ? Math.abs(dist(p, s.c) - s.r) : Math.min(dist(p, s.pa), dist(p, s.pb)); }
+  let m = Infinity; for (let i = 1; i < s.pts.length; i++) m = Math.min(m, segPt(p, s.pts[i - 1], s.pts[i])); return m;
+}
+const nodesOf = s => s.t === 'pt' ? [s.p] : s.t === 'spline' ? s.pts : polyOf(s);
+const shapeDev = (s0, s1) => Math.max(0, ...nodesOf(s0).map(p => curveD(p, s1)), ...nodesOf(s1).map(p => curveD(p, s0)));
 function circlePts(c, r) { const o = arcPts(c, r, 0, TAU); o.pop(); o.circ = { c, r }; return o; }   // anti-horário; .circ marca círculo (DXF de desenho)
 
 /* ---------- entidades resolvidas ---------- */
-const refs = e => e.t === 'line' ? [e.a, e.b] : e.t === 'arc' ? [e.c, e.a, e.b] : e.t === 'circle' ? [e.c] : [];
+const refs = e => e.t === 'line' ? [e.a, e.b] : e.t === 'arc' ? [e.c, e.a, e.b] : e.t === 'circle' ? [e.c] : e.t === 'spline' ? [...e.p] : [];
+const reref = (e, f) => { for (const k of ['a', 'b', 'c']) if (e[k] != null) e[k] = f(e[k]); if (Array.isArray(e.p)) e.p = e.p.map(f); };   // troca ids de ponto
+const tips = e => e.t === 'spline' ? (e.closed ? [] : [e.p[0], e.p[e.p.length - 1]]) : [e.a, e.b];                              // pontas de cadeia
 function solvedMap(solved) { const l = Array.isArray(solved) ? solved : solved && solved.ents, m = new Map(); if (l) for (const e of l) m.set(e.id, e); return m; }
 function view(sketch, solved) {
   const S = solvedMap(solved), E = new Map(), memo = new Map();
@@ -76,11 +109,14 @@ function view(sketch, solved) {
     else if (e.t === 'circle') { s = { t: 'circle', id, c: P(e.c), r: R(id), a0: 0, sw: TAU }; if (!(s.r > 0)) fail(`Círculo ${id} sem raio`); }
     else if (e.t === 'arc') { const c = P(e.c), pa = P(e.a), pb = P(e.b), a0 = angOf(pa, c); let sw = n2pi(angOf(pb, c) - a0); if (sw < 1e-12) sw = TAU;
       s = { t: 'arc', id, c, r: dist(c, pa), a0, sw, pa, pb }; }
+    else if (e.t === 'spline') { const ids = e.p, cl = !!e.closed;
+      if (!Array.isArray(ids) || ids.length < (cl ? 3 : 2) || ids.length > MAX_SPL || new Set(ids).size !== ids.length) fail(`Spline ${id} precisa de ${cl ? 3 : 2} a ${MAX_SPL} pontos distintos`);
+      const ctrl = ids.map(P); s = { t: 'spline', id, ctrl, closed: cl, pts: splinePts(ctrl, cl) }; }
     else fail(`Tipo de entidade desconhecido “${e.t}”`);
     memo.set(id, s); return s; };
   return { E, P, R, S: Sh };
 }
-/** Entidade resolvida: {t:'pt',p} | {t:'line',a,b} | {t:'arc',c,r,a0,sw,pa,pb} | {t:'circle',c,r}. Para measure() e a interface. */
+/** Entidade resolvida: {t:'pt',p} | {t:'line',a,b} | {t:'arc',c,r,a0,sw,pa,pb} | {t:'circle',c,r} | {t:'spline',pts (tesselado),ctrl,closed}. Para measure() e a interface. */
 export function shape(sketch, solved, id) { return view(sketch, solved).S(id); }
 
 function param(s, p) { if (s.t === 'line') { const d = sub(s.b, s.a), l = dot(d, d); return l ? dot(sub(p, s.a), d) / l : 0; } return n2pi(angOf(p, s.c) - (s.a0 || 0)); }
@@ -94,15 +130,20 @@ function xCC(c1, r1, c2, r2) { const d = dist(c1, c2); if (d < 1e-12 || d > r1 +
   return h < 1e-9 ? [m] : [add(m, mul(left(u), h)), add(m, mul(left(u), -h))]; }
 function carrierX(s1, s2) { const l1 = s1.t === 'line', l2 = s2.t === 'line';
   return l1 && l2 ? xLL(s1.a, s1.b, s2.a, s2.b) : l1 ? xLC(s1.a, s1.b, s2.c, s2.r) : l2 ? xLC(s2.a, s2.b, s1.c, s1.r) : xCC(s1.c, s1.r, s2.c, s2.r); }
-const inter = (s1, s2) => carrierX(s1, s2).filter(p => within(s1, p) && within(s2, p));
+// shortcut: spline cruza por polilinha tesselada, O(n·m) segmentos; trocar por grade espacial se splines longas pesarem no snap.
+function polyX(A, B) { const o = [], b = bb(B); for (let i = 1; i < A.length; i++) { const p = A[i - 1], q = A[i];
+  if (Math.max(p[0], q[0]) < b.x0 - 1e-9 || Math.min(p[0], q[0]) > b.x1 + 1e-9 || Math.max(p[1], q[1]) < b.y0 - 1e-9 || Math.min(p[1], q[1]) > b.y1 + 1e-9) continue;
+  for (let j = 1; j < B.length; j++) { const x = segHit(p, q, B[j - 1], B[j]); if (x && !o.some(y => dist(x, y) < 1e-9)) o.push(x); } } return o; }
+const inter = (s1, s2) => s1.t === 'spline' || s2.t === 'spline' ? polyX(polyOf(s1), polyOf(s2)) : carrierX(s1, s2).filter(p => within(s1, p) && within(s2, p));
 function closest(s, p) {
   if (s.t === 'pt') return s.p;
   if (s.t === 'line') return at(s, Math.max(0, Math.min(1, param(s, p))));
+  if (s.t === 'spline') return polyNear(s.pts, p);
   const d = sub(p, s.c), l = len(d), q = l ? add(s.c, mul(d, s.r / l)) : add(s.c, [s.r, 0]);
   return s.t === 'circle' || within(s, q) ? q : dist(p, s.pa) <= dist(p, s.pb) ? s.pa : s.pb;
 }
-const ends = s => s.t === 'pt' ? [s.p] : s.t === 'line' ? [s.a, s.b] : s.t === 'arc' ? [s.pa, s.pb] : [];
-function polyOf(s) { if (s.t === 'line') return [s.a, s.b]; const o = arcPts(s.c, s.r, s.a0, s.sw); o[0] = s.pa; o[o.length - 1] = s.pb; return o; }
+const ends = s => s.t === 'pt' ? [s.p] : s.t === 'line' ? [s.a, s.b] : s.t === 'arc' ? [s.pa, s.pb] : s.t === 'spline' && !s.closed ? [s.ctrl[0], s.ctrl[s.ctrl.length - 1]] : [];
+function polyOf(s) { if (s.t === 'line') return [s.a, s.b]; if (s.t === 'spline') return s.pts; if (s.t === 'circle') return arcPts(s.c, s.r, 0, TAU); const o = arcPts(s.c, s.r, s.a0, s.sw); o[0] = s.pa; o[o.length - 1] = s.pb; return o; }
 
 /* ---------- contornos a partir das entidades ---------- */
 // shortcut: nós se unem por posição numa grade de 0,1 µm; dois pontos que caiam em lados opostos de uma célula não se unem (raro com o solver).
@@ -114,7 +155,7 @@ function loops(v, ents) {
     const s = v.S(e.id);
     if (e.t === 'circle') { rings.push(circlePts(s.c, s.r)); continue; }
     const pts = polyOf(s), ka = K(pts[0]), kb = K(pts[pts.length - 1]);
-    if (ka === kb) { if (e.t === 'arc') rings.push(pts.slice(0, -1)); else errs.push({ msg: 'Linha de comprimento zero', at: pts[0], id: e.id }); continue; }
+    if (ka === kb) { if (e.t !== 'line') rings.push(pts.slice(0, -1)); else errs.push({ msg: 'Linha de comprimento zero', at: pts[0], id: e.id }); continue; }
     const i = edges.push({ id: e.id, pts, ka, kb }) - 1;
     for (const k of [ka, kb]) (adj.get(k) || adj.set(k, []).get(k)).push(i);
   }
@@ -166,8 +207,22 @@ export function tessellate(sketch, solved) {
 //  hole {x,y,d,depth?} · holeRow {n,pitch,x,y,d,depth?} ref [linha|ponto] = eixo X local (x ao longo, y à esquerda)
 //  holeCirc {n,R,d,a0?,ang?=360,depth?, cx,cy | ref [círculo|arco|ponto]} · slot {x,y,len,w,ang?,depth?}
 //  pocket {depth} ref [perfil fechado] · blind {depth, x,y,d | ref [perfil]} · fillet {r} / chamfer {d,d2?} ref [pontos de canto] (vazio = todos os cantos vivos)
-//  offset {d} (>0 engorda a peça) · lpattern {n,dx,dy} ref [recursos] · cpattern {n,cx,cy,ang?=360} ref [recursos] · mirror ref [linha eixo, ...recursos]
+//  offset {d} (>0 engorda a peça) · cpattern {n,cx,cy,ang?=360} ref [recursos]
+//  lpattern {n1, d1, ang1?=0, n2?=1, d2, ang2?=ang1+90, total?=0|1 (d = semente até a última), seed?=0|1 (direção 2 só repete a semente)} ref [recursos];
+//    fora de p: skip [[i,j]...] (fora da grade = ignorado), dir [idLinha|null, idLinha|null] (sobrepõe ang). Sem n1: {n,dx,dy} antigo.
+//  mirror {am?=0 (0 linha, 1 horizontal, 2 vertical, 3 ponto), ax?=0, ay?=0}: am 0 = ref [linha eixo, ...recursos]; am > 0 = ref [recursos], eixo/centro por (ax, ay)
 //  depth > 0 e menor que vals.th (espessura, se informada) = furo cego (pk); senão passante.
+const reflect = (A, u) => p => sub(mul(add(A, mul(u, dot(sub(p, A), u))), 2), p);       // espelho na reta por A com direção unitária u
+const reflector = (m, O) => m === 3 ? p => sub(mul(O, 2), p) : reflect(O, m === 1 ? [1, 0] : [0, 1]);   // 1 h, 2 v, 3 ponto
+// Deslocamentos do padrão linear -> [[i, j, [dx, dy]]...] sem a semente e sem os pulados; seedOnly: direção 2 só na coluna 0.
+function grid(n1, v1, n2, v2, skip, seedOnly) {
+  if (n1 * n2 > MAX_N) fail(`o padrão passaria de ${MAX_N} instâncias`);
+  const sk = new Set((skip || []).map(q => { const [i, j] = Array.isArray(q) ? q : [];
+    if (!Number.isInteger(i) || !Number.isInteger(j)) fail('instância pulada precisa ser um par de inteiros [i, j]');
+    if (!i && !j) fail('a semente [0, 0] não pode ser pulada'); return i + ',' + j; }));
+  const o = []; for (let j = 0; j < n2; j++) for (let i = 0; i < n1; i++) if ((i || j) && !sk.has(i + ',' + j) && !(seedOnly && i && j)) o.push([i, j, add(mul(v1, i), mul(v2, j))]);
+  return o;
+}
 const FEAT = {
   hole: c => holes(c, [c.pt('x', 'y')], c.num('d'), c.num('depth', 0)),
   holeRow: c => {
@@ -204,13 +259,23 @@ const FEAT = {
   offset: c => { const d = c.num('d'); if (!(Math.abs(d) > 0 && Math.abs(d) <= MAX_LEN)) fail('distância de offset inválida');
     return { rings: c.rings.map((r, i) => { const o = offsetRing(r, d);   // anel que inverte o sentido sumiu (checkContour não vê isso)
       if (o.length < 3 || ringArea(o) * ringArea(r) <= 0) fail(`offset de ${fmt(d)} mm faz ${i ? 'um furo' : 'o contorno'} desaparecer`); return o; }) }; },
-  lpattern: c => { const n = c.int('n'), dx = c.num('dx', 0), dy = c.num('dy', 0); if (!dx && !dy) fail('informe o espaçamento do padrão (dx, dy)');
-    return c.repeat(c.f.ref || [], Array.from({ length: n - 1 }, (_, i) => p => [p[0] + dx * (i + 1), p[1] + dy * (i + 1)]), false); },
+  lpattern: c => { const has = k => !Number.isNaN(c.num(k, NaN)), mv = g => p => add(p, g[2]);
+    if (!has('n1')) { const n = c.int('n'), dx = c.num('dx', 0), dy = c.num('dy', 0); if (!dx && !dy) fail('informe o espaçamento do padrão (dx, dy)');
+      return c.repeat(c.f.ref || [], grid(n, [dx, dy], 1, [0, 0]).map(mv), false); }
+    const dir = c.f.dir || [], tot = !!c.num('total', 0), n1 = c.int('n1'), n2 = has('n2') ? c.int('n2') : 1;
+    const dv = (id, a) => { if (!id) return [Math.cos(a * D2R), Math.sin(a * D2R)]; const s = c.v.S(id), u = s.t === 'line' ? unit(sub(s.b, s.a)) : fail('a direção do padrão precisa ser uma linha');
+      return u[0] || u[1] ? u : fail('linha de direção com comprimento zero'); };
+    const st = (k, n) => { if (n < 2) return 0; const d = c.num(k); if (!(d && Math.abs(d) <= MAX_LEN)) fail(`o passo “${k}” precisa ser diferente de zero (até 20000 mm)`); return tot ? d / (n - 1) : d; };
+    const u1 = dv(dir[0], c.num('ang1', 0)), u2 = dir[1] ? dv(dir[1]) : has('ang2') ? dv(null, c.num('ang2')) : left(u1);
+    return c.repeat(c.f.ref || [], grid(n1, mul(u1, st('d1', n1)), n2, mul(u2, st('d2', n2)), c.f.skip, !!c.num('seed', 0)).map(mv), false); },
   cpattern: c => { const n = c.int('n'), C = c.pt('cx', 'cy'), A = c.num('ang', 360), st = (A >= 360 - 1e-9 ? 360 / n : n > 1 ? A / (n - 1) : 0) * D2R;
     return c.repeat(c.f.ref || [], Array.from({ length: n - 1 }, (_, i) => { const t = st * (i + 1), co = Math.cos(t), si = Math.sin(t); return p => { const q = sub(p, C); return [C[0] + q[0] * co - q[1] * si, C[1] + q[0] * si + q[1] * co]; }; }), false); },
-  mirror: c => { const ref = c.f.ref || [], ax = c.v.E.get(ref[0]); if (!ax || ax.t !== 'line') fail('o primeiro item precisa ser a linha do eixo');
+  mirror: c => { const ref = c.f.ref || [], am = c.num('am', 0);
+    if (am) { if (![1, 2, 3].includes(am)) fail('modo do espelho inválido (0 linha, 1 horizontal, 2 vertical, 3 ponto)');
+      return c.repeat(ref, [reflector(am, [c.num('ax', 0), c.num('ay', 0)])], am !== 3); }   // simetria central não inverte o sentido do anel
+    const ax = c.v.E.get(ref[0]); if (!ax || ax.t !== 'line') fail('o primeiro item precisa ser a linha do eixo');
     const s = c.v.S(ax.id), u = unit(sub(s.b, s.a)); if (!u[0] && !u[1]) fail('eixo de comprimento zero');
-    return c.repeat(ref.slice(1), [p => { const f = add(s.a, mul(u, dot(sub(p, s.a), u))); return sub(mul(f, 2), p); }], true); },
+    return c.repeat(ref.slice(1), [reflect(s.a, u)], true); },
 };
 function holes(c, centers, d, depth) {
   if (!(d >= MIN_D && d <= MAX_LEN)) fail(`diâmetro de ${fmt(d)} mm fora do limite (${MIN_D} a 20000 mm)`);
@@ -389,7 +454,7 @@ export function props(rings, pk) {
 export function measure(a, b) {
   const S = x => Array.isArray(x) ? { t: 'pt', p: x } : x, A = S(a);
   if (b == null) return A.t === 'line' ? { len: dist(A.a, A.b), dx: A.b[0] - A.a[0], dy: A.b[1] - A.a[1], ang: Math.atan2(A.b[1] - A.a[1], A.b[0] - A.a[0]) / D2R }
-    : A.t === 'arc' ? { r: A.r, len: A.r * A.sw, ang: A.sw / D2R } : A.t === 'circle' ? { r: A.r, len: TAU * A.r } : { x: A.p[0], y: A.p[1] };
+    : A.t === 'arc' ? { r: A.r, len: A.r * A.sw, ang: A.sw / D2R } : A.t === 'spline' ? { len: plen(A.pts) } : A.t === 'circle' ? { r: A.r, len: TAU * A.r } : { x: A.p[0], y: A.p[1] };
   const B = S(b), res = r => ({ ...r, dx: r.q[0] - r.p[0], dy: r.q[1] - r.p[1] });
   let best = null;
   const hit = A.t !== 'pt' && B.t !== 'pt' ? inter(A, B) : [];
@@ -564,6 +629,7 @@ function begin(sketch, args) {
 function finish(c, created) {
   const sk = c.sk;
   if (c.orphan.size) { const used = new Set(sk.ents.flatMap(refs)); sk.ents = sk.ents.filter(e => !(e.t === 'pt' && c.orphan.has(e.id) && !used.has(e.id))); }
+  if (c.extra && c.extra.info) c.extra.info.after = sk.ents.filter(e => e.t === 'pt').length;   // depois de sair o ponto órfão
   if (sk.ents.length > MAX_ENTS) fail(`O esboço passaria de ${MAX_ENTS} entidades`);
   const ids = new Set(sk.ents.map(e => e.id)), fids = new Set(sk.feats.map(f => f.id)), V0 = view(c.before), V1 = view(sk);
   const dropped = { cons: [], dims: [], feats: [] };
@@ -579,14 +645,15 @@ function finish(c, created) {
   sk.cons = sk.cons.filter(k => keep(k, false) || (dropped.cons.push(k.id), false));
   sk.dims = sk.dims.filter(k => keep(k, true) || (dropped.dims.push(k.id), false));
   for (const f of sk.feats) if ((f.ref || []).some(x => !ids.has(x) && !fids.has(x))) dropped.feats.push(f.id);
+  for (const f of sk.feats) if (f.t === 'lpattern' && Array.isArray(f.dir)) f.dir = f.dir.map(x => x != null && (ent(c, x) || {}).t === 'line' ? x : null);
   sk.groups = sk.groups.map(g => ({ ...g, e: (g.e || []).filter(x => ids.has(x)) })).filter(g => g.e.length);
-  return { sketch: sk, created: [...new Set(created)], dropped };
+  return { sketch: sk, created: [...new Set(created)], dropped, ...c.extra };
 }
-// Copia entidades com a transformação xf. keep(p): ponto que fica (sobre o eixo do espelho). flip: inverte arcos.
+// Copia entidades com a transformação xf. keep(p): ponto que fica (sobre o eixo do espelho). flip: inverte arcos. o.map recebe id original -> id da cópia.
 function copyEnts(c, ids, xf, o = {}) {
-  const map = new Map(), created = [];
+  const map = o.map || new Map(), created = [];
   const Pm = id => { if (map.has(id)) return map.get(id); const p = ptPos(c, id); let n;
-    if (o.keep && o.keep(p)) n = id; else { n = newPt(c, xf(p)); created.push(n); if (o.sym) addRel(c, 'symmetric', [id, n, o.sym]); }
+    if (o.keep && o.keep(p)) { n = id; if (o.pin) o.pin(id); } else { n = newPt(c, xf(p)); created.push(n); if (o.sym) addRel(c, 'symmetric', [id, n, o.sym]); }
     map.set(id, n); return n; };
   for (const id of ids) {
     const e = ent(c, id); if (!e) fail(`Entidade ${id} não existe`);
@@ -595,6 +662,7 @@ function copyEnts(c, ids, xf, o = {}) {
     if (e.t === 'line') { n.a = Pm(e.a); n.b = Pm(e.b); }
     else if (e.t === 'arc') { const a = Pm(e.a), b = Pm(e.b); n.c = Pm(e.c); [n.a, n.b] = o.flip ? [b, a] : [a, b]; }
     else if (e.t === 'circle') { n.c = Pm(e.c); if (o.k) n.r = e.r * o.k; }
+    else if (e.t === 'spline') n.p = e.p.map(Pm);
     c.sk.ents.push(n); created.push(n.id);
   }
   return created;
@@ -602,11 +670,10 @@ function copyEnts(c, ids, xf, o = {}) {
 // Transforma no lugar. detach: pontos compartilhados com entidades fora da seleção ganham cópia (a vizinha fica onde está).
 function xformEnts(c, ids, xf, o = {}) {
   const sel = ids.map(id => ent(c, id) || fail(`Entidade ${id} não existe`)), selSet = new Set(sel), created = [];
-  if (o.detach) for (const e of sel) for (const key of ['a', 'b', 'c']) {
-    const pid = e[key]; if (!pid || e.t === 'pt') continue;
+  if (o.detach) for (const e of sel) for (const pid of refs(e)) {
     if (c.sk.ents.some(x => !selSet.has(x) && refs(x).includes(pid)) && !ids.includes(pid)) {
       const n = newPt(c, ptPos(c, pid)); created.push(n);
-      for (const s of sel) for (const k2 of ['a', 'b', 'c']) if (s[k2] === pid) s[k2] = n;
+      for (const s of sel) reref(s, x => x === pid ? n : x);
     }
   }
   const pts = new Set(sel.flatMap(e => e.t === 'pt' ? [e.id] : refs(e)));
@@ -626,12 +693,50 @@ function chain(items) {
 function corner(c, a) {
   let pid = a.pt;
   if (!pid && a.at) { let best = Infinity; for (const e of c.sk.ents) if (e.t === 'line') for (const id of [e.a, e.b]) { const d = dist(ptPos(c, id), a.at); if (d < best) { best = d; pid = id; } } }
+  if (c.sk.ents.some(e => e.t === 'spline' && e.p.includes(pid))) fail(SPL);
   const ls = c.sk.ents.filter(e => e.t === 'line' && (e.a === pid || e.b === pid));
   if (ls.length !== 2) fail('O canto precisa unir exatamente duas linhas');
   const Pp = ptPos(c, pid), far = ls.map(l => ptPos(c, l.a === pid ? l.b : l.a)), u = far.map(f => unit(sub(f, Pp))), L = far.map(f => dist(f, Pp)), th = Math.acos(clamp1(dot(u[0], u[1])));
   if (th < 0.5 * D2R || th > Math.PI - 0.5 * D2R) fail('As linhas são paralelas: não há canto');
   return { pid, ls, P: Pp, u, L, th };
 }
+const boxOf = (V, ids) => bb(ids.flatMap(id => { const s = V.S(id); return s.t === 'pt' ? [s.p] : polyOf(s); }));
+function anchor(c, at) {     // 'origin' | 'center' (caixa da geometria que não é construção) | [x,y]
+  if (at == null || at === 'origin') return [0, 0];
+  if (at === 'center') { const es = c.sk.ents.filter(e => CURVE.has(e.t) && !e.aux).map(e => e.id); if (!es.length) fail('O esboço não tem geometria para achar o centro');
+    const b = boxOf(view(c.sk), es); return [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; }
+  if (Array.isArray(at) && at.length === 2 && at.every(Number.isFinite)) return [at[0], at[1]];
+  fail('Ponto do espelho inválido');
+}
+// Arcos de mesmo centro contínuos no nó pid viram x (y sai); fechando a volta, x vira círculo. false = não são contínuos.
+function joinArcs(c, x, y, pid) {
+  if (x.b === pid && y.a === pid) x.b = y.b; else if (x.a === pid && y.b === pid) x.a = y.a; else return false;
+  remove(c, y); c.orphan.add(pid);
+  if (x.a === x.b) { c.orphan.add(x.a); x.r = dist(ptPos(c, x.c), ptPos(c, x.a)); x.t = 'circle'; delete x.a; delete x.b; }
+  return true;
+}
+// Arco pelas pontas de Pp (centro por mínimos quadrados na mediatriz da corda) -> {C, R, ccw}; GeoErr se os nós não seguem um arco dentro de tol.
+function arcFit(Pp, tol) {
+  const A = Pp[0], B = Pp[Pp.length - 1], M = mid(A, B), h = dist(A, B) / 2, n = left(unit(sub(B, A)));
+  if (h < TOL) fail('As pontas da cadeia coincidem');
+  let far = A, fh = 0; for (const p of Pp) { const y = Math.abs(dot(sub(p, M), n)); if (y > fh) { fh = y; far = p; } }
+  if (fh < 1e-3) fail('As linhas estão alinhadas: não formam arco');
+  const Ct = t => add(M, mul(n, t)), err = t => { const C = Ct(t), R = Math.hypot(h, t); let s = 0; for (const p of Pp) { const d = dist(p, C) - R; s += d * d; } return s; };
+  const t0 = dot(sub(circum(A, far, B), M), n), w = Math.hypot(h, t0);
+  let lo = t0 - w, hi = t0 + w;                   // seção áurea em volta do círculo pelas pontas e o nó mais afastado da corda
+  for (let k = 0; k < 100; k++) { const m1 = hi - (hi - lo) * 0.618, m2 = lo + (hi - lo) * 0.618; if (err(m1) < err(m2)) hi = m2; else lo = m1; }
+  const t = (lo + hi) / 2, C = Ct(t), R = Math.hypot(h, t), ccw = dot(sub(far, M), n) < 0;   // arco que bojeia à direita de A→B é anti-horário
+  let dev = 0, u0 = -1; const a0 = angOf(A, C);
+  for (const p of Pp) { dev = Math.max(dev, Math.abs(dist(p, C) - R)); const u = n2pi((ccw ? 1 : -1) * (angOf(p, C) - a0)), uu = p === A ? 0 : p === B && u < 1e-9 ? TAU : u;
+    if (uu < u0 - 1e-9) fail('Os nós não seguem um arco (a cadeia vai e volta)'); u0 = uu; }
+  // desvio só nos nós (a flecha da tessellation original não conta); canto vivo é barrado pela virada entre segmentos
+  let sg = 0; for (let i = 1; i < Pp.length - 1; i++) { const u = sub(Pp[i], Pp[i - 1]), v = sub(Pp[i + 1], Pp[i]), th = Math.atan2(crs(u, v), dot(u, v));
+    if (Math.abs(th) > 25 * D2R) fail(`Canto de ${fmt(Math.abs(th) / D2R)}° entre segmentos: não é arco`);
+    if (Math.abs(th) > 1e-9) { if (sg && Math.sign(th) !== sg) fail('Os segmentos viram para lados diferentes: não é arco'); sg = Math.sign(th); } }
+  if (dev > tol) fail(`Desvio de ${fmt(dev)} mm passa da tolerância de ${fmt(tol)} mm`);
+  return { C, R, ccw };
+}
+const arcPoly = (C, A, B, ccw) => { const [S, E] = ccw ? [A, B] : [B, A], a0 = angOf(S, C); return polyOf({ t: 'arc', c: C, r: dist(C, S), a0, sw: n2pi(angOf(E, C) - a0) || TAU, pa: S, pb: E }); };
 function cut(c, id, at) {
   const e = ent(c, id); if (!e || (e.t !== 'line' && e.t !== 'arc')) fail('Selecione uma linha ou arco');
   if (!at) fail('Informe o ponto (at)');
@@ -649,11 +754,11 @@ function arcThrough(c, A, B, T) {      // arco de A a B passando por T; ids ou [
   const arc = { id: c.nid('a'), t: 'arc', c: ic, a: ccw ? ia : ib, b: ccw ? ib : ia }; c.sk.ents.push(arc); return arc;
 }
 const LINE = (c, a, b, aux) => { const l = { id: c.nid('l'), t: 'line', a, b, ...(aux ? { aux: true } : {}) }; c.sk.ents.push(l); return l; };
-const ARC = (c, ic, a, b) => { const x = { id: c.nid('a'), t: 'arc', c: ic, a, b }; c.sk.ents.push(x); return x; };
+const ARC = (c, ic, a, b, aux) => { const x = { id: c.nid('a'), t: 'arc', c: ic, a, b, ...(aux ? { aux: true } : {}) }; c.sk.ents.push(x); return x; };
 function poly(c, pts, aux) { const ids = pts.map(p => P(c, p)), ls = ids.map((a, i) => LINE(c, a, ids[(i + 1) % ids.length], aux)); return { ids, ls }; }
 
 const RAW = {
-  /** Desenho: {kind (ou shape), pts:[[x,y]|idDePonto...], aux?}. shape: point line cline linemid rect rectc rect3 para circle circle3 arc arc3 arct(+tan: id da linha ou arco de partida) slot slotc slotarc. */
+  /** Desenho: {kind (ou shape), pts:[[x,y]|idDePonto...], aux?}. shape: point line cline linemid rect rectc rect3 para circle circle3 arc arc3 arct(+tan: id da linha ou arco de partida) slot slotc slotarc spline(+closed). */
   draw(c, a) {
     const shp = a.kind || a.shape, pts = a.pts || [], need = n => { if (pts.length < n) fail(`Faltam pontos: “${shp}” usa ${n}`); }, aux = !!a.aux, out = [];
     const keep = (...xs) => { out.push(...xs.map(x => x.id || x)); };
@@ -701,13 +806,17 @@ const RAW = {
         const out_ = ARC(c, ic, o0, o1), inn = ARC(c, ic, n0, n1), cap1 = ARC(c, e1, o1, n1), cap0 = ARC(c, e0, n0, o0), cen = ARC(c, ic, e0, e1); cen.aux = true;
         for (const [x, y] of [[out_, cap0], [out_, cap1], [inn, cap0], [inn, cap1]]) addRel(c, 'tangent', [x.id, y.id]);
         const g = { id: c.nid('g'), t: 'slot', e: [out_.id, inn.id, cap0.id, cap1.id] }; c.sk.groups.push(g); keep(out_, inn, cap0, cap1, cen, g, ic, e0, e1, o0, o1, n0, n1); break; }
+      case 'spline': { const cl = !!a.closed; need(cl ? 3 : 2); if (pts.length > MAX_SPL) fail(`A spline aceita até ${MAX_SPL} pontos`);
+        const xy = pts.map(p => XY(c, p)); if (xy.some((p, i) => (i || cl) && dist(p, xy[(i - 1 + xy.length) % xy.length]) < TOL)) fail('Dois pontos seguidos da spline coincidem');
+        const ids = pts.map(p => P(c, p)); if (new Set(ids).size !== ids.length) fail('A spline não pode repetir ponto');
+        const x = { id: c.nid('s'), t: 'spline', p: ids, closed: cl, ...(aux ? { aux } : {}) }; c.sk.ents.push(x); keep(x, ...ids); break; }
       default: fail(`Forma desconhecida “${shp}”`);
     }
     return out;
   },
   /** Aparar até o mais próximo {id, at:[x,y]}: remove o trecho clicado entre as interseções vizinhas; sem interseção apaga a entidade. */
   trim(c, a) {
-    const e = ent(c, a.id); if (!e || !CURVE.has(e.t)) fail('Selecione uma linha, arco ou círculo para aparar');
+    const e = ent(c, a.id); if (e && e.t === 'spline') fail(SPL); if (!e || !CURVE.has(e.t)) fail('Selecione uma linha, arco ou círculo para aparar');
     if (!a.at) fail('Informe o ponto clicado (at)');
     const V = view(c.sk), s = V.S(e.id), span = s.t === 'line' ? 1 : s.sw, cs = [];
     for (const o of c.sk.ents) if (o.id !== e.id && CURVE.has(o.t)) for (const p of inter(s, V.S(o.id))) {
@@ -735,23 +844,25 @@ const RAW = {
     const path = a.path || []; if (path.length < 2) fail('Arraste um traço sobre as entidades a aparar');
     const V0 = view(c.sk), curves = c.sk.ents.filter(e => CURVE.has(e.t)).map(e => V0.S(e.id)), xs = [];
     const nodes = new Map(curves.map(s => [s.id, [...ends(s), ...curves.filter(o => o !== s).flatMap(o => inter(s, o))]]));
+    let spl = false;   // spline só corta as outras; cruzada pelo traço, é ignorada (ou recusada se for a única)
     for (let i = 0; i + 1 < path.length; i++) { const seg = { t: 'line', a: path[i], b: path[i + 1] };
-      for (const s of curves) for (const p of inter(seg, s)) if (!nodes.get(s.id).some(q => dist(q, p) < TOL)) xs.push({ k: i + param(seg, p), p }); }
-    if (!xs.length) fail('O traço não cruza nenhum trecho');
+      for (const s of curves) for (const p of inter(seg, s)) if (!nodes.get(s.id).some(q => dist(q, p) < TOL)) { if (s.t === 'spline') spl = true; else xs.push({ k: i + param(seg, p), p }); } }
+    if (!xs.length) fail(spl ? SPL : 'O traço não cruza nenhum trecho');
     xs.sort((x, y) => x.k - y.k);
     const out = [];
     for (const x of xs) {
-      const V = view(c.sk), e = c.sk.ents.find(e => CURVE.has(e.t) && (s => dist(closest(s, x.p), x.p) < 1e-7 && !ends(s).some(q => dist(q, x.p) < TOL))(V.S(e.id)));
+      const V = view(c.sk), e = c.sk.ents.find(e => CURVE.has(e.t) && e.t !== 'spline' && (s => dist(closest(s, x.p), x.p) < 1e-7 && !ends(s).some(q => dist(q, x.p) < TOL))(V.S(e.id)));
       if (e) out.push(...RAW.trim(c, { id: e.id, at: x.p }));
     }
     return out;
   },
   /** {id, at?|end?:'a'|'b'}: leva a extremidade até a primeira entidade no caminho. */
   extend(c, a) {
-    const e = ent(c, a.id); if (!e || (e.t !== 'line' && e.t !== 'arc')) fail('Selecione uma linha ou arco para estender');
+    const e = ent(c, a.id); if (e && e.t === 'spline') fail(SPL); if (!e || (e.t !== 'line' && e.t !== 'arc')) fail('Selecione uma linha ou arco para estender');
     const V = view(c.sk), s = V.S(e.id), [ea, eb] = ends(s), endB = a.end ? a.end === 'b' : a.at ? dist(a.at, eb) < dist(a.at, ea) : true;
     let best = null;
-    for (const o of c.sk.ents) if (o.id !== e.id && CURVE.has(o.t)) { const so = V.S(o.id);
+    // shortcut: estender não para em spline (sem interseção com o prolongamento); fazer quando houver pedido
+    for (const o of c.sk.ents) if (o.id !== e.id && CURVE.has(o.t) && o.t !== 'spline') { const so = V.S(o.id);
       for (const p of carrierX(s, so)) { if (!within(so, p)) continue; const u = param(s, p); let sc = null;
         if (s.t === 'line') sc = endB ? (u > 1 + 1e-9 ? u - 1 : null) : (u < -1e-9 ? -u : null);
         else if (u > s.sw + 1e-9 && u < TAU - 1e-9) sc = endB ? u - s.sw : TAU - u;
@@ -763,6 +874,7 @@ const RAW = {
   },
   /** {ids, d, side?:[x,y]}: cópia deslocada. Sem side: d > 0 para fora (cadeia fechada) ou à esquerda (aberta). Arcos e círculos ficam concêntricos. */
   offset(c, a) {
+    if ((a.ids || []).some(id => (ent(c, id) || {}).t === 'spline')) fail(SPL);
     const d = +a.d; if (!(Math.abs(d) > 0 && Math.abs(d) <= MAX_LEN)) fail('Distância de offset inválida');
     const es = (a.ids || []).map(id => ent(c, id)).filter(e => e && CURVE.has(e.t)); if (!es.length) fail('Selecione as entidades para o offset');
     const V = view(c.sk), created = [];
@@ -820,19 +932,76 @@ const RAW = {
     k.ls.forEach((l, i) => { if (l.a === k.pid) l.a = ids[i]; else l.b = ids[i]; }); c.orphan.add(k.pid);
     return [LINE(c, ids[0], ids[1]).id, ...ids];
   },
-  /** {ids, axis: id da linha, copy=true}: pontos sobre o eixo são reaproveitados; cópias ganham relação de simetria. */
+  /** {ids, mode='line'|'h'|'v'|'point', axis (id da linha, modo line), at=[x,y]|'origin'|'center' (h/v/point), copy=true, rel=true}.
+   *  Pontos sobre o eixo (ou o centro) são reaproveitados. rel: cópias ganham `symmetric`; h/v criam antes a linha de construção do eixo. point nunca relaciona. */
   mirror(c, a) {
-    const ax = ent(c, a.axis); if (!ax || ax.t !== 'line') fail('Escolha uma linha como eixo do espelho');
-    const A = ptPos(c, ax.a), u = unit(sub(ptPos(c, ax.b), A)); if (!u[0] && !u[1]) fail('Eixo de comprimento zero');
-    const refl = p => sub(mul(add(A, mul(u, dot(sub(p, A), u))), 2), p), ids = (a.ids || []).filter(id => id !== ax.id);
+    const mode = a.mode || 'line', out = []; let axis = null, refl;
+    if (mode === 'line') { const ax = ent(c, a.axis); if (!ax || ax.t !== 'line') fail('Escolha uma linha como eixo do espelho');
+      const A = ptPos(c, ax.a), u = unit(sub(ptPos(c, ax.b), A)); if (!u[0] && !u[1]) fail('Eixo de comprimento zero'); refl = reflect(A, u); axis = ax.id; }
+    else if (['h', 'v', 'point'].includes(mode)) refl = reflector({ h: 1, v: 2, point: 3 }[mode], anchor(c, a.at));
+    else fail(`Modo de espelho desconhecido “${mode}”`);
+    const ids = (a.ids || []).filter(id => id !== axis), copy = a.copy !== false, rel = a.rel !== false && mode !== 'point';
     if (!ids.length) fail('Selecione as entidades a espelhar');
-    if (a.copy === false) return xformEnts(c, ids, refl, { flip: true, detach: true });
-    return copyEnts(c, ids, refl, { flip: true, keep: p => dist(p, refl(p)) < 1e-7, sym: ax.id });
+    if (!copy) return xformEnts(c, ids, refl, { flip: mode !== 'point', detach: true });
+    if (rel && mode !== 'line') { const b = boxOf(view(c.sk), ids), O = refl([0, 0]).map(x => x / 2), m = 10;   // O = um ponto do eixo
+      const l = LINE(c, newPt(c, mode === 'h' ? [b.x0 - m, O[1]] : [O[0], b.y0 - m]), newPt(c, mode === 'h' ? [b.x1 + m, O[1]] : [O[0], b.y1 + m]), true);
+      addRel(c, mode === 'h' ? 'horizontal' : 'vertical', [l.id]); axis = l.id; out.push(l.id, l.a, l.b);
+      if (a.at == null || a.at === 'origin') { const o = ent(c, 'o0'); if (o && o.t === 'pt') addRel(c, 'pointOn', ['o0', l.id]); else addRel(c, 'fix', [l.a]); } }   // eixo preso à origem (o0 da interface)
+    // ponto fixo, ou coincidente com o0 quando o eixo já passa por o0, já está no eixo: pointOn seria redundante
+    const onO = c.sk.cons.some(k => k.t === 'pointOn' && k.e[0] === 'o0' && k.e[1] === axis), tied = id => onO && c.sk.cons.some(k => k.t === 'fix' && k.e.length === 1 && k.e[0] === id || k.t === 'coincident' && k.e.includes(id) && k.e.includes('o0'));
+    const AX = axis && ent(c, axis), pin = rel ? id => { if (id !== AX.a && id !== AX.b && !tied(id)) addRel(c, 'pointOn', [id, axis]); } : null;
+    return [...out, ...copyEnts(c, ids, refl, { flip: mode !== 'point', keep: p => dist(p, refl(p)) < 1e-7, sym: rel ? axis : null, pin })];
   },
-  /** {ids, n (total, com o original), dx, dy} */
-  lpattern(c, a) { const n = nOk(a.n), dx = +a.dx || 0, dy = +a.dy || 0; if (!dx && !dy) fail('Informe o espaçamento do padrão');
-    if (c.sk.ents.length + (n - 1) * (a.ids || []).length > MAX_ENTS) fail(`O esboço passaria de ${MAX_ENTS} entidades`);
-    const out = []; for (let k = 1; k < n; k++) out.push(...copyEnts(c, a.ids || [], p => [p[0] + dx * k, p[1] + dy * k])); return out; },
+  /** §9.2: {ids, n1 (ou n)=2, d1, ang1=0 | dir1 (id de linha), rev1, n2=1, d2, ang2=ang1+90 | dir2, rev2, mode='pitch'|'total', skip:[[i,j]], seedOnly, dim}.
+   *  Sem n1/d1/ang1/dir1: {n, dx, dy} antigo. dim: linhas de construção do passo (equal + collinear) e cota `len` na 1ª de cada direção -> devolve `dims`. */
+  lpattern(c, a) {
+    const ids = a.ids || []; if (!ids.length) fail('Selecione as entidades do padrão');
+    const legacy = a.n1 == null && a.d1 == null && a.ang1 == null && a.dir1 == null, n1 = nOk(+(a.n1 ?? a.n ?? 2)), n2 = nOk(+(a.n2 ?? 1)), V = view(c.sk);
+    const dv = (id, ang) => { if (!id) return [Math.cos(ang * D2R), Math.sin(ang * D2R)]; const s = V.S(id); if (s.t !== 'line') fail('A direção do padrão precisa ser uma linha');
+      const u = unit(sub(s.b, s.a)); return u[0] || u[1] ? u : fail('Linha de direção com comprimento zero'); };
+    const st = (d, n) => { if (!(Math.abs(d) > 0 && Math.abs(d) <= MAX_LEN)) fail('O passo do padrão precisa ser diferente de zero (até 20000 mm)'); return a.mode === 'total' && n > 1 ? d / (n - 1) : d; };
+    let u1, s1;
+    if (legacy) { const d = [+a.dx || 0, +a.dy || 0]; if (!d[0] && !d[1]) fail('Informe o espaçamento do padrão'); u1 = unit(d); s1 = st(len(d), 1); }   // n = 1: o legado ignora mode (passo = |dx,dy|)
+    else { u1 = dv(a.dir1, +a.ang1 || 0); s1 = n1 > 1 ? st(+a.d1, n1) : 0; }
+    let u2 = a.dir2 ? dv(a.dir2) : a.ang2 != null ? dv(null, +a.ang2) : left(u1); const s2 = n2 > 1 ? st(+a.d2, n2) : 0;
+    if (a.rev1) u1 = mul(u1, -1); if (a.rev2) u2 = mul(u2, -1);
+    const v1 = mul(u1, s1), v2 = mul(u2, s2), G = grid(n1, v1, n2, v2, a.skip, !!a.seedOnly);
+    if (c.sk.ents.length + G.length * ids.length > MAX_ENTS) fail(`O esboço passaria de ${MAX_ENTS} entidades`);
+    const out = [], maps = new Map();
+    for (const [i, j, d] of G) { const m = new Map(); out.push(...copyEnts(c, ids, p => add(p, d), { map: m })); maps.set(i + ',' + j, m); }
+    if (a.dim) {   // cadeia de construção pelo 1º ponto da semente (p0); instância pulada ganha só o ponto de apoio
+      const sp = [...new Set(ids.map(id => ent(c, id)).flatMap(e => e.t === 'pt' ? [e.id] : refs(e)))], p0 = sp[0], P0 = ptPos(c, p0), dims = [];
+      let dn = Math.max(0, ...c.sk.dims.map(d => +(/^D(\d+)$/.exec(d.name || '') || [0, 0])[1]));
+      const node = new Map([['0,0', p0]]), N = (i, j) => { const k = i + ',' + j; if (!node.has(k)) { const m = maps.get(k), id = m ? m.get(p0) : newPt(c, add(P0, add(mul(v1, i), mul(v2, j)))); node.set(k, id); out.push(id); } return node.get(k); };
+      const first = [];
+      for (const [n, v, key] of [[n1, v1, k => [k, 0]], [n2, v2, k => [0, k]]]) {
+        if (n < 2) { first.push(null); continue; }
+        const ls = []; for (let k = 1; k < n; k++) ls.push(LINE(c, N(...key(k - 1)), N(...key(k)), true).id);
+        ls.slice(1).forEach(l => { addRel(c, 'equal', [ls[0], l]); addRel(c, 'collinear', [ls[0], l]); });
+        const d = { id: c.nid('d'), name: 'D' + ++dn, t: 'len', e: [ls[0]], expr: String(+len(v).toFixed(6)), driven: false };
+        c.sk.dims.push(d); c.fresh.add(d.id); dims.push(d.id); out.push(...ls); first.push(ls[0]);
+      }
+      // direção presa (a cota só dá o comprimento): linha de direção -> parallel; eixo -> horizontal/vertical; direção 2 a 90° da 1 -> perpendicular
+      [[first[0], a.dir1, u1, null], [first[1], a.dir2, u2, first[0]]].forEach(([l, d, u, o]) => { if (!l) return;
+        if (d) addRel(c, 'parallel', [d, l]); else if (Math.abs(u[1]) < 1e-12) addRel(c, 'horizontal', [l]); else if (Math.abs(u[0]) < 1e-12) addRel(c, 'vertical', [l]);
+        else if (o && Math.abs(dot(u1, u2)) < 1e-12) addRel(c, 'perpendicular', [o, l]); });
+      // colunas i > 0 (grade): p0 de (i, j) segue p0 de (i, j−1) pelo mesmo passo da direção 2
+      const tie = (l, ref) => { addRel(c, 'equal', [ref, l]); addRel(c, 'parallel', [ref, l]); };
+      if (first[1]) for (let i = 1; i < n1; i++) { const jm = Math.max(0, ...G.filter(g => g[0] === i).map(g => g[1]));
+        for (let j = 1; j <= jm; j++) { const l = LINE(c, N(i, j - 1), N(i, j), true).id; tie(l, first[1]); out.push(l); } }
+      // instância rígida: cada ponto da cópia fica a p0 da cópia como o ponto da semente fica a p0 da semente (equal + parallel)
+      const seedL = new Map(), circ = ids.map(id => ent(c, id)).filter(e => e.t === 'circle');
+      for (const [i, j] of G) { const m = maps.get(i + ',' + j), q0 = N(i, j);
+        for (const q of sp.slice(1)) { const Q = ptPos(c, q);
+          if (dist(Q, P0) < 1e-9) { addRel(c, 'coincident', [q0, m.get(q)]); continue; }
+          if (!seedL.has(q)) { const l = LINE(c, p0, q, true).id; seedL.set(q, l); out.push(l); }
+          const l = LINE(c, q0, m.get(q), true).id; tie(l, seedL.get(q)); out.push(l); }
+        for (const e of circ) { const cp = c.sk.ents.find(x => x.t === 'circle' && x.c === m.get(e.c)); if (cp) addRel(c, 'equal', [e.id, cp.id]); } }
+      if (c.sk.ents.length > MAX_ENTS) fail(`Cotar o padrão passaria de ${MAX_ENTS} entidades: use menos instâncias ou desligue a cota do passo`);
+      c.extra = { dims };
+    }
+    return out;
+  },
   /** {ids, n, cx, cy, ang=360} */
   cpattern(c, a) { const n = nOk(a.n), A = a.ang == null ? 360 : +a.ang, st = A >= 360 - 1e-9 ? 360 / n : n > 1 ? A / (n - 1) : 0, C = [+a.cx || 0, +a.cy || 0];
     if (c.sk.ents.length + (n - 1) * (a.ids || []).length > MAX_ENTS) fail(`O esboço passaria de ${MAX_ENTS} entidades`);
@@ -862,17 +1031,23 @@ const RAW = {
   },
   /** {id, at}: divide linha/arco no ponto (as duas partes compartilham o novo nó). */
   split(c, a) { return cut(c, a.id, a.at); },
-  insertNode(c, a) { return cut(c, a.id, a.at); },
-  /** {pt}: une as duas linhas (ou dois arcos de mesmo centro) que se encontram no nó. */
+  /** {id, at}: linha/arco = split; spline = novo ponto sobre a curva, no trecho mais perto de at. */
+  insertNode(c, a) {
+    const e = ent(c, a.id); if (!e || e.t !== 'spline') return cut(c, a.id, a.at);
+    if (!a.at) fail('Informe o ponto (at)'); if (e.p.length >= MAX_SPL) fail(`A spline aceita até ${MAX_SPL} pontos`);
+    let best = null; splineSegs(e.p.map(id => ptPos(c, id)), !!e.closed).forEach((s, k) => { const q = polyNear(s, a.at), d = dist(q, a.at); if (!best || d < best.d) best = { k, q, d }; });
+    if (e.p.some(id => dist(ptPos(c, id), best.q) < TOL)) fail(best.d > TOL ? 'Clique sobre a curva' : 'O ponto coincide com um nó da spline');   // fora da curva aberta, o mais perto é a ponta
+    const id = newPt(c, best.q); e.p = [...e.p.slice(0, best.k + 1), id, ...e.p.slice(best.k + 1)]; return [id];
+  },
+  /** {pt}: une as duas linhas (ou dois arcos de mesmo centro) que se encontram no nó; nó de spline sai da spline (mín. 2 pontos, 3 se fechada). */
   deleteNode(c, a) {
-    const pid = a.pt, us = c.sk.ents.filter(e => refs(e).includes(pid));
+    const pid = a.pt, us = c.sk.ents.filter(e => refs(e).includes(pid)), sp = us.find(e => e.t === 'spline');
+    if (sp) { if (us.length > 1) fail('O nó liga a spline a outra entidade: apague a ligação antes');
+      if (sp.p.length <= (sp.closed ? 3 : 2)) fail(`A spline precisa de pelo menos ${sp.closed ? 3 : 2} pontos`);
+      sp.p = sp.p.filter(x => x !== pid); c.orphan.add(pid); return []; }
     if (us.length === 2 && us.every(e => e.t === 'line')) { const [l1, l2] = us, o2 = l2.a === pid ? l2.b : l2.a, o1 = l1.a === pid ? l1.b : l1.a;
       if (o1 === o2) fail('As duas linhas ligam os mesmos pontos'); if (l1.a === pid) l1.a = o2; else l1.b = o2; remove(c, l2); c.orphan.add(pid); return []; }
-    if (us.length === 2 && us.every(e => e.t === 'arc') && us[0].c === us[1].c && us[0].c !== pid) { const [x, y] = us;
-      if (x.b === pid && y.a === pid) x.b = y.b; else if (x.a === pid && y.b === pid) x.a = y.a; else fail('Os arcos não são contínuos neste nó');
-      remove(c, y); c.orphan.add(pid);
-      if (x.a === x.b) { c.orphan.add(x.a); x.r = dist(ptPos(c, x.c), ptPos(c, x.a)); x.t = 'circle'; delete x.a; delete x.b; }
-      return []; }
+    if (us.length === 2 && us.every(e => e.t === 'arc') && us[0].c === us[1].c && us[0].c !== pid) { if (!joinArcs(c, us[0], us[1], pid)) fail('Os arcos não são contínuos neste nó'); return []; }
     fail('O nó precisa unir exatamente duas linhas, ou dois arcos de mesmo centro');
   },
   /** {id, through:[x,y] | h (flecha, > 0 à esquerda de a→b)}: mantém o id; ganha ponto de centro. */
@@ -890,29 +1065,14 @@ const RAW = {
    *  ≥ 3 segmentos; recusa se o desvio máximo dos nós passar de tol, se virar > 25° entre segmentos ou para lados diferentes. Vizinha (única) numa ponta que já faz ≤ 1° com o arco ganha tangência. */
   fitArc(c, a) {
     const tol = a.tol == null ? 0.1 : +a.tol; if (!(tol > 0 && tol <= 100)) fail('Tolerância inválida (0 a 100 mm)');
+    if ((a.ids || []).some(id => (ent(c, id) || {}).t === 'spline')) fail(SPL);
     const ls = [...new Set(a.ids || [])].map(id => ent(c, id)).filter(e => e && e.t === 'line');
     if (ls.length < 3) fail('Selecione pelo menos três segmentos encadeados');
     const ch = chain(ls.map(e => ({ ka: e.a, kb: e.b })));
     if (!ch) fail('As linhas precisam formar uma cadeia contínua, sem ramificações');
     if (ch.closed) fail('A cadeia é fechada: desenhe um círculo');
     const ids = []; ch.seq.forEach(({ i, fwd }, k) => { const e = ls[i]; if (!k) ids.push(fwd ? e.a : e.b); ids.push(fwd ? e.b : e.a); });
-    const Pp = ids.map(id => ptPos(c, id)), A = Pp[0], B = Pp[Pp.length - 1], M = mid(A, B), h = dist(A, B) / 2, n = left(unit(sub(B, A)));
-    if (h < TOL) fail('As pontas da cadeia coincidem');
-    let far = A, fh = 0; for (const p of Pp) { const y = Math.abs(dot(sub(p, M), n)); if (y > fh) { fh = y; far = p; } }
-    if (fh < 1e-3) fail('As linhas estão alinhadas: não formam arco');
-    const Ct = t => add(M, mul(n, t)), err = t => { const C = Ct(t), R = Math.hypot(h, t); let s = 0; for (const p of Pp) { const d = dist(p, C) - R; s += d * d; } return s; };
-    const t0 = dot(sub(circum(A, far, B), M), n), w = Math.hypot(h, t0);
-    let lo = t0 - w, hi = t0 + w;                   // seção áurea em volta do círculo pelas pontas e o nó mais afastado da corda
-    for (let k = 0; k < 100; k++) { const m1 = hi - (hi - lo) * 0.618, m2 = lo + (hi - lo) * 0.618; if (err(m1) < err(m2)) hi = m2; else lo = m1; }
-    const t = (lo + hi) / 2, C = Ct(t), R = Math.hypot(h, t), ccw = dot(sub(far, M), n) < 0;   // arco que bojeia à direita de A→B é anti-horário
-    let dev = 0, u0 = -1; const a0 = angOf(A, C);
-    for (const p of Pp) { dev = Math.max(dev, Math.abs(dist(p, C) - R)); const u = n2pi((ccw ? 1 : -1) * (angOf(p, C) - a0)), uu = p === A ? 0 : p === B && u < 1e-9 ? TAU : u;
-      if (uu < u0 - 1e-9) fail('Os nós não seguem um arco (a cadeia vai e volta)'); u0 = uu; }
-    // desvio só nos nós (a flecha da tessellation original não conta); canto vivo é barrado pela virada entre segmentos
-    let sg = 0; for (let i = 1; i < Pp.length - 1; i++) { const u = sub(Pp[i], Pp[i - 1]), v = sub(Pp[i + 1], Pp[i]), th = Math.atan2(crs(u, v), dot(u, v));
-      if (Math.abs(th) > 25 * D2R) fail(`Canto de ${fmt(Math.abs(th) / D2R)}° entre segmentos: não é arco`);
-      if (Math.abs(th) > 1e-9) { if (sg && Math.sign(th) !== sg) fail('Os segmentos viram para lados diferentes: não é arco'); sg = Math.sign(th); } }
-    if (dev > tol) fail(`Desvio de ${fmt(dev)} mm passa da tolerância de ${fmt(tol)} mm`);
+    const { C, ccw } = arcFit(ids.map(id => ptPos(c, id)), tol);
     const ia = ids[0], ib = ids[ids.length - 1]; ls.forEach(e => remove(c, e));
     const ic = newPt(c, C), arc = ARC(c, ic, ccw ? ia : ib, ccw ? ib : ia), sin1 = Math.sin(D2R);
     for (const pid of [ia, ib]) {
@@ -923,21 +1083,53 @@ const RAW = {
     }
     return [arc.id, ic];
   },
-  /** {ids?, tol=0,1}: Douglas-Peucker nas cadeias de linhas (seleção, ou todas as linhas que não são construção).
-   *  Nunca remove: pontas, nós com 3+ entidades, cantos (> 20°), nós/linhas com restrição, cota ou recurso. */
+  /** §9.4 {ids?, mode='exact'|'max' (sem mode: 'max' se vier tol), tol=0,1}. Escopo: seleção, ou todas as linhas/arcos que não são construção.
+   *  exact: funde pontos coincidentes (≤ 1e-6 mm, o que tem restrição/cota fica), tira linhas de comprimento zero, nós colineares e junta
+   *  arcos vizinhos de mesmo centro e raio. max: Douglas-Peucker com tol e, na cadeia aberta de 3+ linhas que não vira uma reta, um arco (fitArc).
+   *  Nunca remove: pontas, nós com 3+ entidades, cantos (> 20°), nós/linhas com restrição, cota ou recurso. Cada cadeia é conferida
+   *  por Hausdorff (antes × depois) e fica como era se passar do limite. Devolve info {before, after, dev} (pontos e maior desvio, mm). */
   reduceNodes(c, a) {
-    const tol = a.tol == null ? 0.1 : +a.tol; if (!(tol > 0 && tol <= 100)) fail('Tolerância inválida (0 a 100 mm)');
-    const pick = a.ids && a.ids.length ? new Set(a.ids) : null, L = c.sk.ents.filter(e => e.t === 'line' && (pick ? pick.has(e.id) : !e.aux));
-    if (!L.length) fail('Selecione as linhas a simplificar');
+    const mode = a.mode || (a.tol != null ? 'max' : 'exact'); if (mode !== 'exact' && mode !== 'max') fail(`Modo desconhecido “${mode}”`);
+    const tol = mode === 'exact' ? 1e-6 : a.tol == null ? 0.1 : +a.tol; if (!(tol > 0 && tol <= 100)) fail('Tolerância inválida (0 a 100 mm)');
+    const pick = a.ids && a.ids.length ? new Set(a.ids) : null; if (pick && [...pick].some(id => (ent(c, id) || {}).t === 'spline')) fail(SPL);
+    const scope = t => c.sk.ents.filter(e => e.t === t && (pick ? pick.has(e.id) : !e.aux));
+    if (!scope('line').length && !scope('arc').length) fail('Selecione as linhas a simplificar');
     const used = new Set([...c.sk.cons, ...c.sk.dims].flatMap(k => k.e || []).concat(c.sk.feats.flatMap(f => f.ref || [])));
-    const deg = new Map(); for (const e of c.sk.ents) for (const x of refs(e)) deg.set(x, (deg.get(x) || 0) + 1);
-    const at = new Map(); for (const e of L) for (const k of [e.a, e.b]) (at.get(k) || at.set(k, []).get(k)).push(e);
+    const info = { before: c.sk.ents.filter(e => e.t === 'pt').length, after: 0, dev: 0 }; c.extra = { info };
+    const D = d => { info.dev = Math.max(info.dev, d); };
+    { // pontos coincidentes das entidades do escopo viram um só (varredura por x)
+      const pts = [...new Set([...scope('line'), ...scope('arc')].flatMap(refs))].map(id => ent(c, id)).filter(Boolean).sort((p, q) => p.x - q.x), gone = new Map();
+      for (let i = 0; i < pts.length; i++) { if (gone.has(pts[i].id)) continue; const cl = [pts[i]];
+        for (let j = i + 1; j < pts.length && pts[j].x - pts[i].x <= 1e-6; j++) if (!gone.has(pts[j].id) && Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y) <= 1e-6) cl.push(pts[j]);
+        const k = cl.find(p => used.has(p.id)) || cl[0];
+        for (const q of cl) if (q !== k && !used.has(q.id)) gone.set(q.id, k.id); }
+      if (gone.size) { // conferência: entidade que mudaria de forma (arco minúsculo que viraria volta inteira, linha com relação que zeraria) não funde
+        const V0 = view(c.sk), tmp = c.sk.ents.map(e => { if (!refs(e).some(x => gone.has(x))) return null; const n = { ...e }; reref(n, x => gone.get(x) || x); return n; }), V1 = view({ ents: c.sk.ents.map((e, i) => tmp[i] || e) });
+        c.sk.ents.forEach((e, i) => { const n = tmp[i]; if (!n || n.t === 'line' && n.a === n.b && !used.has(n.id)) return;
+          let d; try { d = shapeDev(V0.S(e.id), V1.S(n.id)); } catch { d = Infinity; } if (d > 1e-6) refs(e).forEach(x => gone.delete(x)); });
+        for (const [q, k] of gone) { const a = ent(c, q), b = ent(c, k); D(Math.hypot(a.x - b.x, a.y - b.y)); } }
+      if (gone.size) { for (const e of c.sk.ents) reref(e, x => gone.get(x) || x); c.sk.ents = c.sk.ents.filter(e => !gone.has(e.id)); }
+    }
+    for (const e of scope('line')) if (e.a === e.b && !used.has(e.id)) remove(c, e);
+    const deg = new Map(), degs = () => { deg.clear(); for (const e of c.sk.ents) for (const x of refs(e)) deg.set(x, (deg.get(x) || 0) + 1); };
+    { // arcos contínuos de mesmo centro e raio (anti-horários: x.b = y.a)
+      degs(); const arcs = scope('arc'), byA = new Map(arcs.map(y => [y.a, y])), dead = new Set();
+      for (const x of arcs) while (!dead.has(x) && x.t === 'arc') { const p = x.b, y = byA.get(p);
+        if (!y || y === x || dead.has(y) || y.c !== x.c || deg.get(p) !== 2 || used.has(p) || used.has(x.id) || used.has(y.id)) break;
+        const C = ptPos(c, x.c), r = dist(C, ptPos(c, x.a)), d = Math.max(Math.abs(dist(C, ptPos(c, p)) - r), Math.abs(dist(C, ptPos(c, y.b)) - r));
+        if (d > 1e-6) break;
+        const V = view(c.sk), sx = V.S(x.id), sy = V.S(y.id), A = ptPos(c, x.a), B = ptPos(c, y.b), a0 = angOf(A, C);   // varredura somada ≤ 360° e conferência antes × depois
+        const M = { t: 'arc', c: C, r, a0, sw: n2pi(angOf(B, C) - a0) || TAU, pa: A, pb: B }, h = Math.max(...[...polyOf(sx), ...polyOf(sy)].map(v => curveD(v, M)), ...polyOf(M).map(v => Math.min(curveD(v, sx), curveD(v, sy))));
+        if (sx.sw + sy.sw > TAU + 1e-9 || h > 1e-6) break; D(Math.max(d, h)); joinArcs(c, x, y, p); dead.add(y); }
+    }
+    degs();
+    const L = scope('line'), at = new Map(); for (const e of L) for (const k of [e.a, e.b]) (at.get(k) || at.set(k, []).get(k)).push(e);
     const oth = (e, p) => e.a === p ? e.b : e.a, nxt = (e, p) => at.get(p).find(f => f !== e), cosA = Math.cos(20 * D2R);
-    const free = p => { const l = at.get(p); if (!l || l.length !== 2 || deg.get(p) !== 2 || used.has(p) || l.some(e => used.has(e.id))) return false;
+    const free = p => { const l = at.get(p); if (!l || l.length !== 2 || deg.get(p) !== 2 || used.has(p) || l.some(e => used.has(e.id)) || !l[0].aux !== !l[1].aux) return false;   // cadeia não mistura construção e contorno
       const P0 = ptPos(c, p); return dot(unit(sub(P0, ptPos(c, oth(l[0], p)))), unit(sub(ptPos(c, oth(l[1], p)), P0))) >= cosA; };
     const dp = (Q, i, j, keep) => { let m = -1, md = tol; for (let k = i + 1; k < j; k++) { const d = segPt(Q[k], Q[i], Q[j]); if (d > md) { md = d; m = k; } }
       if (m >= 0) { keep.add(m); dp(Q, i, m, keep); dp(Q, m, j, keep); } };
-    const done = new Set();
+    const done = new Set(), out = [];
     for (const e0 of L) {
       if (done.has(e0)) continue;
       let e = e0, p = e0.a;
@@ -945,29 +1137,45 @@ const RAW = {
       const nodes = [p], lines = []; let cur = e, q = p;
       do { lines.push(cur); done.add(cur); q = oth(cur, q); nodes.push(q); if (!free(q)) break; cur = nxt(cur, q); } while (cur !== e);
       if (lines.length < 2) continue;
-      const Q = nodes.map(id => ptPos(c, id)), last = Q.length - 1, keep = new Set([0, last]);
-      if (nodes[0] === nodes[last]) { let m = 1; for (let k = 2; k < last; k++) if (dist(Q[k], Q[0]) > dist(Q[m], Q[0])) m = k; keep.add(m); dp(Q, 0, m, keep); dp(Q, m, last, keep); if (keep.size < 4) continue; }
+      const Q = nodes.map(id => ptPos(c, id)), last = Q.length - 1, keep = new Set([0, last]), closed = nodes[0] === nodes[last];
+      if (closed) { let m = 1; for (let k = 2; k < last; k++) if (dist(Q[k], Q[0]) > dist(Q[m], Q[0])) m = k; keep.add(m); dp(Q, 0, m, keep); dp(Q, m, last, keep); if (keep.size < 4) continue; }
       else dp(Q, 0, last, keep);
+      if (mode === 'max' && !closed && keep.size > 2 && lines.length >= 3) {   // reta única ganha do arco; senão tenta o arco
+        let f = null; try { f = arcFit(Q, tol); } catch (x) { if (!(x instanceof GeoErr)) throw x; }
+        const h = f ? haus(Q, arcPoly(f.C, Q[0], Q[last], f.ccw)) : Infinity;
+        if (h <= tol) { D(h); lines.forEach(l => remove(c, l)); const ic = newPt(c, f.C), x = ARC(c, ic, f.ccw ? nodes[0] : nodes[last], f.ccw ? nodes[last] : nodes[0], lines[0].aux); out.push(x.id, ic); continue; }
+      }
       if (keep.size === Q.length) continue;
-      const K = [...keep].sort((x, y) => x - y);
+      const K = [...keep].sort((x, y) => x - y), h = haus(Q, K.map(k => Q[k]));
+      if (h > tol) continue; D(h);
       lines.forEach((l, i) => { const s = K.indexOf(i); if (s < 0 || s === K.length - 1) remove(c, l); else { l.a = nodes[i]; l.b = nodes[K[s + 1]]; } });
     }
-    return [];
+    return out;
+  },
+  /** {id, tol=TOL}: spline vira linhas encadeadas (erro de corda ≤ tol); os pontos da spline ficam como nós (mantêm restrições e cotas). */
+  splineToLines(c, a) {
+    const e = ent(c, a.id); if (!e || e.t !== 'spline') fail('Selecione uma spline');
+    const tol = a.tol == null ? TOL : +a.tol; if (!(tol >= 1e-3 && tol <= 100)) fail('Tolerância inválida (0,001 a 100 mm)');
+    const n = e.p.length, out = [];
+    splineSegs(e.p.map(id => ptPos(c, id)), !!e.closed, tol).forEach((s, k) => { let prev = e.p[k];
+      for (let i = 1; i < s.length; i++) { const id = i === s.length - 1 ? e.p[(k + 1) % n] : newPt(c, s[i]); out.push(LINE(c, prev, id, e.aux).id); if (i < s.length - 1) out.push(id); prev = id; } });
+    remove(c, e); return out;
   },
 };
 /** Cadeia de linhas/arcos ligados pelas pontas a partir de `id` (SolidWorks “Selecionar cadeia”). -> [ids].
  *  o.tangent: só atravessa nó com exatamente 2 entidades e mudança de direção ≤ o.ang (20°); entre duas linhas, também
  *  não entra numa linha mais de 4× maior que a maior já na cadeia (arredondado tessellado não escorre para as retas tangentes). */
 export function chainOf(sketch, solved, id, o = {}) {
-  const v = view(sketch, solved), es = (sketch.ents || []).filter(e => e.t === 'line' || e.t === 'arc'), e0 = es.find(e => e.id === id);
+  const v = view(sketch, solved), es = (sketch.ents || []).filter(e => e.t === 'line' || e.t === 'arc' || e.t === 'spline'), e0 = es.find(e => e.id === id);
   if (!e0) return (sketch.ents || []).some(e => e.id === id) ? [id] : [];
-  const at = new Map(); for (const e of es) for (const k of [e.a, e.b]) (at.get(k) || at.set(k, []).get(k)).push(e);
+  const at = new Map(); for (const e of es) for (const k of tips(e)) (at.get(k) || at.set(k, []).get(k)).push(e);
   const lim = Math.cos((o.ang ?? 20) * D2R), L = e => { const s = v.S(e.id); return s.t === 'line' ? dist(s.a, s.b) : 0; };
   const out = (e, p) => { const s = v.S(e.id); if (e.t === 'line') return unit(p === e.a ? sub(s.a, s.b) : sub(s.b, s.a));
+    if (e.t === 'spline') { const r = s.pts, n = r.length; return unit(p === e.p[0] ? sub(r[0], r[1]) : sub(r[n - 1], r[n - 2])); }
     const tg = left(unit(sub(p === e.a ? s.pa : s.pb, s.c))); return p === e.a ? mul(tg, -1) : tg; };   // direção saindo da entidade pelo nó
   const seen = new Set([e0]), q = [e0]; let big = L(e0);
   while (q.length) { const e = q.pop();
-    for (const p of [e.a, e.b]) { const nb = at.get(p); if (o.tangent && nb.length !== 2) continue;
+    for (const p of tips(e)) { const nb = at.get(p); if (o.tangent && nb.length !== 2) continue;
       for (const f of nb) { if (seen.has(f)) continue;
         if (o.tangent && (-dot(out(e, p), out(f, p)) < lim || (e.t === 'line' && f.t === 'line' && L(f) > 4 * big))) continue;
         seen.add(f); q.push(f); if (f.t === 'line') big = Math.max(big, L(f)); } } }
@@ -983,7 +1191,7 @@ export const ops = Object.fromEntries(Object.entries(RAW).map(([k, fn]) => [k, (
 
 /* ---------- DXF de desenho (Fase 5) ---------- */
 // Só para documentação/conferência: os arquivos de corte nunca usam isto. R12 ASCII (AC1009), mm.
-// Geometria no ENTITIES: CONTORNO (LINE/ARC/CIRCLE reais), RECURSOS (furos CIRCLE, demais POLYLINE),
+// Geometria no ENTITIES: CONTORNO (LINE/ARC/CIRCLE reais; spline = POLYLINE tesselada), RECURSOS (furos CIRCLE, demais POLYLINE),
 // REBAIXO_<prof>/FURO_<prof> (padrão PK_LAYER do app.js). Cotas (COTAS), construção (CONSTRUCAO) e
 // restrições (RESTRICOES) ficam no bloco ANOTACAO + um INSERT: o parseDXF do app.js lê só a geometria.
 const DXF_LAYERS = { CONTORNO: 7, CONSTRUCAO: 8, RECURSOS: 3, COTAS: 1, RESTRICOES: 4 };
@@ -1000,11 +1208,12 @@ export function drawingDXF(sketch, solved, opts = {}) {
   const arc = (out, lay, c, r, a0, a1) => E(out, 'ARC', lay, 10, c[0], 20, c[1], 30, 0, 40, r, 50, n2pi(a0) / D2R, 51, n2pi(a1) / D2R);
   const circle = (out, lay, c, r) => E(out, 'CIRCLE', lay, 10, c[0], 20, c[1], 30, 0, 40, r);
   const text = (out, lay, p, s, h = H, rotDeg = 0) => E(out, 'TEXT', lay, 10, p[0], 20, p[1], 30, 0, 40, h, 1, txt(s), 50, rotDeg, 72, '1', 73, '2', 11, p[0], 21, p[1], 31, 0);
-  const poly = (out, lay, r) => { E(out, 'POLYLINE', lay, 66, '1', 70, '1', 10, 0, 20, 0, 30, 0); for (const p of r) E(out, 'VERTEX', lay, 10, p[0], 20, p[1], 30, 0); out.push('0', 'SEQEND', '8', lay); };
+  const poly = (out, lay, r, cl = true) => { E(out, 'POLYLINE', lay, 66, '1', 70, cl ? '1' : '0', 10, 0, 20, 0, 30, 0); for (const p of r) E(out, 'VERTEX', lay, 10, p[0], 20, p[1], 30, 0); out.push('0', 'SEQEND', '8', lay); };
   const ring = (out, lay, r) => r.circ ? circle(out, lay, r.circ.c, r.circ.r) : poly(out, lay, r);
   const arrow = (out, tip, toward) => { const u = unit(sub(toward, tip)), w = mul(left(u), AR / 6), b = add(tip, mul(u, AR)), p = [tip, add(b, w), sub(b, w)];
     E(out, 'SOLID', 'COTAS', 10, p[0][0], 20, p[0][1], 30, 0, 11, p[1][0], 21, p[1][1], 31, 0, 12, p[2][0], 22, p[2][1], 32, 0, 13, p[2][0], 23, p[2][1], 33, 0); };
-  const entity = (out, lay, s) => s.t === 'line' ? line(out, lay, s.a, s.b) : s.t === 'circle' ? circle(out, lay, s.c, s.r) : s.t === 'arc' ? arc(out, lay, s.c, s.r, s.a0, s.a0 + s.sw) : null;
+  const entity = (out, lay, s) => s.t === 'line' ? line(out, lay, s.a, s.b) : s.t === 'circle' ? circle(out, lay, s.c, s.r) : s.t === 'arc' ? arc(out, lay, s.c, s.r, s.a0, s.a0 + s.sw)
+    : s.t === 'spline' ? poly(out, lay, s.closed ? s.pts.slice(0, -1) : s.pts, s.closed) : null;   // R12 não tem SPLINE: vai tesselada
 
   const F = applyFeatures(sketch, solved, opts.vals || {}), prof = profIds(sketch);
   const reshaped = (sketch.feats || []).some(f => f.on !== false && ['fillet', 'chamfer', 'offset'].includes(f.t) && !F.errs.some(e => e.id === f.id));
@@ -1018,7 +1227,7 @@ export function drawingDXF(sketch, solved, opts = {}) {
 
   for (const d of opts.dims || []) {
     const S = (d.e || []).map(id => { try { return v.S(id); } catch { return null; } });
-    if (!S.length || S.some(x => !x)) continue;
+    if (!S.length || S.some(x => !x || x.t === 'spline')) continue;   // cota na spline (não nos pontos) não existe (§9.1)
     const m = relVal(v, d), val = m && Number.isFinite(m[0]) ? m[0] : null;
     const [a, b] = S, pre = d.t === 'radius' ? 'R' : d.t === 'diameter' ? '%%c' : '', suf = ['angle', 'arcangle'].includes(d.t) ? '%%d' : '';
     const label = d.txt != null ? String(d.txt) : val == null ? (d.name || '') : pre + fmt(val) + suf;
@@ -1056,7 +1265,7 @@ export function drawingDXF(sketch, solved, opts = {}) {
   }
   if (opts.rels) for (const k of sketch.cons || []) {
     let s; try { s = v.S((k.e || [])[0]); } catch { continue; }      // referência ausente: sem rótulo
-    const p = s.t === 'pt' ? s.p : s.t === 'line' ? mid(s.a, s.b) : s.t === 'arc' ? at(s, s.sw / 2) : add(s.c, [s.r, 0]);
+    const p = s.t === 'pt' ? s.p : s.t === 'line' ? mid(s.a, s.b) : s.t === 'arc' ? at(s, s.sw / 2) : s.t === 'spline' ? s.ctrl[0] : add(s.c, [s.r, 0]);
     text(ann, 'RESTRICOES', add(p, [H * 0.6, H * 0.6]), REL_TXT[k.t] || k.t, H * 0.7);
   }
 

@@ -52,7 +52,7 @@ const angOf=v=>Math.atan2(v[1],v[0]);
 const ccw=(a0,a1)=>{let s=a1-a0;while(s<=1e-12)s+=2*Math.PI;while(s>2*Math.PI)s-=2*Math.PI;return s};
 
 /* ---------- nomes ---------- */
-const TN={pt:'Ponto',line:'Linha',arc:'Arco',circle:'Círculo'};
+const TN={pt:'Ponto',line:'Linha',arc:'Arco',circle:'Círculo',spline:'Spline'};
 const RN={coincident:'Coincidente',horizontal:'Horizontal',vertical:'Vertical',parallel:'Paralela',perpendicular:'Perpendicular',tangent:'Tangente',
   concentric:'Concêntrica',equal:'Igual',symmetric:'Simétrica',midpoint:'Ponto médio',collinear:'Colinear',pointOn:'Ponto sobre entidade',fix:'Fixo'};
 const RI={coincident:'co',horizontal:'hz',vertical:'vt',parallel:'par',perpendicular:'perp',tangent:'tg',concentric:'conc',equal:'eqr',symmetric:'sym',midpoint:'mid',collinear:'col',pointOn:'onent',fix:'fix'};
@@ -69,9 +69,12 @@ const FEAT={
   fillet:{n:'Arredondamento',ic:'fillet',p:[['r','Raio','mm']],def:{r:'5'},ref:'Cantos (pontos); vazio = todos'},
   chamfer:{n:'Chanfro',ic:'chamfer',p:[['d','Distância','mm'],['d2','Distância 2 (vazio = igual)','mm']],def:{d:'5'},ref:'Cantos (pontos); vazio = todos'},
   offset:{n:'Offset de contorno',ic:'offset',p:[['d','Distância (+ fora, − dentro)','off']],def:{d:'2'},ref:'Entidades (vazio = contorno externo)'},
-  lpattern:{n:'Padrão linear',ic:'lpattern',p:[['n','Quantidade','un'],['dx','Passo X','pos'],['dy','Passo Y','pos']],def:{n:'3',dx:'100',dy:'0'},ref:'Recursos a repetir'},
+  /* lpattern: n/dx/dy antigos ficam nos índices D1–D3 (equações gravadas continuam valendo); os novos ganham nomes D1… em f.names ao criar */
+  lpattern:{n:'Padrão linear',ic:'lpattern',p:[['n','Quantidade','un'],['dx','Passo X','pos'],['dy','Passo Y','pos'],['n1','Direção 1: instâncias','un'],['d1','Direção 1: espaçamento','pos'],['ang1','Direção 1: ângulo','ang0'],
+    ['n2','Direção 2: instâncias','un'],['d2','Direção 2: espaçamento','pos'],['ang2','Direção 2: ângulo (vazio = perpendicular)','ang0'],['total','Distância total (0/1)','pos'],['seed','Só a semente na direção 2 (0/1)','pos']],
+    def:{n1:'3',d1:'100',ang1:'0',n2:'1',d2:'100'},names:{n1:'D1',d1:'D2',ang1:'D3',n2:'D4',d2:'D5',ang2:'D6',total:'D7',seed:'D8'},ref:'Recursos a repetir'},
   cpattern:{n:'Padrão circular',ic:'cpattern',p:[['n','Quantidade','un'],['cx','X do centro','pos'],['cy','Y do centro','pos'],['ang','Ângulo total','deg']],def:{n:'4',cx:'100',cy:'100',ang:'360'},pos:['cx','cy'],ref:'Recursos a repetir'},
-  mirror:{n:'Espelhar',ic:'mirror',p:[],def:{},ref:'1º: linha de espelho; depois os recursos'}
+  mirror:{n:'Espelhar',ic:'mirror',p:[['am','Modo (0 linha, 1 horizontal, 2 vertical, 3 ponto)','pos'],['ax','X do eixo / centro','pos'],['ay','Y do eixo / centro','pos']],def:{},ref:'1º: linha de espelho; depois os recursos'}
 };
 
 /* ---------- modelo: contexto (o editor usa ST; rebuildPart usa um contexto próprio) ---------- */
@@ -79,9 +82,14 @@ const FEAT={
 const ORG='o0',noOrg=a=>a&&Array.isArray(a.ids)?{...a,ids:a.ids.filter(x=>x!==ORG)}:a;
 function normSketch(s){s=s&&typeof s==='object'?s:{};s.v=1;s.name=String(s.name||'Esboço1').slice(0,LIM.name);
   for(const k of['ents','cons','dims','feats','groups','guides'])if(!Array.isArray(s[k]))s[k]=[];
-  for(const f of s.feats){if(!f.p||typeof f.p!=='object')f.p={};if(!Array.isArray(f.ref))f.ref=[]}
+  for(const f of s.feats){if(!f.p||typeof f.p!=='object')f.p={};if(!Array.isArray(f.ref))f.ref=[];syncNames(f)}
   if(!s.ents.some(e=>e.id===ORG))s.ents.unshift({id:ORG,t:'pt',x:0,y:0,aux:true});
   if(!s.cons.some(c=>c.t==='fix'&&c.e&&c.e[0]===ORG))s.cons.unshift({id:'k'+ORG,t:'fix',e:[ORG]});return s}
+/* names só das chaves presentes em p (o store recusa nome órfão); a chave que volta recupera o nome padrão ou o próximo D-n livre */
+function syncNames(f){if(!f.names||typeof f.names!=='object')return;const def=FEAT[f.t]&&FEAT[f.t].names||{},nm={};
+  for(const k in f.names)if(Object.hasOwn(f.p,k))nm[k]=f.names[k];
+  for(const k in f.p)if(!nm[k]&&def[k]){const used=new Set(Object.values(nm).map(v=>String(v).toLowerCase()));let v=def[k],i=1;while(used.has(v.toLowerCase()))v='D'+(i++);nm[k]=v}
+  f.names=nm}
 function reindex(C=ST){C.emap=new Map(C.sk.ents.map(e=>[e.id,e]));C.fmap=new Map(C.sk.feats.map(f=>[f.id,f]))}
 const ent=(id,C=ST)=>C.emap.get(id);
 const pos=(id,C=ST)=>{const e=C.emap.get(id);return e&&e.t==='pt'?[+e.x,+e.y]:null};
@@ -89,13 +97,15 @@ function arcG(e,C=ST){const c=pos(e.c,C),a=pos(e.a,C),b=pos(e.b,C);if(!c||!a||!b
   const r=V.dist(c,a),a0=angOf(V.sub(a,c)),a1=angOf(V.sub(b,c));return{c,a,b,r,a0,a1,sw:ccw(a0,a1)}}
 function refPt(id,C=ST){const e=ent(id,C);if(!e)return null;if(e.t==='pt')return pos(id,C);
   if(e.t==='line'){const a=pos(e.a,C),b=pos(e.b,C);return a&&b?V.mid(a,b):null}
+  if(e.t==='spline'){const q=e.p.map(id=>pos(id,C));return q.every(Boolean)?[q.reduce((t,v)=>t+v[0],0)/q.length,q.reduce((t,v)=>t+v[1],0)/q.length]:null}   // = alvo do drag.id no solver (média dos nós)
   return pos(e.c,C)}
 function entMid(e,C=ST){try{switch(e.t){
   case 'pt':return pos(e.id,C);
   case 'line':return V.mid(pos(e.a,C),pos(e.b,C));
   case 'circle':{const c=pos(e.c,C);return[c[0]+e.r*.7071,c[1]+e.r*.7071]}
-  case 'arc':{const g=arcG(e,C),m=g.a0+g.sw/2;return[g.c[0]+g.r*Math.cos(m),g.c[1]+g.r*Math.sin(m)]}}}catch(x){}return null}
-const entPts=e=>e.t==='line'?[e.a,e.b]:e.t==='arc'?[e.c,e.a,e.b]:e.t==='circle'?[e.c]:[];
+  case 'arc':{const g=arcG(e,C),m=g.a0+g.sw/2;return[g.c[0]+g.r*Math.cos(m),g.c[1]+g.r*Math.sin(m)]}
+  case 'spline':{const q=G.shape(C.sk,null,e.id).pts;return q[Math.floor(q.length/2)]}}}catch(x){}return null}
+const entPts=e=>e.t==='line'?[e.a,e.b]:e.t==='arc'?[e.c,e.a,e.b]:e.t==='circle'?[e.c]:e.t==='spline'?e.p:[];
 const entOk=(e,C=ST)=>e.t==='pt'?Number.isFinite(+e.x)&&Number.isFinite(+e.y):entPts(e).every(p=>pos(p,C));
 const lineDir=(e,C=ST)=>V.sub(pos(e.b,C),pos(e.a,C));
 const skName=(C=ST)=>C.sk.name||'Esboço1';
@@ -128,7 +138,7 @@ function dimList(C=ST){
   for(const d of C.sk.dims)out.push({key:d.id,name:d.name+'@'+skName(C),short:d.name,expr:String(d.expr??''),driven:!!d.driven,unit:dimUnit(d),src:'dim',d});
   for(const f of C.sk.feats){const def=FEAT[f.t];if(!def)continue;
     def.p.forEach(([k,l,u],i)=>{const ex=f.p[k];if(ex==null||String(ex).trim()==='')return;
-      const sn=f.names&&typeof f.names[k]==='string'&&f.names[k]?f.names[k]:`D${i+1}`;out.push({key:`f:${f.id}:${k}`,name:`${sn}@${f.name}`,short:sn,expr:String(ex),driven:false,unit:u,src:'feat',f,pk:k,label:l})})}
+      const sn=f.names&&typeof f.names[k]==='string'&&f.names[k]?f.names[k]:`D${i+1}`;out.push({key:`f:${f.id}:${k}`,name:`${sn}@${f.name}`,short:sn,expr:String(ex),driven:false,unit:u==='ang0'?'pos':u,du:u==='ang0'?'deg':u,src:'feat',f,pk:k,label:l})})}   // ang0: ângulo que aceita 0 (o avaliador só tem 'deg' em (0, 360])
   return out}
 const dlBy=(k,C=ST)=>(C.dl||[]).find(x=>x.key===k);
 function setExpr(k,expr,C=ST){const x=dlBy(k,C);if(!x)return;if(x.src==='dim')x.d.expr=expr;else x.f.p[x.pk]=expr;x.expr=expr}
@@ -241,7 +251,7 @@ cpattern:'<circle class="d" cx="12" cy="12" r="7"/><circle class="k" cx="12" cy=
 move:'<path class="k" d="M12 4v16M4 12h16"/><path class="b" d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
 rel:'<path class="k" d="M3 20L14 6"/><path class="k" d="M10 20h11"/><rect class="f" x="15" y="2" width="7" height="7"/><path class="g" d="M16.5 5.5l1.5 1.5 3-3"/>',
 addrel:'<path class="k" d="M5 19h14M12 19V5"/><path class="g" d="M15 8h6M18 5v6"/>',
-fully:'<rect class="k" x="3" y="5" width="13" height="13"/><circle class="fg" cx="17" cy="17" r="5"/><path d="M14.6 17l1.7 1.7 3-3.2" stroke="#fff" stroke-width="1.8" fill="none"/>',
+fully:'<rect class="k" x="3" y="5" width="13" height="13"/><circle class="fg" cx="17" cy="17" r="5"/><path class="w" d="M14.6 17l1.7 1.7 3-3.2"/>',
 repair:'<path class="k" d="M14 6a4 4 0 0 0-5 5L3 17l3 3 6-6a4 4 0 0 0 5-5l-2.5 2.5-2.2-.6-.6-2.2z"/><circle class="fr" cx="19" cy="19" r="3"/>',
 snap:'<path class="k" d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path class="r" d="M6 4h4M14 4h4"/>',
 eq:'<path class="k" d="M18 5H6l6 7-6 7h12"/>',
@@ -257,8 +267,8 @@ pocket:'<rect class="k" x="3" y="5" width="18" height="14"/><rect class="b" x="7
 blind:'<path class="k" d="M3 7h18v10H3z"/><path class="b" d="M9 7v6h6V7"/><path class="b" d="M9 13l3 2 3-2"/>',
 measure:'<path class="k" d="M3 15l12-12 6 6L9 21z"/><path class="b" d="M7 11l2 2M10 8l2 2M13 5l2 2"/>',
 area:'<path class="k" d="M4 19V6l7-3 9 6v10z"/><path class="b" d="M4 12l16-3M4 16l16-3" style="stroke-width:1.1"/>',
-check:'<path class="k" d="M4 18V6h10l6 6v6z"/><circle class="fg" cx="17" cy="17" r="5"/><path d="M14.6 17l1.7 1.7 3-3.2" stroke="#fff" stroke-width="1.8" fill="none"/>',
-variant:'<rect class="k" x="6" y="3" width="13" height="10"/><rect class="k" x="4" y="7" width="13" height="10" style="fill:#fff"/><rect class="b" x="2" y="11" width="13" height="10" style="fill:#fff"/>',
+check:'<path class="k" d="M4 18V6h10l6 6v6z"/><circle class="fg" cx="17" cy="17" r="5"/><path class="w" d="M14.6 17l1.7 1.7 3-3.2"/>',
+variant:'<rect class="k" x="6" y="3" width="13" height="10"/><rect class="k bg" x="4" y="7" width="13" height="10"/><rect class="b bg" x="2" y="11" width="13" height="10"/>',
 genv:'<rect class="k" x="3" y="4" width="10" height="8"/><path class="b" d="M13 8h4M17 4v16M17 4h4M17 12h4M17 20h4"/>',
 updv:'<rect class="k" x="3" y="6" width="12" height="12"/><path class="b" d="M21 12a5 5 0 1 1-1.5-3.5M21 6v3h-3"/>',
 tree:'<path class="k" d="M5 4v16M5 8h6M5 14h6M5 20h6"/><rect class="b" x="12" y="5" width="8" height="5"/><rect class="b" x="12" y="12" width="8" height="5"/>',
@@ -298,7 +308,10 @@ zoomIn:'<circle class="k" cx="10" cy="10" r="6"/><path class="k" d="M15 15l5 5"/
 zoomOut:'<circle class="k" cx="10" cy="10" r="6"/><path class="k" d="M15 15l5 5"/><path class="b" d="M7 10h6"/>',
 del:'<path class="r" d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',
 midline:'<path class="k" d="M3 19L21 5"/><circle class="pt" cx="12" cy="12" r="2.4"/>',
-search:'<circle class="k" cx="10" cy="10" r="6"/><path class="k" d="M15 15l5 5"/>'
+search:'<circle class="k" cx="10" cy="10" r="6"/><path class="k" d="M15 15l5 5"/>',
+spline:'<path class="k" d="M3 18C6 6 10 6 12 12s6 6 9-6"/><circle class="pt" cx="3" cy="18" r="2"/><circle class="pt" cx="12" cy="12" r="2"/><circle class="pt" cx="21" cy="6" r="2"/>',
+spl2l:'<path class="d" d="M3 18C6 6 10 6 12 12s6 6 9-6"/><path class="k" d="M3 18L7 9l5 3 4 5 5-11"/><circle class="pt" cx="7" cy="9" r="1.6"/><circle class="pt" cx="16" cy="17" r="1.6"/>',
+dynmirror:'<path class="d" d="M12 2v20"/><path class="k" d="M9 7L4 17h5z"/><path class="b" d="M15 7l5 10h-5z"/><path class="g" d="M18 1l-2.5 3.5h3L16 8"/>'
 };
 I.lib=I.folder;
 const ic=(n,s)=>`<svg class="pe-ic" viewBox="0 0 24 24"${s?` style="width:${s}px;height:${s}px"`:''} aria-hidden="true">${I[n]||''}</svg>`;
@@ -312,7 +325,7 @@ const CMD={
   rect:['Retângulo de canto','rect','tool'],rectc:['Retângulo centralizado','rect','tool'],rect3:['Retângulo de 3 pontos','rect','tool'],parallelogram:['Paralelogramo','rect','tool'],
   slot:['Ranhura reta','slot','tool'],slotc:['Ranhura reta pelo centro','slot','tool'],slota:['Ranhura em arco de 3 pontos','slot','tool'],
   circle:['Círculo','circle','tool'],circlep:['Círculo perimetral','circle','tool'],
-  arcc:['Arco por centro e pontos','arc3','tool'],arct:['Arco tangente','arc3','tool'],arc3:['Arco de 3 pontos','arc3','tool'],point:['Ponto','point','tool'],
+  arcc:['Arco por centro e pontos','arc3','tool'],arct:['Arco tangente','arc3','tool'],arc3:['Arco de 3 pontos','arc3','tool'],point:['Ponto','point','tool'],spline:['Spline','spline','tool'],spl2l:['Spline em linhas','spl2l','tool'],dynmirror:['Espelho dinâmico','dynmirror'],fit2:['Ajustar à tela (2º atalho)','fit'],
   sfillet:['Filete de esboço','fillet','tool'],schamfer:['Chanfro de esboço','chamfer','tool'],construct:['Geometria de construção','construct','tool'],
   trim:['Aparar inteligente','trim','tool'],trimn:['Aparar até o mais próximo','trim','tool'],extend:['Estender entidades','trim','tool'],
   convert:['Converter entidades','convert'],soffset:['Offset de entidades','offset','tool'],smirror:['Espelhar entidades','mirror','tool'],
@@ -329,16 +342,16 @@ const CMD={
   measure:['Medir','measure','tool'],area:['Propriedades da peça','area'],check:['Verificar contorno','check'],recognize:['Reconhecer retas e arcos','convert'],
   variant:['Tabela de variantes','variant'],genv:['Gerar variantes','genv'],updv:['Atualizar variantes','updv'],save:['Salvar peça','save'],rebuild:['Reconstruir','rebuild'],
   undo:['Desfazer','undo'],redo:['Refazer','redo'],delete:['Excluir seleção','del'],selall:['Selecionar tudo','select'],dup:['Duplicar seleção','move'],
-  discard:['Descartar alterações','xx'],close:['Fechar editor','xx'],options:['Opções','gear'],
+  discard:['Descartar alterações','xx'],close:['Fechar editor','xx'],options:['Configurações','gear'],
   'ptab:tree':['Árvore de recursos','tree'],'ptab:pm':['Propriedades','pm'],'ptab:cfg':['Configurações (variantes)','cfg'],toggleRight:['Painel do produto','pm'],
   'ang:deg':['Unidade angular: graus','gear'],'ang:rad':['Unidade angular: radianos','gear']
 };
 const TABS=[
  ['esboco','Esboço',[
    {big:['exit','dim']},
-   {grid:[['line',['line','cline','midline']],['rect',['rect','rectc','rect3','parallelogram']],['slot',['slot','slotc','slota']],['circle',['circle','circlep']],['arc3',['arcc','arct','arc3']],['point'],['cline'],['sfillet',['sfillet','schamfer']],['construct']]},
+   {grid:[['line',['line','cline','midline']],['rect',['rect','rectc','rect3','parallelogram']],['slot',['slot','slotc','slota']],['circle',['circle','circlep']],['arc3',['arcc','arct','arc3']],['spline'],['point'],['cline'],['sfillet',['sfillet','schamfer']],['construct']]},
    {list:[['trim',['trim','trimn','extend']],['convert'],['soffset',['soffset','sfitarc','sreduce']]]},
-   {list:[['smirror'],['slpattern',['slpattern','scpattern']],['move',['move','copy','rotate','scale','stretch']]]},
+   {list:[['smirror'],['dynmirror'],['slpattern',['slpattern','scpattern']],['move',['move','copy','rotate','scale','stretch']]]},
    {list:[['rel'],['repair'],['snap',['snap:end','snap:mid','snap:center','snap:inter','snap:tan','snap:grid','snap:guide']]]},
    {big:['fully','eq']}]],
  ['cotas','Cotas e relações',[
@@ -352,11 +365,21 @@ const MENUS=[
  ['Arquivo',['save','exportdxf','libsave','exit','discard','close']],
  ['Editar',['undo','redo','copyc','pastec','delete','selall','dup','construct','rebuild']],
  ['Exibir',['fit','normal','zoomin','zoomout','zoomsel','zoomarea','pan','showrel','showdim','dimname','grid','dark']],
- ['Inserir',['line','cline','midline','rect','rectc','rect3','parallelogram','slot','slotc','slota','circle','circlep','arcc','arct','arc3','point','dim','f:hole','f:holeRow','f:holeCirc','f:slot','f:pocket','f:blind','f:fillet','f:chamfer','f:offset','f:lpattern','f:cpattern','f:mirror']],
- ['Ferramentas',['node','dim','hdim','vdim','arcdim','addrel','rel','fully','repair','trim','trimn','extend','sfillet','schamfer','soffset','smirror','slpattern','scpattern','move','copy','rotate','scale','stretch','split','insnode','delnode','l2a','a2l','sfitarc','sreduce','chainsel','chaintan','convert','recognize','measure','area','check','eq','options']],
+ ['Inserir',['line','cline','midline','rect','rectc','rect3','parallelogram','slot','slotc','slota','circle','circlep','arcc','arct','arc3','spline','point','dim','f:hole','f:holeRow','f:holeCirc','f:slot','f:pocket','f:blind','f:fillet','f:chamfer','f:offset','f:lpattern','f:cpattern','f:mirror']],
+ ['Ferramentas',['node','dim','hdim','vdim','arcdim','addrel','rel','fully','repair','trim','trimn','extend','sfillet','schamfer','soffset','smirror','dynmirror','slpattern','scpattern','move','copy','rotate','scale','stretch','split','insnode','delnode','l2a','a2l','spl2l','sfitarc','sreduce','chainsel','chaintan','convert','recognize','measure','area','check','eq','options']],
  ['Janela',['ptab:tree','ptab:pm','ptab:cfg','ptab:lib','toggleRight','variant']]
 ];
-const KEYHINT='D cota · L linha · F/F4 enquadrar · F10 nó · setas 1 mm (Shift 10) · Ctrl+D duplicar · Ctrl+M espelhar · Ctrl+C/V · Del excluir · Esc seleção · Ctrl+Z / Ctrl+Y · Ctrl+B · Ctrl+S';
+/* atalhos (§9.5): padrão = os de sempre; o mapa do usuário fica em ST.cfg.keys. Esc, Del, Enter, espaço, setas e Ctrl+Shift+Z são fixos */
+const DEFKEYS={undo:'Ctrl+Z',redo:'Ctrl+Y',save:'Ctrl+S',rebuild:'Ctrl+B',selall:'Ctrl+A',dup:'Ctrl+D',smirror:'Ctrl+M',copyc:'Ctrl+C',pastec:'Ctrl+V',eq:'Ctrl+E',fit:'F4',fit2:'F',line:'L',dim:'D',spline:'S',node:'F10'};
+const KEY_RE=/^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|Ctrl\+[A-Z])$/,KEY_RES=new Set(['Ctrl+W','Ctrl+T','Ctrl+N','Ctrl+R','Ctrl+L','Ctrl+P','F5','F11','F12']);
+const KEY_FIX=new Set(['Escape','Delete','Backspace','Tab','Enter','Espaço','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']);
+function keyErr(k){if(typeof k!=='string')return 'Tecla inválida.';if(KEY_RES.has(k)||KEY_FIX.has(k)||/^Ctrl\+Shift\+/.test(k))return `${k} é reservada (navegador ou editor).`;return KEY_RE.test(k)?'':'Use letra, dígito, F1–F12 ou Ctrl+letra.'}
+const keyMap=()=>ST.cfg?ST.cfg.keys:DEFKEYS;
+const keyOf=id=>id==='delete'?'Del':keyMap()[id]||'';
+const cmdByKey=k=>{const m=keyMap();return Object.keys(m).find(id=>m[id]===k)};
+function evKey(e){const k=e.key||'';if(e.ctrlKey||e.metaKey)return(e.shiftKey?'Ctrl+Shift+':'Ctrl+')+(k.length===1?k.toUpperCase():k);
+  if(k===' ')return 'Espaço';return k.length===1?k.toUpperCase():k}
+function keyHint(){const k=id=>keyOf(id)||'—';return `${k('dim')} cota · ${k('line')} linha · ${k('spline')} spline · ${k('fit2')}/${k('fit')} enquadrar · ${k('node')} nó · setas 1 mm (Shift 10) · ${k('dup')} duplicar · ${k('smirror')} espelhar · ${k('copyc')}/${k('pastec')} · Del excluir · Esc seleção · ${k('undo')} / ${k('redo')} · ${k('rebuild')} · ${k('save')} · Enter/espaço repete o último comando`}
 const PROMPT={
   line:'Linha: clique o ponto inicial e os seguintes; duplo clique, botão direito ou Esc encerra. Relações inferidas aparecem tracejadas.',
   cline:'Linha de centro: clique dois pontos.',midline:'Linha do ponto médio: clique o ponto médio e depois uma ponta.',
@@ -366,21 +389,23 @@ const PROMPT={
   arcc:'Arco por centro: centro, início e fim (anti-horário).',arct:'Arco tangente: clique a ponta de uma linha ou arco e depois o fim.',arc3:'Arco de 3 pontos: início, fim e um ponto do arco.',
   point:'Ponto: clique para posicionar.',sfillet:'Filete: clique no canto (ponto comum a duas entidades). Raio no painel.',schamfer:'Chanfro: clique no canto. Distância no painel.',
   construct:'Geometria de construção: clique entidades para alternar construção.',trim:'Aparar inteligente: arraste um traço sobre os trechos a remover (clique simples apara o trecho clicado).',trimn:'Aparar até o mais próximo: clique no trecho a remover.',extend:'Estender: clique perto da ponta a estender.',
-  soffset:'Offset: selecione as entidades, informe a distância e clique Aplicar.',smirror:'Espelhar: selecione as entidades e clique na linha de espelho.',
-  slpattern:'Padrão linear: selecione as entidades, informe quantidade e passo e clique Aplicar.',scpattern:'Padrão circular: selecione as entidades e clique no centro.',
+  soffset:'Offset: selecione as entidades, informe a distância e clique Aplicar.',smirror:'Espelhar: selecione as entidades. Modo Linha: clique na linha de espelho; Horizontal/Vertical/Ponto: clique o ponto, ou escolha Origem/Centro e clique Aplicar.',
+  slpattern:'Padrão linear: selecione as entidades (clique), ajuste as direções no painel; na prévia, clique na marca de uma instância para pulá-la; Aplicar.',scpattern:'Padrão circular: selecione as entidades e clique no centro.',
   move:'Mover: selecione as entidades, clique o ponto base e o destino.',copy:'Copiar: selecione, clique o ponto base e o destino.',rotate:'Girar: selecione e clique o centro; ângulo no painel.',scale:'Escalar: selecione e clique o centro; fator no painel.',stretch:'Esticar: selecione, clique o ponto base e o destino.',
   split:'Dividir: clique na entidade onde dividir.',insnode:'Inserir nó: clique na entidade.',delnode:'Excluir nó: clique no ponto.',l2a:'Linha em arco: clique na linha.',
   sfitarc:'Converter em arco: selecione os segmentos encadeados (botão direito › Selecionar cadeia tangente; Alt + duplo clique), informe o desvio máximo e clique Aplicar.',
-  sreduce:'Reduzir nós: selecione as linhas encadeadas (nenhuma = peça toda), informe a tolerância e clique Aplicar.',a2l:'Arco em linha: clique no arco.',
+  sreduce:'Reduzir nós: selecione as linhas encadeadas (nenhuma = peça toda), escolha o modo e clique Aplicar.',a2l:'Arco em linha: clique no arco.',
   dim:'Cota inteligente: clique uma ou duas entidades e depois onde pôr o texto. Se a geometria já estiver definida, a cota pode entrar como acionada.',
   hdim:'Cota horizontal: clique dois pontos (ou uma linha) e depois a posição.',vdim:'Cota vertical: clique dois pontos (ou uma linha) e depois a posição.',arcdim:'Cota de comprimento de arco: clique o arco e depois a posição.',
+  spline:'Spline: clique os pontos; Enter, duplo clique ou botão direito termina; clique no 1º ponto fecha; Esc cancela.',spl2l:'Spline em linhas: clique na spline.',
   measure:'Medir: selecione uma ou duas entidades.',pan:'Mão: arraste para mover a vista.',node:'Ferramenta Nó: arraste nós livres; duplo clique numa linha/arco insere nó; Del exclui o nó selecionado.',zoomarea:'Zoom por área: arraste um retângulo.'
 };
 const IDLE='Selecione entidades ou cotas. Duplo clique numa cota abre Modificar: digite um número ou “=” e uma equação.';
-const TOOLPM={sfillet:[['r','Raio','mm']],schamfer:[['cd','Distância','mm']],soffset:[['off','Distância (+ fora, − dentro)','mm']],sfitarc:[['ftol','Desvio máximo','mm']],sreduce:[['rtol','Tolerância','mm']],
-  slpattern:[['n','Quantidade','un'],['dx','Passo X','mm'],['dy','Passo Y','mm']],scpattern:[['cn','Quantidade','un'],['ang','Ângulo total','graus']],
+const TOOLPM={sfillet:[['r','Raio','mm']],schamfer:[['cd','Distância','mm']],soffset:[['off','Distância (+ fora, − dentro)','mm']],sfitarc:[['ftol','Desvio máximo','mm']],sreduce:[],
+  slpattern:[],scpattern:[['cn','Quantidade','un'],['ang','Ângulo total','graus']],
   rotate:[['rot','Ângulo','graus']],scale:[['k','Fator','×']],copy:[],move:[],stretch:[],smirror:[]};
 const APPLY=['soffset','slpattern','sfitarc','sreduce'];   // ferramentas de seleção que terminam com o botão Aplicar
+const NOREP=new Set(['select','pan','zoomarea','node','measure']);   // não entram no Repetir
 const SELTOOLS=['sfitarc','sreduce','soffset','smirror','slpattern','scpattern','move','copy','rotate','scale','stretch'];
 
 /* ---------- esqueleto da tela ---------- */
@@ -388,7 +413,7 @@ function skeleton(){return `<div id="pe" class="pe-app">
  <div class="pe-menubar">
   <div class="pe-brand"><i></i>Editor de Peças</div>
   <nav class="pe-menus" data-r="menus">${MENUS.map(([n],i)=>`<button type="button" data-menu="${i}" aria-haspopup="menu">${esc(n)}</button>`).join('')}</nav>
-  <div class="pe-qa" data-r="qa">${[['save','Salvar (Ctrl+S)'],['undo','Desfazer (Ctrl+Z)'],['redo','Refazer (Ctrl+Y)'],['rebuild','Reconstruir (Ctrl+B)'],['eq','Equações'],['options','Opções']].map(([c,t])=>`<button type="button" data-cmd="${c}" title="${t}" aria-label="${t}">${ic(CMD[c][1],17)}</button>`).join('')}</div>
+  <div class="pe-qa" data-r="qa">${[['save','Salvar'],['undo','Desfazer'],['redo','Refazer'],['rebuild','Reconstruir'],['eq','Equações'],['options','Configurações']].map(([c,t])=>(t+=keyOf(c)?` (${keyOf(c)})`:'',`<button type="button" data-cmd="${c}" title="${t}" aria-label="${t}">${ic(CMD[c][1],17)}</button>`)).join('')}</div>
   <div class="pe-doctitle" data-r="title"></div>
   <label class="pe-srch">${ic('search',14)}<input data-r="srch" placeholder="Pesquisar comandos" aria-label="Pesquisar comandos" autocomplete="off" spellcheck="false"></label>
   <button type="button" class="pe-closeb" data-cmd="close">Fechar editor</button>
@@ -401,12 +426,13 @@ function skeleton(){return `<div id="pe" class="pe-app">
    <svg class="pe-cv" data-r="cv" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
    <div class="pe-rul pe-rulx" data-r="rulx" data-rul="h" title="Régua (mm): arraste para baixo para criar uma guia horizontal"></div><div class="pe-rul pe-ruly" data-r="ruly" data-rul="v" title="Régua (mm): arraste para a direita para criar uma guia vertical"></div><div class="pe-rulc" aria-hidden="true">mm</div>
    <div class="pe-crumb" data-r="crumb"></div>
+   <button type="button" class="pe-dynchip" data-r="dyn" data-cmd="dynmirror" title="Desligar o espelho dinâmico" hidden></button>
    <div class="pe-hud" data-r="hud"></div>
    <div class="pe-corner">
     <button type="button" data-cmd="exit" title="Sair do esboço (salvar)" aria-label="Sair do esboço (salvar)"><svg class="pe-ic" viewBox="0 0 24 24"><rect class="k" x="3" y="6" width="12" height="13"/><path class="g" d="M11 12l4 4 7-9"/></svg></button>
     <button type="button" data-cmd="discard" title="Descartar alterações do esboço" aria-label="Descartar alterações do esboço">${ic('xx')}</button>
    </div>
-   <svg class="pe-triad" width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><path d="M10 44H44" stroke="#d33a2c" stroke-width="2"/><path d="M44 44l-6-3v6z" fill="#d33a2c"/><path d="M10 44V10" stroke="#2f9446" stroke-width="2"/><path d="M10 10l-3 6h6z" fill="#2f9446"/><text x="46" y="40" font-size="10" fill="#d33a2c">X</text><text x="14" y="12" font-size="10" fill="#2f9446">Y</text></svg>
+   <svg class="pe-triad" width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><path class="tx" d="M10 44H44"/><path class="tfx" d="M44 44l-6-3v6z"/><path class="ty" d="M10 44V10"/><path class="tfy" d="M10 10l-3 6h6z"/><text class="tfx" x="46" y="40" font-size="10">X</text><text class="tfy" x="14" y="12" font-size="10">Y</text></svg>
    <div class="pe-ctx" data-r="ctx" hidden></div>
    <div class="pe-modify" data-r="modify" hidden>
     <div class="pe-mod-h" data-r="modHead">${ic('dim',14)}Modificar<span class="pe-sp"></span><button type="button" data-r="modClose" title="Fechar (restaura)" aria-label="Fechar (restaura)">✕</button></div>
@@ -475,7 +501,9 @@ function zoomSel(){const ids=new Set();for(const id of ST.sel){const e=ent(id);i
 
 /* ---------- desenho do canvas ---------- */
 const Yf=y=>-y;
-function entD(e,P=pos){
+const polyD=(q,cl)=>q&&q.length?'M'+q.map(p=>`${+p[0]} ${-p[1]}`).join('L')+(cl?'Z':''):'';
+function entD(e,P=pos,sk=ST.sk){
+  if(e.t==='spline'){try{const s=G.shape(sk,null,e.id);return polyD(s.pts,s.closed)}catch(x){return ''}}
   if(e.t==='line'){const a=P(e.a),b=P(e.b);if(!a||!b)return '';return `M${a[0]} ${Yf(a[1])}L${b[0]} ${Yf(b[1])}`}
   if(P!==pos&&e.t==='arc'){const c=P(e.c),a=P(e.a),b=P(e.b);if(!c||!a||!b)return '';const r=V.dist(c,a),sw=ccw(angOf(V.sub(a,c)),angOf(V.sub(b,c)));return `M${a[0]} ${-a[1]}A${r} ${r} 0 ${sw>Math.PI?1:0} 0 ${b[0]} ${-b[1]}`}
   if(e.t==='circle'){const c=P(e.c),r=+e.r;if(!c)return '';return `M${c[0]+r} ${Yf(c[1])}A${r} ${r} 0 1 0 ${c[0]-r} ${Yf(c[1])}A${r} ${r} 0 1 0 ${c[0]+r} ${Yf(c[1])}`}
@@ -494,7 +522,7 @@ function gridSVG(k){const vb=ST.vb;let g=ST.grid||10;while(g/k<8)g*=5;let s='';c
 function dimText(x){
   const d=x.src==='dim'?x.d:null,v=x.driven?ST.meas[x.key]:(Number.isFinite(dv(x.key))?dv(x.key):ST.meas[x.key]);
   let t;if(ST.showNames)t=x.short;else if(d&&d.t==='radius')t='R'+fmt(v);else if(d&&d.t==='diameter')t='Ø'+fmt(v);
-  else if(x.unit==='deg')t=fmt(v)+'°';else if(x.unit==='un')t=fmt(v,0)+' ×';else t=fmt(v);
+  else if(x.unit==='deg'||x.du==='deg')t=fmt(v)+'°';else if(x.unit==='un')t=fmt(v,0)+' ×';else t=fmt(v);
   if(x.driven)t='('+t+')';return{sig:!isLit(x.expr)&&!x.driven,txt:t}}
 function dimGeom(d){
   const at=Array.isArray(d.at)&&Number.isFinite(+d.at[0])&&Number.isFinite(+d.at[1])?[+d.at[0],+d.at[1]]:null;
@@ -552,15 +580,22 @@ function dimSVG(x,k){
   return `<g class="${cls}" data-dim="${esc(x.key)}">${body}</g>`}
 /* recursos: marca na posição e os parâmetros (clicáveis como cotas) */
 function featAnnSVG(k){let s='';const fs=11*k;
-  for(const f of ST.sk.feats){if(f.on===false)continue;const def=FEAT[f.t];if(!def)continue;let at=null;
-    if(def.pos){const x=dv(`f:${f.id}:${def.pos[0]}`),y=dv(`f:${f.id}:${def.pos[1]}`);if(Number.isFinite(x)&&Number.isFinite(y))at=[x,y]}
-    if(!at){const e=f.ref.map(id=>ent(id)).find(Boolean);if(e)at=entMid(e)}
+  for(const f of ST.sk.feats){if(f.on===false)continue;const def=FEAT[f.t];if(!def)continue;const at=featAt(f);
     if(!at)continue;const X=at[0],Yy=-at[1],sel=ST.sel.has(f.id);
     s+=`<g class="pe-fmark${sel?' pe-fsel':''}" data-feat="${esc(f.id)}"><path class="pe-dl" d="M${X-6*k} ${Yy}h${12*k}M${X} ${Yy-6*k}v${12*k}"/><text class="pe-ft" x="${X+8*k}" y="${Yy-6*k}" font-size="${fs}">${esc(f.name)}</text></g>`;
     (ST.dl||[]).filter(x=>x.src==='feat'&&x.f===f).forEach((x,i)=>{const t=dimText(x),lbl=`${t.sig?'<tspan class="pe-sigt">Σ </tspan>':''}${esc(x.short)} ${esc(x.label)}: ${esc(t.txt)}`;
       const ty=Yy+(i+1)*fs*1.35,tw=(x.short.length+x.label.length+t.txt.length+(t.sig?4:2))*fs*0.55;ST.anch[x.key]=[X+8*k+tw/2,ty];
       const err=!!derr(x.key);s+=`<g class="pe-dimg pe-fann${err?' pe-red':''}${ST.selDim===x.key?' pe-dsel':''}${ST.modKey===x.key?' pe-act':''}" data-dim="${esc(x.key)}"><rect class="pe-bg" x="${X+6*k}" y="${ty-fs*1.05}" width="${tw}" height="${fs*1.3}" rx="${2*k}"/><text class="pe-dt" x="${X+8*k}" y="${ty}" font-size="${fs}">${lbl}</text></g>`})}
   return s}
+/* posição do recurso: os parâmetros de posição (espelho em H/V/ponto: ax, ay) ou o meio da 1ª entidade de referência */
+const fpos=f=>FEAT[f.t].pos||(f.t==='mirror'&&dv(`f:${f.id}:am`)>0?['ax','ay']:null);
+function featAt(f){const P=fpos(f);if(P){const x=dv(`f:${f.id}:${P[0]}`),y=dv(`f:${f.id}:${P[1]}`);if(Number.isFinite(x)&&Number.isFinite(y))return[x,y]}
+  const e=(f.ref||[]).map(id=>ent(id)).find(Boolean);return e?entMid(e):null}
+/* espelho dinâmico ligado: eixo tracejado na tela inteira */
+function dynSVG(){const D=ST.dyn,vb=ST.vb;if(!D)return '';const l=D.axis&&ent(D.axis);let d='';
+  if(l&&l.t==='line'&&entOk(l)){const a=pos(l.a),u=V.unit(lineDir(l)),L=(vb.w+vb.h)*2;d=`M${a[0]-u[0]*L} ${-(a[1]-u[1]*L)}L${a[0]+u[0]*L} ${-(a[1]+u[1]*L)}`}
+  else if(D.mode==='h')d=`M${vb.x} ${-D.at[1]}H${vb.x+vb.w}`;else if(D.mode==='v')d=`M${D.at[0]} ${vb.y}V${vb.y+vb.h}`;
+  return d?`<path class="pe-dynax" d="${d}"/>`:''}
 function consSVG(k){let s='';const cnt=new Map(),sz=14*k;
   for(const c of ST.sk.cons){const ids=(c.e||[]).filter(id=>ent(id));if(!ids.length)continue;
     const anchor=ids.map(id=>ent(id)).find(e=>e.t!=='pt')||ent(ids[0]);const m=entMid(anchor);if(!m)continue;
@@ -585,10 +620,11 @@ function render(){
   if(ST.gdrag&&ST.gdrag.isNew){const vb=ST.vb,g=ST.gdrag;s+=`<path class="pe-guide" d="${g.o==='h'?`M${vb.x} ${-g.at}H${vb.x+vb.w}`:`M${g.at} ${vb.y}V${vb.y+vb.h}`}"/>`}
   if(ST.showRel)s+=consSVG(k);
   if(ST.showDim){s+=(ST.dl||[]).filter(x=>x.src==='dim').map(x=>dimSVG(x,k)).join('');s+=featAnnSVG(k)}
-  s+=previewSVG(k);s+=handlesSVG(k);
+  s+=dynSVG();s+=previewSVG(k);s+=instSVG(k);s+=handlesSVG(k);
   if(ST.box){const a=ST.box.a,b=ST.box.b;s+=`<rect class="pe-box" x="${Math.min(a[0],b[0])}" y="${-Math.max(a[1],b[1])}" width="${Math.abs(a[0]-b[0])}" height="${Math.abs(a[1]-b[1])}"/>`}
   for(const m of ST.marks||[])s+=`<circle class="pe-errmk" cx="${m[0]}" cy="${-m[1]}" r="${7*k}"><title>${esc(m[2])}</title></circle>`;
   const vb=ST.vb;cv.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`);cv.innerHTML=s;placeOverlays();renderRulers();
+  const dc=ST.R.dyn;if(dc){dc.hidden=!ST.dyn;dc.textContent=ST.dyn?`Espelho dinâmico ligado · ${ST.dyn.label} ✕`:''}
 }
 
 /* ---------- ferramentas de desenho ---------- */
@@ -596,7 +632,7 @@ const SHAPE={line:2,cline:2,midline:2,rect:2,rectc:2,rect3:3,parallelogram:3,slo
 const DRAW={parallelogram:'para',circlep:'circle3',arcc:'arc',slota:'slotarc',midline:'linemid'};
 /* argumentos de ops.draw (sketch.js): ponto já existente (snap) vai pelo id, o resto por coordenada */
 function drawArgs(t,clicks){const P=clicks.map(c=>c.id&&ent(c.id)&&ent(c.id).t==='pt'?c.id:c.p);
-  return{shape:DRAW[t]||t,pts:P,...(t==='arct'&&ST.draw.tan?{tan:ST.draw.tan}:{})}}
+  return{shape:DRAW[t]||t,pts:P,...(t==='arct'&&ST.draw.tan?{tan:ST.draw.tan}:{}),...(t==='spline'?{closed:!!ST.draw.closed}:{})}}
 function tangentAt(sn){if(!sn.id||!ent(sn.id)||ent(sn.id).t!=='pt')return null;
   const l=ST.sk.ents.find(e=>(e.t==='line'||e.t==='arc')&&!e.aux&&(e.a===sn.id||e.b===sn.id));return l?l.id:null}
 function nid(p){const all=new Set();for(const k of['ents','cons','dims','feats','groups','guides'])for(const x of ST.sk[k])all.add(x.id);
@@ -618,7 +654,18 @@ function commitDraw(t,clicks){settle();
         if(tt==='horizontal'||tt==='vertical')K(tt,[line.id]);
         else if((tt==='parallel'||tt==='perpendicular'||tt==='tangent')&&rf)K(tt,[line.id,rf]);
         else if(tt==='pointOn'&&rf&&end&&x.end==='b'&&ent(rf).t!=='pt'&&!(clicks[1].id||clicks[1].on))K('pointOn',[end.id,rf])}}catch(e){}}
-  reindex();rebuild();commit(b);refresh();return{created,end:cpt(clicks[clicks.length-1].p)}}
+  reindex();const ret={created,end:cpt(clicks[clicks.length-1].p)};if(ST.dyn)dynApply(created);
+  rebuild();commit(b);refresh();return ret}
+/* espelho dinâmico (§9.3): o que o ops.draw criou é espelhado no mesmo passo de desfazer. H/V criam o eixo de construção
+   no 1º desenho; depois ele é reaproveitado (modo linha), senão cada desenho ganharia um eixo próprio. */
+function dynApply(created){const D=ST.dyn,cs=created.filter(id=>ent(id)),cur=cs.filter(id=>ent(id).t!=='pt'),ids=cur.length?cur:cs;if(!ids.length)return;
+  const ax=D.axis&&ent(D.axis)&&ent(D.axis).t==='line'?D.axis:null;
+  let r;try{r=G.ops.mirror(ST.sk,ax?{ids,mode:'line',axis:ax,copy:true,rel:true}:{ids,mode:D.mode,at:D.at,copy:true,rel:true})}catch(e){r={err:errMsg(e)}}
+  if(!r||r.err||!r.sketch){toast('Espelho dinâmico: '+(r&&r.err||'não foi possível espelhar'));return}
+  const n=normSketch(r.sketch);if(n.ents.length>LIM.ents){toast(`Espelho dinâmico: limite de ${LIM.ents} entidades.`);return}
+  ST.sk=n;reindex();if(!ax&&D.mode!=='point'){const l=ent((r.created||[])[0]);if(l&&l.t==='line')D.axis=l.id}}
+function finishSpline(closed){const D=ST.draw;if(D.pts.length<(closed?3:2)){D.pts=[];render();return}ST.draw.closed=closed;const r=commitDraw('spline',D.pts);ST.draw.closed=false;
+  if(r){D.pts=[];setPrompt(PROMPT.spline)}render()}
 function snapAt(p,tgt){
   const el=tgt&&tgt.entEl,te=el&&ent(el.dataset.ent);
   if(te&&te.t==='pt')return{p:pos(te.id),id:te.id,kind:'end'};
@@ -638,6 +685,9 @@ function snapAt(p,tgt){
   return best||{p}}
 function nearPt(p,tgt){const el=tgt&&tgt.entEl,te=el&&ent(el.dataset.ent);if(te&&te.t==='pt')return te.id;
   let best=null,bd=10*pxmm();for(const e of ST.sk.ents)if(e.t==='pt'){const d=V.dist([+e.x,+e.y],p);if(d<bd){bd=d;best=e.id}}return best}
+/* hit-test do clique: ponto/nó dentro do raio do círculo de pega (6 px) vence a curva sob o cursor; empate = o desenhado por último (topo do SVG) */
+function pickPt(p,id){const e=ent(id);if(!e||e.t==='pt')return id;let best=id,bd=6*pxmm();
+  for(const q of ST.sk.ents)if(q.t==='pt'&&entOk(q)){const d=V.dist([+q.x,+q.y],p);if(d<=bd){bd=d;best=q.id}}return best}
 function previewSVG(k){
   const t=ST.tool,D=ST.draw,m=ST.mouse;let s='';
   if(ST.stroke&&ST.stroke.pts.length>1)s+=`<path class="pe-stroke" d="M${ST.stroke.pts.map(q=>q[0]+' '+(-q[1])).join('L')}"/>`;
@@ -646,17 +696,22 @@ function previewSVG(k){
   if(SHAPE[t]&&D.pts.length){const cl=[...D.pts,{p:m.p}];let drawn=false;
     /* prévia = o próprio ops.draw numa cópia (nada é gravado) */
     if(cl.length>=SHAPE[t]&&G.ops&&G.ops.draw){try{const r=G.ops.draw(ST.sk,drawArgs(t,cl));if(r&&!r.err&&r.sketch){const M=new Map(r.sketch.ents.map(e=>[e.id,e])),P=id=>{const e=M.get(id);return e?[+e.x,+e.y]:null};
-      for(const id of r.created||[]){const e=M.get(id);if(!e||e.t==='pt')continue;const d=entD(e,P);if(d){drawn=true;s+=`<path class="pe-prev${e.aux?' pe-aux':''}" d="${d}"/>`}}}}catch(e){}}
+      for(const id of r.created||[]){const e=M.get(id);if(!e||e.t==='pt')continue;const d=entD(e,P,r.sketch);if(d){drawn=true;s+=`<path class="pe-prev${e.aux?' pe-aux':''}" d="${d}"/>`}}}}catch(e){}}
     if(!drawn){const a=D.pts[D.pts.length-1].p;s+=`<path class="pe-prev pe-aux" d="M${a[0]} ${-a[1]}L${m.p[0]} ${-m.p[1]}"/>`}
     for(const x of ST.inf||[]){if(x==='horizontal')s+=`<path class="pe-inf" d="M${ST.vb.x} ${-m.p[1]}H${ST.vb.x+ST.vb.w}"/>`;if(x==='vertical')s+=`<path class="pe-inf" d="M${m.p[0]} ${ST.vb.y}V${ST.vb.y+ST.vb.h}"/>`}
     (ST.inf||[]).forEach((x,i)=>{if(!RI[x])return;const sz=14*k,X=m.p[0]+12*k+i*(sz+2*k),YY=-m.p[1]+10*k;s+=`<g class="pe-mk pe-infmk"><rect x="${X}" y="${YY}" width="${sz}" height="${sz}"/><g class="pe-ic" transform="translate(${X+sz*.1} ${YY+sz*.1}) scale(${sz*.8/24})">${I[RI[x]]}</g></g>`})}
+  if(t==='spline'&&D.pts.length){const n=D.pts.length,close=n>=3&&V.dist(m.p,D.pts[0].p)<8*k,pts=[...D.pts.map(c=>c.id&&ent(c.id)&&ent(c.id).t==='pt'?c.id:c.p),...(close?[]:[m.p])];let d='';
+    /* prévia = ops.draw numa cópia + shape (curva tesselada pelo sketch.js) */
+    if(pts.length>=2)try{const r=G.ops.draw(ST.sk,{shape:'spline',pts,closed:close});if(r&&!r.err&&r.sketch){const sid=(r.created||[]).find(id=>(r.sketch.ents.find(e=>e.id===id)||{}).t==='spline');const sh=sid&&G.shape(r.sketch,null,sid);if(sh)d=polyD(sh.pts,sh.closed)}}catch(e){}
+    s+=d?`<path class="pe-prev" d="${d}"/>`:`<path class="pe-prev pe-aux" d="${polyD([...D.pts.map(c=>c.p),m.p])}"/>`;
+    s+=D.pts.map((c,i)=>`<circle class="pe-sppt${i===0&&close?' pe-spc':''}" cx="${c.p[0]}" cy="${-c.p[1]}" r="${(i===0&&close?5:3)*k}"/>`).join('')}
   if(D.base)s+=`<path class="pe-prev pe-aux" d="M${D.base[0]} ${-D.base[1]}L${m.p[0]} ${-m.p[1]}"/>`;
   return s}
 function updInfer(){ST.inf=[];const t=ST.tool,D=ST.draw;if(!['line','cline'].includes(t)||D.pts.length!==1||!ST.mouse||typeof G.infer!=='function')return;
   try{const r=G.infer(ST.sk,null,D.pts[0].p,ST.mouse.p);ST.inf=[...new Set((Array.isArray(r)?r:[]).map(x=>x&&x.t).filter(x=>RN[x]&&x!=='coincident'))]}catch(e){}}
 
 /* ---------- operações da geometria (sketch.js ops) ---------- */
-const OPN={smartTrim:'Aparar inteligente',draw:'Desenho',trim:'Aparar',extend:'Estender',offset:'Offset',fillet:'Filete',chamfer:'Chanfro',mirror:'Espelhar',lpattern:'Padrão linear',cpattern:'Padrão circular',
+const OPN={splineToLines:'Spline em linhas',smartTrim:'Aparar inteligente',draw:'Desenho',trim:'Aparar',extend:'Estender',offset:'Offset',fillet:'Filete',chamfer:'Chanfro',mirror:'Espelhar',lpattern:'Padrão linear',cpattern:'Padrão circular',
   move:'Mover',copy:'Copiar',rotate:'Girar',scale:'Escalar',stretch:'Esticar',convert:'Converter entidades',split:'Dividir',insertNode:'Inserir nó',deleteNode:'Excluir nó',lineToArc:'Linha em arco',fitArc:'Converter em arco',reduceNodes:'Reduzir nós',arcToLine:'Arco em linha'};
 function runOp(name,args,okMsg){settle();
   const f=G.ops&&G.ops[name];if(typeof f!=='function'){toast(`${OPN[name]||name}: operação indisponível no módulo de geometria.`);return false}
@@ -670,6 +725,10 @@ function tp(k){const v=ST.tp[k];try{return evalNum(v)}catch(e){toast(`${k}: ${er
 const selEnts=()=>[...ST.sel].filter(id=>ent(id));
 function toolClick(p0,tgt){
   const t=ST.tool,D=ST.draw,entId=tgt.entEl?tgt.entEl.dataset.ent:null;
+  if(t==='spline'){const sn=snapAt(p0,tgt),n=D.pts.length;
+    if(n>=3&&(sn.id&&sn.id===D.pts[0].id||V.dist(sn.p,D.pts[0].p)<8*pxmm())){finishSpline(true);return}
+    if(n&&V.dist(D.pts[n-1].p,sn.p)<Math.max(1e-6,3*pxmm())){finishSpline(false);return}   // 2º clique do duplo clique termina
+    D.pts.push(sn);setPrompt(`Spline: ${D.pts.length} ponto(s) · Enter ou duplo clique termina · clique no 1º ponto fecha · Esc cancela.`);render();return}
   if(SHAPE[t]){const sn=snapAt(p0,tgt);
     if(t==='arct'&&!D.pts.length){const tan=tangentAt(sn);if(!tan)return toast('Arco tangente: clique na ponta de uma linha ou arco existente.');D.tan=tan}
     if(t==='line'&&D.pts.length&&V.dist(D.pts[D.pts.length-1].p,sn.p)<1e-6){endChain();return}   // 2º clique do duplo clique encerra a cadeia
@@ -686,16 +745,20 @@ function toolClick(p0,tgt){
       if(t==='l2a'&&e.t!=='line')return toast('Escolha uma linha.');if(t==='a2l'&&e.t!=='arc')return toast('Escolha um arco.');
       const op={trimn:'trim',extend:'extend',split:'split',insnode:'insertNode',l2a:'lineToArc',a2l:'arcToLine'}[t];
       runOp(op,op==='lineToArc'?{id:entId,h:V.dist(pos(e.a),pos(e.b))*0.15}:op==='arcToLine'?{id:entId}:{id:entId,at:p0});return}
+    case 'spl2l':{const e=entId&&ent(entId);if(!e||e.t!=='spline')return toast('Clique numa spline.');runOp('splineToLines',{id:entId},r=>`Spline convertida em ${(r.created||[]).filter(id=>(r.sketch.ents.find(x=>x.id===id)||{}).t==='line').length} linha(s).`);return}
     case 'delnode':{const id=nearPt(p0,tgt);if(!id)return toast('Clique num ponto.');runOp('deleteNode',{pt:id});return}
     case 'sfillet':case 'schamfer':{const id=nearPt(p0,tgt);if(!id)return toast('Clique no canto (ponto comum a duas entidades).');
       const v=tp(t==='sfillet'?'r':'cd');if(!(v>0))return toast('Informe um valor positivo no painel.');runOp(t==='sfillet'?'fillet':'chamfer',t==='sfillet'?{pt:id,r:v}:{pt:id,d:v});return}
     case 'dim':case 'hdim':case 'vdim':case 'arcdim':dimClick(p0,tgt);return;
   }
   if(SELTOOLS.includes(t)){
-    if(D.step==='sel'){if(entId){ST.sel.has(entId)?ST.sel.delete(entId):ST.sel.add(entId);renderPM({force:true});render()}return}
+    if(D.step==='sel'||APPLY.includes(t)){if(entId){ST.sel.has(entId)?ST.sel.delete(entId):ST.sel.add(entId);renderPM({force:true});render()}return}
     const ents=selEnts();if(!ents.length){D.step='sel';renderPM({force:true});return toast('Selecione as entidades primeiro.')}
     const p=snapAt(p0,tgt).p;
-    if(t==='smirror'){const e=entId&&ent(entId);if(!e||e.t!=='line')return toast('Clique na linha de espelho.');if(runOp('mirror',{ids:ents.filter(x=>x!==entId),axis:entId,copy:true}))setTool('select');return}
+    if(t==='smirror'){const M=ST.mir;let a;
+      if(M.mode==='line'){const e=entId&&ent(entId);if(!e||e.t!=='line')return toast('Clique na linha de espelho.');a={...mirArgs(ents.filter(x=>x!==entId)),axis:entId}}
+      else{if(M.at!=='click')return toast('Referência Origem/Centro: clique Aplicar no painel.');a=mirArgs(ents,p)}
+      if(runOp('mirror',a))setTool('select');return}
     if(t==='rotate'){const a=tp('rot');if(Number.isFinite(a)&&runOp('rotate',{ids:ents,cx:p[0],cy:p[1],ang:a}))setTool('select');return}
     if(t==='scale'){const f=tp('k');if(!(f>0))return toast('Fator deve ser positivo.');if(runOp('scale',{ids:ents,cx:p[0],cy:p[1],k:f}))setTool('select');return}
     if(t==='scpattern'){const n=tp('cn'),a=tp('ang');if(!(n>=2))return toast('Quantidade mínima 2.');if(runOp('cpattern',{ids:ents,cx:p[0],cy:p[1],n:Math.round(n),ang:a}))setTool('select');return}
@@ -703,10 +766,10 @@ function toolClick(p0,tgt){
       const dx=p[0]-D.base[0],dy=p[1]-D.base[1];D.base=null;const pts=[...new Set(ents.flatMap(id=>{const e=ent(id);return e.t==='pt'?[id]:entPts(e)}))];
       if(runOp(t,t==='stretch'?{pts,dx,dy}:{ids:ents,dx,dy}))setTool('select');return}
     return}
-  if(ST.featEdit){const f=ST.featEdit.f,def=FEAT[f.t];if(def.pos){const s=snapAt(p0,tgt).p;f.p[def.pos[0]]=num(r2(s[0]));f.p[def.pos[1]]=num(r2(s[1]));rebuild();refresh({force:true})}}
+  if(ST.featEdit){const f=ST.featEdit.f,P=fpos(f);if(P){const s=snapAt(p0,tgt).p;f.p[P[0]]=num(r2(s[0]));f.p[P[1]]=num(r2(s[1]));rebuild();refresh({force:true})}}
 }
 function toggleAux(ids){act(()=>{for(const id of ids){const e=ent(id);if(!e||e.t==='pt')continue;if(e.aux)delete e.aux;else e.aux=true}})}
-function endChain(){if(ST.tool==='line'||ST.draw.pts.length){ST.draw={pts:[],step:ST.draw.step};ST.inf=[];setPrompt(PROMPT[ST.tool]||IDLE);render()}}
+function endChain(){if(ST.tool==='spline'&&ST.draw.pts.length)return finishSpline(false);if(ST.tool==='line'||ST.draw.pts.length){ST.draw={pts:[],step:ST.draw.step};ST.inf=[];setPrompt(PROMPT[ST.tool]||IDLE);render()}}
 
 /* ---------- cotas: criação ---------- */
 const ptOf=id=>{const e=ent(id);return!e?null:e.t==='pt'?id:e.t==='circle'||e.t==='arc'?e.c:null};
@@ -792,14 +855,13 @@ function openFly(x,y,items,o={}){closeFly();const f=document.createElement('div'
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus()}
     else if(e.key==='Escape'){e.preventDefault();closeFly();o.back&&o.back.focus()}});
   if(o.focus){const b=f.querySelector('button:not([disabled])');b&&b.focus()}return f}
-const cmdItem=id=>({label:CMD[id][0],icon:CMD[id][1],on:isOn(id),run:()=>runCmd(id),key:KEYS[id]});
-const KEYS={undo:'Ctrl+Z',redo:'Ctrl+Y',save:'Ctrl+S',rebuild:'Ctrl+B',selall:'Ctrl+A',dup:'Ctrl+D',smirror:'Ctrl+M',copyc:'Ctrl+C',pastec:'Ctrl+V',delete:'Del',fit:'F4',line:'L',dim:'D',node:'F10',eq:'Ctrl+E'};
+const cmdItem=id=>({label:CMD[id][0],icon:CMD[id][1],on:isOn(id),run:()=>runCmd(id),key:keyOf(id)});
 function isOn(id){return ST.tool===id||id==='showdim'&&ST.showDim||id==='dimname'&&ST.showNames||id==='showrel'&&ST.showRel||id==='grid'&&ST.showGrid||id==='snap'&&ST.snapOn
-  ||id.startsWith('snap:')&&!!ST.snap[id.slice(5)]||id==='ang:'+ST.ang||id==='ptab:'+ST.ptab||id==='toggleRight'&&ST.rightOn||id==='dark'&&ST.dark}
+  ||id.startsWith('snap:')&&!!ST.snap[id.slice(5)]||id==='ang:'+ST.ang||id==='ptab:'+ST.ptab||id==='toggleRight'&&ST.rightOn||id==='dark'&&ST.dark||id==='dynmirror'&&!!ST.dyn}
 
 /* ---------- CommandManager ---------- */
 function renderTabs(){const R=ST.R;
-  R.tabs.innerHTML=TABS.filter(([id])=>!(ST.sheet&&id==='prod')).map(([id,n])=>`<button type="button" role="tab" aria-selected="${ST.tab===id}" data-tab="${id}">${esc(n)}</button>`).join('')+`<span class="pe-spacer"></span><span class="pe-hint" title="${esc(KEYHINT)}">${esc(KEYHINT)}</span>`;
+  R.tabs.innerHTML=TABS.filter(([id])=>!(ST.sheet&&id==='prod')).map(([id,n])=>`<button type="button" role="tab" aria-selected="${ST.tab===id}" data-tab="${id}">${esc(n)}</button>`).join('')+`<span class="pe-spacer"></span><span class="pe-hint" title="${esc(keyHint())}">${esc(keyHint())}</span>`;
   const tab=TABS.find(t=>t[0]===ST.tab)[2];
   const btn=(it,mode)=>{const[first,fly]=Array.isArray(it)?it:[it];const id=fly&&ST.face[first]||first,c=CMD[id],on=isOn(id)?' pe-on':'';
     const car=fly?`<button type="button" class="pe-car" data-fly="${esc(fly.join(','))}" data-face="${esc(first)}" aria-label="Mais opções de ${esc(CMD[first][0])}" title="Mais opções">▼</button>`:'';
@@ -811,7 +873,7 @@ function renderHud(){ST.R.hud.innerHTML=[['fit','Ajustar à tela (F)'],['zoomare
   .map(x=>x?`<button type="button" data-cmd="${x[0]}" title="${x[1]}" aria-label="${x[1]}" aria-pressed="${isOn(x[0])}" class="${isOn(x[0])?'pe-on':''}">${ic(CMD[x[0]][1],18)}</button>`:'<span class="pe-hsep"></span>').join('')}
 function setTool(id){
   if(ST.featEdit&&id!=='select')featCancel();
-  ST.prevTool=ST.tool!=='select'?ST.tool:ST.prevTool;ST.tool=id;ST.mouse=null;ST.inf=[];
+  ST.prevTool=ST.tool!=='select'?ST.tool:ST.prevTool;ST.tool=id;ST.mouse=null;ST.inf=[];ST.lpPick=0;ST.lpv=null;if(id==='sreduce')ST.redInfo=null;if(!NOREP.has(id)&&CMD[id]&&CMD[id][2]==='tool')ST.lastTool=id;
   ST.draw={pts:[],step:SELTOOLS.includes(id)&&!selEnts().length?'sel':'base'};
   if(['dim','hdim','vdim','arcdim'].includes(id))ST.sel=new Set();
   if(TOOLPM[id]||SELTOOLS.includes(id))ST.pmMode='tool';else if(id==='measure')ST.pmMode='measure';else if(ST.pmMode==='tool'||ST.pmMode==='measure')ST.pmMode=null;
@@ -824,11 +886,12 @@ const RUN={
   repair:()=>{ST.ptab='pm';clearSel();ST.pmMode='repair';refresh({force:true})},
   rel:()=>{ST.ptab='pm';clearSel();ST.pmMode='rels';refresh({force:true})},
   addrel:()=>{ST.ptab='pm';ST.pmMode=null;ST.selDim=null;ST.selCons=null;refresh({force:true});if(!selEnts().length)toast('Selecione uma ou mais entidades para ver as relações possíveis.')},
-  dark:()=>{ST.dark=!ST.dark;try{localStorage.setItem('pe-dark',ST.dark?'1':'0')}catch(e){}ST.R.root.classList.toggle('pe-dark',ST.dark);refresh();toast(ST.dark?'Modo escuro ligado.':'Modo escuro desligado.')},
+  dark:()=>{ST.dark=!ST.dark;saveCfg();ST.R.root.classList.toggle('pe-dark',ST.dark);refresh();toast(ST.dark?'Modo escuro ligado.':'Modo escuro desligado.')},
+  dynmirror:()=>dynMirror(),
   showdim:()=>{ST.showDim=!ST.showDim;refresh()},dimname:()=>{ST.showNames=!ST.showNames;refresh()},showrel:()=>{ST.showRel=!ST.showRel;refresh()},
-  grid:()=>{ST.showGrid=!ST.showGrid;ST.snap.grid=ST.showGrid;refresh();toast(ST.showGrid?`Grade de ${fmt(ST.grid)} mm visível; snap na grade ligado.`:'Grade oculta; snap na grade desligado.')},
-  snap:()=>{ST.snapOn=!ST.snapOn;refresh();toast(ST.snapOn?'Snaps ligados.':'Snaps desligados.')},
-  fit:()=>{fit();render()},normal:()=>{fit();render()},zoomin:()=>zoomBy(1/1.25),zoomout:()=>zoomBy(1.25),zoomsel:()=>zoomSel(),
+  grid:()=>{ST.showGrid=!ST.showGrid;ST.snap.grid=ST.showGrid;saveCfg();refresh();toast(ST.showGrid?`Grade de ${fmt(ST.grid)} mm visível; snap na grade ligado.`:'Grade oculta; snap na grade desligado.')},
+  snap:()=>{ST.snapOn=!ST.snapOn;saveCfg();refresh();toast(ST.snapOn?'Snaps ligados.':'Snaps desligados.')},
+  fit:()=>{fit();render()},fit2:()=>{fit();render()},normal:()=>{fit();render()},zoomin:()=>zoomBy(1/1.25),zoomout:()=>zoomBy(1.25),zoomsel:()=>zoomSel(),
   convert:()=>{const p=ST.part||{};runOp('convert',{rings:p.rings||[]},'Entidades da peça convertidas para o esboço.')},
   recognize:()=>recognize(),chainsel:()=>selChain(false),chaintan:()=>selChain(true),
   area:()=>{ST.ptab='pm';clearSel();ST.pmMode='props';refresh({force:true})},
@@ -846,7 +909,7 @@ const SHEET_OFF=new Set(['variant','genv','updv','applyall','ptab:cfg','ptab:lib
 function runCmd(id){closeFly();const c=CMD[id];if(!c||!cmdOk(id))return;
   if(c[2]==='tool')return setTool(id);
   if(id.startsWith('f:'))return newFeature(id.slice(2));
-  if(id.startsWith('snap:')){const k=id.slice(5);ST.snap[k]=!ST.snap[k];if(k==='grid')ST.showGrid=ST.snap.grid;ST.snapOn=true;refresh();return toast(`Snap “${c[0]}” ${ST.snap[k]?'ligado':'desligado'}.`)}
+  if(id.startsWith('snap:')){const k=id.slice(5);ST.snap[k]=!ST.snap[k];if(k==='grid')ST.showGrid=ST.snap.grid;ST.snapOn=true;saveCfg();refresh();return toast(`Snap “${c[0]}” ${ST.snap[k]?'ligado':'desligado'}.`)}
   if(id.startsWith('ptab:')){ST.ptab=id.slice(5);if(ST.ptab==='lib')loadLib();return renderPM({force:true})}
   if(id.startsWith('ang:'))return setAng(id.slice(4));
   if(RUN[id])return RUN[id]()}
@@ -871,12 +934,14 @@ function onDown(e){
   if(ST.tool==='trim'){ST.stroke={pts:[p],ent:tgt.entEl?tgt.entEl.dataset.ent:null};return}
   const hd=t.closest&&t.closest('[data-h]');if(hd&&ST.tool==='select'){const ids=selEnts(),box=selBox(ids);if(box){ST.hdrag={h:hd.dataset.h,mode:ST.hmode||'scale',box,start:p,ids,b:snap()};return}}
   if(t.closest&&t.closest('[data-guide]')&&['select','node'].includes(ST.tool)){const g=(ST.sk.guides||[]).find(x=>x.id===t.closest('[data-guide]').dataset.guide);if(g){ST.gdrag={id:g.id,o:g.o,at:g.at,b:snap()};return}}
-  if(ST.featEdit&&FEAT[ST.featEdit.f.t].pos&&!tgt.dimEl){toolClick(p,tgt);return}
-  if(ST.tool==='select'||ST.tool==='node'||ST.tool==='measure'||ST.featEdit&&!(FEAT[ST.featEdit.f.t].pos)){
+  if(ST.lpPick){const en=tgt.entEl&&ent(tgt.entEl.dataset.ent);if(!en||en.t!=='line')return toast('Clique numa linha para a direção (Esc cancela).');lpSetDir(ST.lpPick,en.id);return}
+  {const ie=t.closest&&t.closest('[data-inst]');if(ie){toggleSkip(ie.dataset.inst);return}}
+  if(ST.featEdit&&fpos(ST.featEdit.f)&&!tgt.dimEl){toolClick(p,tgt);return}
+  if(ST.tool==='select'||ST.tool==='node'||ST.tool==='measure'||ST.featEdit&&!fpos(ST.featEdit.f)){
     if(tgt.dimEl){ST.press={kind:'dim',key:tgt.dimEl.dataset.dim,p,x:e.clientX,y:e.clientY};return}
     if(tgt.conEl){ST.press={kind:'con',id:tgt.conEl.dataset.con,p,x:e.clientX,y:e.clientY};return}
     if(tgt.featEl){ST.press={kind:'feat',id:tgt.featEl.dataset.feat,p,x:e.clientX,y:e.clientY};return}
-    if(tgt.entEl){ST.press={kind:'ent',id:tgt.entEl.dataset.ent,p,x:e.clientX,y:e.clientY,add:e.ctrlKey||e.shiftKey||e.metaKey};return}
+    if(tgt.entEl){const pid=pickPt(p,tgt.entEl.dataset.ent);ST.press={kind:'ent',id:pid,p,x:e.clientX,y:e.clientY,add:e.ctrlKey||e.shiftKey||e.metaKey};return}
     ST.box={a:p,b:p,add:e.ctrlKey||e.shiftKey||e.metaKey,touch:e.altKey};return}
   if(tgt.dimEl&&ST.modKey&&ST.R.modIn.value.trim().startsWith('=')){clickDim(tgt.dimEl.dataset.dim);return}
   toolClick(p,tgt)}
@@ -944,7 +1009,7 @@ function onDbl(e){const t=e.target,d=t.closest&&t.closest('[data-dim]'),f=t.clos
   if(f){editFeature(f.dataset.feat);return}
   const en=t.closest&&t.closest('[data-ent]');if(e.altKey&&en&&ent(en.dataset.ent)){e.preventDefault();selChain(true,en.dataset.ent,toModel(e.clientX,e.clientY));return}
   if(ST.tool==='node'&&en&&ent(en.dataset.ent)&&ent(en.dataset.ent).t!=='pt'){runOp('insertNode',{id:en.dataset.ent,at:toModel(e.clientX,e.clientY)},'Nó inserido.');return}
-  if(ST.tool==='line')endChain()}
+  if(ST.tool==='line'||ST.tool==='spline')endChain()}
 function onCtx(e){e.preventDefault();const t=e.target;
   if(ST.draw.pts.length){endChain();return}
   const r=ST.R.root.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,d=t.closest&&t.closest('[data-dim]'),en=t.closest&&t.closest('[data-ent]');
@@ -956,7 +1021,8 @@ function onCtx(e){e.preventDefault();const t=e.target;
     const ids=selEnts(),items=relOptions(ids).map(t=>({label:RN[t],icon:RI[t],run:()=>addRel(t)}));
     items.push('-',{label:'Cota inteligente',icon:'dim',run:()=>{setTool('dim');ST.draw.picks=ids.slice(0,2);ST.sel=new Set(ST.draw.picks);setPrompt('Clique onde pôr a cota.');render()}});
     if(o.t!=='pt')items.push({label:o.aux?'Geometria normal':'Geometria de construção',icon:'construct',run:()=>toggleAux(ids)});
-    if(o.t!=='pt')items.push({label:'Dividir aqui',icon:'trim',run:()=>runOp('split',{id,at:toModel(e.clientX,e.clientY)})},{label:'Inserir nó aqui',icon:'point',run:()=>runOp('insertNode',{id,at:toModel(e.clientX,e.clientY)})});
+    if(o.t==='spline')items.push({label:'Inserir nó aqui',icon:'point',run:()=>runOp('insertNode',{id,at:toModel(e.clientX,e.clientY)},'Nó inserido na spline.')},{label:'Spline em linhas',icon:'spl2l',run:()=>runOp('splineToLines',{id})});
+    else if(o.t!=='pt')items.push({label:'Dividir aqui',icon:'trim',run:()=>runOp('split',{id,at:toModel(e.clientX,e.clientY)})},{label:'Inserir nó aqui',icon:'point',run:()=>runOp('insertNode',{id,at:toModel(e.clientX,e.clientY)})});
     if(o.t==='pt')items.push({label:'Excluir nó',icon:'point',run:()=>runOp('deleteNode',{pt:id})});
     if(o.t==='line')items.push({label:'Converter em arco',icon:'arc3',run:()=>runOp('lineToArc',{id,h:V.dist(pos(o.a),pos(o.b))*0.15})});
     if(o.t==='arc')items.push({label:'Converter em linha',icon:'line',run:()=>runOp('arcToLine',{id})});
@@ -967,8 +1033,8 @@ function onCtx(e){e.preventDefault();const t=e.target;
   openFly(x,y,['select','fit','zoomarea','selall','dim','line','rect','circle','eq','rebuild'].map(cmdItem))}
 
 /* ---------- relações ---------- */
-function kinds(ids){const k={pt:0,line:0,arc:0,circle:0,n:ids.length};for(const id of ids){const e=ent(id);if(e)k[e.t]++}return k}
-function relOptions(ids){const k=kinds(ids),c=k.arc+k.circle,o=[];
+function kinds(ids){const k={pt:0,line:0,arc:0,circle:0,spline:0,n:ids.length};for(const id of ids){const e=ent(id);if(e)k[e.t]++}return k}
+function relOptions(ids){const k=kinds(ids),c=k.arc+k.circle,o=[];if(k.spline)return o;   // o solver recusa relação na spline (§9.1): só nos pontos
   if(k.n===1&&k.line===1)o.push('horizontal','vertical');
   if(k.n===2&&k.pt===2)o.push('horizontal','vertical','coincident');
   if(k.n===2&&k.line===2)o.push('parallel','perpendicular','collinear','equal');
@@ -991,7 +1057,7 @@ function addRel(t,ids=selEnts()){if(!relOptions(ids).includes(t))return toast(`$
 function delCons(id){act(()=>{ST.sk.cons=ST.sk.cons.filter(c=>c.id!==id);if(ST.selCons===id)ST.selCons=null});toast('Relação excluída.')}
 function delSel(){
   if(ST.selDim)return deleteDim(ST.selDim);if(ST.selCons)return delCons(ST.selCons);ST.sel.delete(ORG);
-  if(ST.tool==='node'&&ST.sel.size===1){const e=ent([...ST.sel][0]);if(e&&e.t==='pt'){if(runOp('deleteNode',{pt:e.id},'Nó excluído.'))ST.sel=new Set();return}}
+  if(ST.sel.size===1){const e=ent([...ST.sel][0]);if(e&&e.t==='pt'&&(ST.tool==='node'||ST.sk.ents.some(s=>s.t==='spline'&&s.p.includes(e.id)))){if(runOp('deleteNode',{pt:e.id},'Nó excluído.'))ST.sel=new Set();return}}   // nó de spline: sai da curva, não apaga a spline
   const ids=[...ST.sel];if(!ids.length)return toast('Nada selecionado.');
   act(()=>{const kill=new Set(ids.filter(id=>ent(id))),fk=new Set(ids.filter(id=>ST.fmap.get(id)));
     let grew=true;while(grew){grew=false;for(const e of ST.sk.ents)if(!kill.has(e.id)&&e.t!=='pt'&&entPts(e).some(p=>kill.has(p))){kill.add(e.id);grew=true}}
@@ -999,7 +1065,7 @@ function delSel(){
     for(const e of ST.sk.ents)if(kill.has(e.id)&&e.t!=='pt')entPts(e).forEach(p=>{if(!used.has(p))kill.add(p)});
     const sk=ST.sk;sk.ents=sk.ents.filter(e=>!kill.has(e.id));sk.cons=sk.cons.filter(c=>!(c.e||[]).some(x=>kill.has(x)));
     sk.dims=sk.dims.filter(d=>!(d.e||[]).some(x=>kill.has(x)));sk.groups=sk.groups.filter(g=>!(g.e||[]).some(x=>kill.has(x)));
-    sk.feats=sk.feats.filter(f=>!fk.has(f.id));for(const f of sk.feats)f.ref=f.ref.filter(x=>!kill.has(x)&&!fk.has(x));
+    sk.feats=sk.feats.filter(f=>!fk.has(f.id));for(const f of sk.feats){f.ref=f.ref.filter(x=>!kill.has(x)&&!fk.has(x));if(f.dir){f.dir=f.dir.map(x=>kill.has(x)?null:x);if(!f.dir.some(Boolean))delete f.dir}}
     clearSel()});toast('Seleção excluída.')}
 
 /* ---------- cotas: edição ---------- */
@@ -1037,7 +1103,7 @@ function openModify(k){const x=dlBy(k);if(!x)return;
 function fillModify(){const x=dlBy(ST.modKey),R=ST.R;if(!x)return;const i=R.modIn;
   i.classList.remove('pe-err');i.disabled=x.driven;
   i.value=x.driven?inum(ST.meas[x.key]):!isLit(x.expr)?'= '+x.expr:inum(litVal(x.expr));
-  R.modSig.textContent=!isLit(x.expr)&&!x.driven?'Σ':'';R.modUnit.textContent=x.unit==='un'?'un':x.unit==='deg'?'°':'mm';
+  R.modSig.textContent=!isLit(x.expr)&&!x.driven?'Σ':'';R.modUnit.textContent=x.unit==='un'?'un':x.unit==='deg'||x.du==='deg'?'°':'mm';
   R.modName.value=x.short;R.modName.readOnly=false;R.modName.title='Renomear (as equações que usam o nome são atualizadas)';
   R.modFeat.textContent='@'+(x.src==='dim'?skName():x.f.name);R.modRef.classList.toggle('pe-on',x.driven);R.modRef.disabled=x.src!=='dim';
   R.modVal.textContent=fmt(Number.isFinite(dv(x.key))?dv(x.key):ST.meas[x.key]);modInfo()}
@@ -1132,7 +1198,7 @@ function newFeature(t){const def=FEAT[t];if(!def)return;if(ST.sk.feats.length>=L
   const b=snap();let k=1;while(ST.sk.feats.some(f=>f.name===def.n+k))k++;
   const p={...def.def};if(t==='holeRow'&&ST.params.some(g=>g.name.toLowerCase()==='nfuros'))p.n=ST.params.find(g=>g.name.toLowerCase()==='nfuros').name;
   const ref=[...ST.sel].filter(id=>ent(id)||ST.fmap.get(id));
-  const f={id:nid('f'),name:def.n+k,t,on:true,p,ref};ST.sk.feats.push(f);ST.tool='select';
+  const f={id:nid('f'),name:def.n+k,t,on:true,p,ref,...(def.names?{names:{...def.names}}:{})};ST.sk.feats.push(f);ST.tool='select';
   ST.featEdit={f,b,isNew:true};ST.ptab='pm';ST.pmMode=null;rebuild();refresh({force:true});
   setPrompt(def.pos?`${def.n}: ajuste os valores no painel ou clique no desenho para posicionar.`:`${def.n}: ajuste os valores e a referência no painel.`)}
 function editFeature(id){const f=ST.fmap.get(id);if(!f)return;if(ST.featEdit&&ST.featEdit.f.id!==id)featOk();if(ST.modKey)closeModify(true);
@@ -1215,19 +1281,21 @@ function entInfo(e){const row=(n,v,u='mm',key)=>`<label class="pe-fld"><span cla
   if(e.t==='pt'){const p=pos(e.id),fr=isFree(e);return row('X',p[0],'mm',fr?'x':'')+row('Y',p[1],'mm',fr?'y':'')+(fr?'<div class="pe-note">Ponto livre: digite X/Y para movê-lo (o solver respeita as relações).</div>':'')}
   if(e.t==='line'){const a=pos(e.a),c=pos(e.b),d=V.sub(c,a);let ang=angOf(d)*180/Math.PI;if(ang<0)ang+=180;return row('Comp.',V.len(d))+row('∠',ang,'graus')+row('X₁',a[0])+row('Y₁',a[1])+row('X₂',c[0])+row('Y₂',c[1])}
   if(e.t==='circle'){const c=pos(e.c);return row('Xc',c[0])+row('Yc',c[1])+row('R',+e.r)}
-  if(e.t==='arc'){const g=arcG(e);return row('Xc',g.c[0])+row('Yc',g.c[1])+row('R',g.r)+row('∠',g.sw*180/Math.PI,'graus')}return ''}
+  if(e.t==='arc'){const g=arcG(e);return row('Xc',g.c[0])+row('Yc',g.c[1])+row('R',g.r)+row('∠',g.sw*180/Math.PI,'graus')}
+  if(e.t==='spline'){let L=NaN;try{L=G.measure(G.shape(ST.sk,null,e.id)).len}catch(x){}return row('Nós',e.p.length,'')+row('Comp.',L)+`<div class="pe-note">${e.closed?'Fechada':'Aberta'} · arraste os nós para editar; botão direito insere nó; Del num nó o exclui. Cotas e relações vão nos pontos (nós).</div>`}return ''}
 function renderEntPM(b){const ids=selEnts(),one=ids.length===1?ent(ids[0]):null,bad=badEnts();
   const rels=ST.sk.cons.filter(c=>(c.e||[]).some(x=>ids.includes(x)));const ctrl=(ST.dl||[]).filter(x=>x.src==='dim'&&(x.d.e||[]).some(id=>ids.includes(id)||one&&entPts(one).includes(id)));
   const st=one?(bad.has(one.id)?['over','Sobredefinida']:isFree(one)?['under','Subdefinida (pode arrastar)']:['full','Totalmente definida']):null;
   const opts=relOptions(ids);
-  b.innerHTML=head(one?one.t==='pt'?'point':one.t==='line'?(one.aux?'cline':'line'):one.t==='arc'?'arc3':'circle':'select',one?`${TN[one.t]} · ${one.id}`:`${ids.length} entidades`,true)
+  b.innerHTML=head(one?one.t==='pt'?'point':one.t==='line'?(one.aux?'cline':'line'):one.t==='arc'?'arc3':one.t==='spline'?'spline':'circle':'select',one?`${TN[one.t]} · ${one.id}`:`${ids.length} entidades`,true)
     +roll('Relações existentes',`<div class="pe-lst">${rels.map(relLine).join('')||'<div class="pe-note">Nenhuma.</div>'}</div>${st?`<div class="pe-info">${stateDot(st[0])}${st[1]}</div>`:''}`)
     +roll('Adicionar relações',opts.length?`<div class="pe-relbtns">${opts.map(r=>`<button type="button" data-rel="${r}">${ic(RI[r],15)}${esc(RN[r])}</button>`).join('')}</div>`:'<div class="pe-note">Nenhuma relação se aplica a esta seleção.</div>')
     +roll('Cotas que controlam',`<div class="pe-dimlist">${ctrl.map(x=>`<button type="button" data-dk="${esc(x.key)}" class="${derr(x.key)?'pe-red':''} ${x.driven?'pe-drv':''}"><span>${!isLit(x.expr)&&!x.driven?'<span class="pe-s">Σ</span> ':''}${esc(x.name)}</span><span>${fmt(Number.isFinite(dv(x.key))?dv(x.key):ST.meas[x.key])}</span></button>`).join('')||'<span class="pe-note">Nenhuma.</span>'}</div>
       <button type="button" class="pe-btn" data-c="adddim">Adicionar cota nesta seleção</button>`)
-    +roll('Propriedades',propBar(ids,one)+(one&&one.t!=='pt'?`<label class="pe-chk"><input type="checkbox" data-pf="aux"${one.aux?' checked':''}>Geometria de construção</label>`:''))
+    +roll('Propriedades',(one&&one.t==='spline'?entInfo(one):propBar(ids,one))+(one&&one.t!=='pt'?`<label class="pe-chk"><input type="checkbox" data-pf="aux"${one.aux?' checked':''}>Geometria de construção</label>`:''))
     +`<div class="pe-rb"><div class="pe-btnrow"><button type="button" class="pe-btn" data-c="delete">Excluir seleção</button></div></div>`}
 function renderToolPM(b){const t=ST.tool,f=TOOLPM[t]||[],D=ST.draw,n=selEnts().length,sel=SELTOOLS.includes(t);
+  if(t==='slpattern')return renderLpPM(b);if(t==='smirror')return renderMirPM(b);if(t==='sreduce')return renderRedPM(b);
   b.innerHTML=head(CMD[t][1],CMD[t][0],'x')+`<div class="pe-rb"><div class="pe-note">${esc(PROMPT[t]||'')}</div>
     ${f.map(([k,l,u])=>`<div class="pe-pv"><label for="pe-tp-${k}">${esc(l)}</label><div class="pe-row"><input id="pe-tp-${k}" data-tp="${k}" value="${esc(ST.tp[k])}" spellcheck="false" maxlength="240"><span class="pe-suf">${esc(u)}</span></div></div>`).join('')}
     ${sel?`<div class="pe-info">${n} entidade(s) selecionada(s)${D.step==='sel'?' · clique entidades para selecionar':''}</div>
@@ -1237,7 +1305,72 @@ function toolApply(){const t=ST.tool,ents=selEnts();
   if(!ents.length)return toast('Selecione as entidades primeiro.');
   if(t==='sfitarc')return fitArc(ents);
   if(t==='soffset'){const d=tp('off');if(Number.isFinite(d)&&d!==0&&runOp('offset',{ids:ents,d}))setTool('select')}
-  if(t==='slpattern'){const n=tp('n'),dx=tp('dx'),dy=tp('dy');if(!(n>=2))return toast('Quantidade mínima 2.');if(runOp('lpattern',{ids:ents,n:Math.round(n),dx,dy}))setTool('select')}}
+  if(t==='slpattern'){const a=lpArgs(ents);if(a.err)return toast(a.err);if(a.n1*a.n2<2)return toast('O padrão precisa de 2 instâncias ou mais.');
+    if(runOp('lpattern',a,r=>`Padrão linear ${a.n1} × ${a.n2}${a.skip.length?` (${a.skip.length} pulada(s))`:''} aplicado.${(r.dims||[]).length?` Cota(s) do passo: ${r.dims.map(id=>(r.sketch.dims.find(d=>d.id===id)||{}).name).join(', ')}.`:''}`))setTool('select')}}
+/* ---------- padrão linear (PropertyManager do SolidWorks): direções, passo/distância total, pular instâncias, cotar o passo ---------- */
+const LPN={n1:'Direção 1: instâncias',d1:'Direção 1: espaçamento',ang1:'Direção 1: ângulo',n2:'Direção 2: instâncias',d2:'Direção 2: espaçamento',ang2:'Direção 2: ângulo'};
+function lpArgs(ids){const L=ST.lp,o={ids,mode:L.mode==='total'?'total':'pitch',seedOnly:!!L.seedOnly,dim:!!L.dim,rev1:!!L.rev1,rev2:!!L.rev2};
+  for(const k of Object.keys(LPN)){if(k==='ang2'&&!String(L.ang2??'').trim())continue;let v;try{v=evalNum(L[k])}catch(e){return{err:`${LPN[k]}: ${errMsg(e)}`}}if(k[0]==='n'&&!Number.isInteger(v))return{err:`${LPN[k]}: use um número inteiro (${fmt(v,3)}).`};o[k]=v}
+  if(!(o.n1>=1&&o.n2>=1))return{err:'Instâncias: mínimo 1 em cada direção.'};
+  for(const n of[1,2]){const id=L['dir'+n];if(id&&ent(id)&&ent(id).t==='line')o['dir'+n]=id}
+  o.skip=L.skip.map(k=>k.split(',').map(Number)).filter(([i,j])=>i<o.n1&&j<o.n2&&(i||j)&&!(o.seedOnly&&i&&j));return o}
+/* vetores do passo só para desenhar as marcas das instâncias (a geometria vem do ops.lpattern) */
+function lpDirs(a){const dv=(id,ang)=>{const l=id&&ent(id);if(l&&l.t==='line')return V.unit(lineDir(l));const r=(+ang||0)*Math.PI/180;return[Math.cos(r),Math.sin(r)]};
+  let u1=dv(a.dir1,a.ang1),u2=a.dir2?dv(a.dir2):Number.isFinite(a.ang2)?dv(null,a.ang2):V.perp(u1);if(a.rev1)u1=V.mul(u1,-1);if(a.rev2)u2=V.mul(u2,-1);
+  const st=(d,n)=>n>1&&Number.isFinite(d)?(a.mode==='total'?d/(n-1):d):0;return{v1:V.mul(u1,st(a.d1,a.n1)),v2:V.mul(u2,st(a.d2,a.n2))}}
+function lpMarks(a,seed,skip){const o=[];if(!seed||!(a.n1*a.n2<=500))return o;const sk=new Set(skip.map(String)),{v1,v2}=lpDirs(a);
+  for(let j=0;j<a.n2;j++)for(let i=0;i<a.n1;i++){if(!i&&!j||a.seedOnly&&i&&j)continue;const q=V.add(seed,V.add(V.mul(v1,i),V.mul(v2,j)));if(Number.isFinite(q[0])&&Number.isFinite(q[1]))o.push([i,j,q,sk.has(i+','+j)])}return o}
+function lpPreview(){ST.lpv=null;if(ST.tool!=='slpattern')return;const ids=selEnts().filter(id=>id!==ORG);if(!ids.length)return;const a=lpArgs(ids);if(a.err){ST.lpv={err:a.err,marks:[],paths:[]};return}
+  const b=selBox(ids),marks=lpMarks(a,b?[(b.x0+b.x1)/2,(b.y0+b.y1)/2]:null,ST.lp.skip);let paths=[],err='';
+  try{const r=G.ops.lpattern(ST.sk,{...a,dim:false});if(!r||r.err)err=r&&r.err||'';else{const M=new Map(r.sketch.ents.map(e=>[e.id,e])),P=id=>{const e=M.get(id);return e?[+e.x,+e.y]:null};
+    paths=(r.created||[]).map(id=>M.get(id)).filter(e=>e&&e.t!=='pt').map(e=>entD(e,P,r.sketch)).filter(Boolean)}}catch(e){err=errMsg(e)}
+  ST.lpv={paths,marks,err}}
+/* recurso lpattern: marcas a partir do 1º recurso de referência; inverter = passo negativo (o recurso não tem rev) */
+function featLpv(f){if(!String(f.p.n1??'').trim())return null;const g=k=>dv(`f:${f.id}:${k}`),dir=f.dir||[];
+  const a={n1:g('n1'),n2:String(f.p.n2??'').trim()?g('n2'):1,d1:g('d1'),d2:g('d2'),ang1:g('ang1')||0,ang2:g('ang2'),dir1:dir[0]||null,dir2:dir[1]||null,mode:+g('total')?'total':'pitch',seedOnly:!!+g('seed')};
+  if(!(a.n1>=1&&a.n2>=1))return null;const r=(f.ref||[]).map(id=>ST.fmap.get(id)).find(Boolean);return{marks:lpMarks(a,r&&featAt(r),f.skip||[]),paths:[]}}
+const lpvNow=()=>ST.featEdit&&ST.featEdit.f.t==='lpattern'?featLpv(ST.featEdit.f):ST.tool==='slpattern'?ST.lpv:null;
+function instSVG(k){const L=lpvNow();if(!L)return '';let s=(L.paths||[]).map(d=>`<path class="pe-prev" d="${d}"/>`).join('');
+  for(const[i,j,p,sk]of L.marks||[])s+=`<g class="pe-inst${sk?' pe-skip':''}" data-inst="${i},${j}"><title>Instância (${i+1}, ${j+1}): clique para ${sk?'voltar':'pular'}</title><circle cx="${p[0]}" cy="${-p[1]}" r="${6*k}"/>${sk?`<path d="M${p[0]-4*k} ${-p[1]-4*k}l${8*k} ${8*k}M${p[0]+4*k} ${-p[1]-4*k}l${-8*k} ${8*k}"/>`:''}</g>`;
+  return s}
+function toggleSkip(key){const[i,j]=key.split(',').map(Number);if(!(i||j))return;const fe=ST.featEdit;
+  if(fe&&fe.f.t==='lpattern'){const f=fe.f,sk=(f.skip||[]).filter(q=>String(q)!==key);if(sk.length===(f.skip||[]).length)sk.push([i,j]);if(sk.length)f.skip=sk;else delete f.skip;rebuild();refresh({force:true});return}
+  const L=ST.lp,n=L.skip.indexOf(key);if(n<0)L.skip.push(key);else L.skip.splice(n,1);lpPreview();render();renderPM({force:true})}
+function lpSetDir(n,id){const fe=ST.featEdit;ST.lpPick=0;
+  if(fe&&fe.f.t==='lpattern'){const d=(fe.f.dir||[null,null]).slice(0,2);d[n-1]=id;if(d.some(Boolean))fe.f.dir=d;else delete fe.f.dir;rebuild()}
+  else{ST.lp['dir'+n]=id;lpPreview()}refresh({force:true});setPrompt(id?`Direção ${n}: linha ${id}.`:`Direção ${n} pelo ângulo.`)}
+const negExpr=e=>{const x=String(e??'').trim();if(!x)return x;if(isLit(x))return num(-litVal(x));const m=/^-\((.*)\)$/.exec(x);return m?m[1]:`-(${x})`};
+function lpFlag(k,on){const fe=ST.featEdit;
+  if(fe&&fe.f.t==='lpattern'){const f=fe.f;if(k==='total'||k==='seed'){if(on)f.p[k]='1';else{delete f.p[k];if(f.names)delete f.names[k]}}else if(k==='rev1'||k==='rev2'){const d=k==='rev1'?'d1':'d2';if(on!==dv(`f:${f.id}:${d}`)<0)f.p[d]=negExpr(f.p[d])}rebuild();refresh({force:true});return}
+  ST.lp[k]=on;lpPreview();refresh({force:true})}
+const chk=(attr,k,on,l,dis)=>`<label class="pe-chk"><input type="checkbox" ${attr}="${k}"${on?' checked':''}${dis?' disabled':''}>${esc(l)}</label>`;
+const dirRow=(n,id)=>`<div class="pe-pv"><label>Linha de direção ${n}</label><div class="pe-row"><span class="pe-note">${id?'linha '+esc(id):'pelo ângulo'}</span><span class="pe-sp"></span><button type="button" class="pe-btn pe-bsm${ST.lpPick===n?' pe-on':''}" data-c="lpdir${n}">${ST.lpPick===n?'Clique numa linha…':'Escolher linha'}</button>${id?`<button type="button" class="pe-x" data-c="lpdirx${n}" title="Voltar ao ângulo" aria-label="Voltar ao ângulo">✕</button>`:''}</div></div>`;
+const skipRow=n=>`<div class="pe-info">${n?`${n} instância(s) pulada(s)`:'Nenhuma instância pulada'}${n?'<span class="pe-sp"></span><button type="button" class="pe-btn pe-bsm" data-c="lpskipclr">Limpar</button>':''}</div><div class="pe-note">Clique na marca de uma instância (círculo) na prévia para pulá-la ou trazê-la de volta.</div>`;
+function renderLpPM(b){const L=ST.lp,n=selEnts().length,tot=L.mode==='total';lpPreview();
+  const fld=(k,l,u,ph)=>`<div class="pe-pv"><label for="pe-lp-${k}">${esc(l)}</label><div class="pe-row"><input id="pe-lp-${k}" data-lp="${k}" value="${esc(L[k]??'')}"${ph?` placeholder="${esc(ph)}"`:''} spellcheck="false" maxlength="240"><span class="pe-suf">${esc(u)}</span></div></div>`;
+  b.innerHTML=head('lpattern','Padrão linear de esboço','x')+`<div class="pe-rb"><div class="pe-note">${esc(PROMPT.slpattern)}</div><div class="pe-info">${n} entidade(s) selecionada(s)</div></div>`
+    +roll('Direção 1',fld('n1','Instâncias','un')+fld('d1',tot?'Distância total':'Espaçamento','mm')+(L.dir1?'':fld('ang1','Ângulo','°'))+dirRow(1,L.dir1)+chk('data-lpc','rev1',L.rev1,'Inverter direção'))
+    +roll('Direção 2',fld('n2','Instâncias','un')+fld('d2',tot?'Distância total':'Espaçamento','mm')+(L.dir2?'':fld('ang2','Ângulo','°','perpendicular à direção 1'))+dirRow(2,L.dir2)+chk('data-lpc','rev2',L.rev2,'Inverter direção')+chk('data-lpc','seedOnly',L.seedOnly,'Só a semente na direção 2'))
+    +roll('Opções',`<label class="pe-chk"><input type="radio" name="pe-lpm" data-lpm="pitch"${tot?'':' checked'}>Espaçamento (entre instâncias)</label><label class="pe-chk"><input type="radio" name="pe-lpm" data-lpm="total"${tot?' checked':''}>Distância total (da semente à última)</label>
+      ${chk('data-lpc','dim',L.dim,'Cotar o passo (cota que dirige o padrão)')}${skipRow(L.skip.length)}`)
+    +`<div class="pe-rb">${ST.lpv&&ST.lpv.err?`<div class="pe-bad-box">${esc(ST.lpv.err)}</div>`:''}<div class="pe-btnrow"><button type="button" class="pe-btn pe-pri" data-c="toolapply">Aplicar</button></div></div>`}
+/* ---------- espelho de esboço: linha, horizontal, vertical ou ponto ---------- */
+const mirArgs=(ids,at)=>{const M=ST.mir;return{ids,mode:M.mode,...(M.mode==='line'?{}:{at}),copy:M.copy,rel:M.mode!=='point'&&M.rel}};
+function mirApply(){const ents=selEnts();if(!ents.length)return toast('Selecione as entidades primeiro.');if(runOp('mirror',mirArgs(ents,ST.mir.at)))setTool('select')}
+function renderMirPM(b){const M=ST.mir,n=selEnts().length,D=ST.draw,rad=(nm,attr,v,l,on)=>`<label class="pe-chk"><input type="radio" name="${nm}" ${attr}="${v}"${on?' checked':''}>${esc(l)}</label>`;
+  b.innerHTML=head('mirror','Espelhar entidades','x')+`<div class="pe-rb"><div class="pe-note">${esc(PROMPT.smirror)}</div><div class="pe-info">${n} entidade(s) selecionada(s)${D.step==='sel'?' · clique entidades para selecionar':''}</div></div>`
+    +roll('Espelhar em',[['line','Linha (clique na linha de espelho)'],['h','Horizontal'],['v','Vertical'],['point','Ponto (simetria central)']].map(([v,l])=>rad('pe-mirm','data-mirm',v,l,M.mode===v)).join(''))
+    +(M.mode==='line'?'':roll('Referência',[['click','Ponto clicado'],['origin','Origem'],['center','Centro da peça']].map(([v,l])=>rad('pe-mira','data-mira',v,l,M.at===v)).join('')))
+    +roll('Opções',chk('data-mirc','copy',M.copy,'Manter original')+chk('data-mirc','rel',M.rel&&M.mode!=='point','Adicionar relações de simetria',M.mode==='point'))
+    +`<div class="pe-rb"><div class="pe-btnrow">${D.step==='sel'?'<button type="button" class="pe-btn pe-pri" data-c="toolnext">Próximo (Enter)</button>':''}${M.mode!=='line'&&M.at!=='click'?'<button type="button" class="pe-btn pe-pri" data-c="mirapply">Aplicar</button>':''}</div></div>`}
+/* ---------- reduzir nós: exato (sem deformar) ou máximo dentro da tolerância ---------- */
+function renderRedPM(b){const mx=ST.tp.rmode==='max',n=selEnts().length,i=ST.redInfo;
+  b.innerHTML=head('point','Reduzir nós','x')+`<div class="pe-rb"><div class="pe-note">${esc(PROMPT.sreduce)}</div>
+    <label class="pe-chk"><input type="radio" name="pe-red" data-red="exact"${mx?'':' checked'}>Exato (sem deformar)</label><label class="pe-chk"><input type="radio" name="pe-red" data-red="max"${mx?' checked':''}>Máximo dentro da tolerância</label>
+    ${mx?`<div class="pe-pv"><label for="pe-tp-rtol">Tolerância</label><div class="pe-row"><input id="pe-tp-rtol" data-tp="rtol" value="${esc(ST.tp.rtol)}" spellcheck="false" maxlength="240"><span class="pe-suf">mm</span></div></div>`:''}
+    <div class="pe-info">${n?n+' entidade(s) selecionada(s)':'Nada selecionado: peça toda'}</div>
+    ${i?`<div class="pe-info pe-redinfo">Nós ${fmt(i.before,0)} → ${fmt(i.after,0)} · desvio ${fmt(i.dev,6)} mm</div>`:''}
+    <div class="pe-btnrow"><button type="button" class="pe-btn pe-pri" data-c="toolapply">Aplicar</button></div></div>`}
 /* cadeia (SolidWorks “Selecionar cadeia”), ajuste de arco e reduzir nós (CorelDRAW) */
 /* nó: a linha/arco ligado a ele mais perto do cursor (nos segmentos curtos o nó cobre a linha) */
 function curveAt(id,p){const e=ent(id);if(!e||e.t!=='pt')return id;p=p||pos(id);let best=null,bd=Infinity;
@@ -1250,9 +1383,11 @@ function selChain(tan,id,p){id=id?curveAt(id,p):selEnts().map(x=>curveAt(x)).fin
   ST.sel=new Set(ids);ST.selDim=null;ST.selCons=null;refresh({force:true});toast(`${ids.length} entidade(s) na cadeia${tan?' tangente':''}.`)}
 function fitArc(ids){const tol=tp('ftol');if(!(tol>0))return toast('Informe o desvio máximo (mm).');
   if(runOp('fitArc',{ids,tol},r=>`Segmentos convertidos em arco R ${fmt(G.shape(r.sketch,null,r.created[0]).r)} mm.`)&&ST.tool==='sfitarc')setTool('select')}
-function reduceNodes(ids){const tol=tp('rtol');if(!(tol>0))return toast('Informe a tolerância (mm).');const np=sk=>sk.ents.filter(e=>e.t==='pt').length;
-  const ls=ids.filter(x=>(ent(x)||{}).t==='line');
-  if(runOp('reduceNodes',{ids:ls,tol},r=>`Reduzir nós: ${np(ST.sk)-np(r.sketch)} nó(s) removido(s)${ls.length?'':' (peça toda)'}.`)&&ST.tool==='sreduce')setTool('select')}
+/* o modo vai sempre explícito: sem ele o sketch.js decide pelo tol (§9.4) */
+function reduceNodes(ids){const mode=ST.tp.rmode==='max'?'max':'exact',tol=mode==='max'?tp('rtol'):0;if(mode==='max'&&!(tol>0))return toast('Informe a tolerância (mm).');
+  const ls=ids.filter(x=>{const t=(ent(x)||{}).t;return t==='line'||t==='arc'});
+  if(runOp('reduceNodes',{ids:ls,mode,...(mode==='max'?{tol}:{})},r=>{const i=r.info||{before:0,after:0,dev:0};ST.redInfo=i;
+    return `Reduzir nós (${mode==='max'?'máximo':'exato'}): ${fmt(i.before-i.after,0)} nó(s) removido(s)${ls.length?'':' (peça toda)'} · nós ${fmt(i.before,0)} → ${fmt(i.after,0)} · desvio ${fmt(i.dev,6)} mm.`}))renderPM({force:true})}
 function renderMeasure(b){const ids=selEnts().slice(0,2);let res='';
   if(ids.length){let m=null;try{const sh=id=>G.shape(ST.sk,null,id);m=G.measure(sh(ids[0]),ids[1]?sh(ids[1]):undefined)}catch(e){m={err:errMsg(e)}}
     if(typeof m==='number')res=`<div class="pe-kv"><span>Distância</span><span>${fmt(m,3)} mm</span></div>`;
@@ -1262,22 +1397,84 @@ function renderMeasure(b){const ids=selEnts().slice(0,2);let res='';
 function renderProps(b){const p=ST.props,o=ST.out;
   b.innerHTML=head('area','Propriedades da peça',true)+`<div class="pe-rb">${p?`<div class="pe-kv"><span>Área</span><span>${fmt(p.A/1e6,4)} m²</span><span>Área</span><span>${fmt(p.A,0)} mm²</span><span>Largura × altura</span><span>${fmt(p.w)} × ${fmt(p.h)} mm</span>
     <span>Perímetro</span><span>${fmt(p.perim)} mm</span><span>Recortes internos</span><span>${fmt(p.holes,0)}</span><span>Centroide</span><span>${fmt(p.cx)} ; ${fmt(p.cy)}</span><span>Rebaixos/furos cegos</span><span>${o?o.pk.length:0}</span>${Number.isFinite(p.pockets)?`<span>Área rebaixada</span><span>${fmt(p.pockets,0)} mm²</span>`:''}</div>`:'<div class="pe-note">Sem contorno fechado.</div>'}</div>`}
-function renderOptions(b){b.innerHTML=head('gear','Opções',true)+`<div class="pe-rb">
-  <div class="pe-pv"><label for="pe-oGrid">Grade (mm)</label><input id="pe-oGrid" data-opt="grid" type="number" min="0.1" step="0.1" value="${esc(ST.grid)}"></div>
-  <div class="pe-pv"><label for="pe-oNudge">Setas no desenho: passo (mm; Shift ×10)</label><input id="pe-oNudge" data-opt="nudge" type="number" min="0.01" step="0.1" value="${esc(ST.nudge)}"></div>
-  <div class="pe-pv"><label for="pe-oStep">Passo das setas na caixa Modificar (mm; Shift ×10, Alt ×0,1)</label><input id="pe-oStep" data-opt="step" type="number" min="0.01" step="0.1" value="${esc(ST.step)}"></div>
-  <label class="pe-chk"><input type="checkbox" data-opt="snapOn"${ST.snapOn?' checked':''}>Snaps ligados</label>
-  ${['end','mid','center','inter','tan','grid','guide'].map(k=>`<label class="pe-chk"><input type="checkbox" data-snapk="${k}"${ST.snap[k]?' checked':''}>${esc(CMD['snap:'+k][0])}</label>`).join('')}
-  <label class="pe-chk">Unidade angular <select data-opt="ang"><option value="deg"${ST.ang==='deg'?' selected':''}>Graus</option><option value="rad"${ST.ang==='rad'?' selected':''}>Radianos</option></select></label>
-  <div class="pe-note">Atalhos: ${esc(KEYHINT)} · Espaço: segurar e arrastar move a vista; tocar alterna seleção/ferramenta.</div></div>`}
-function renderFeatPM(b){const fe=ST.featEdit,f=fe.f,def=FEAT[f.t];
-  const rows=def.p.map(([k,l,u],i)=>{const key=`f:${f.id}:${k}`,er=f.p[k]!=null&&String(f.p[k]).trim()!==''?derr(key):'',v=dv(key);
-    return `<div class="pe-pv"><label for="pe-fp-${k}">${esc(f.names&&f.names[k]||'D'+(i+1))} · ${esc(l)}</label><div class="pe-row"><input id="pe-fp-${k}" data-fp="${k}" class="${er?'pe-err':''}" value="${esc(f.p[k]??'')}" spellcheck="false" autocomplete="off" maxlength="240"><span class="pe-suf">${u==='un'?'un':u==='deg'?'°':'mm'}</span></div><span class="pe-note">${er?`<span class="pe-errtxt">${esc(er)}</span>`:Number.isFinite(v)?'= '+fmt(v,3):''}</span></div>`}).join('');
+/* ---------- Configurações (§9.5): localStorage pe-cfg; cada chave é validada na leitura e cai no padrão se inválida ---------- */
+const DYNAX={'v:origin':'Vertical pela origem','h:origin':'Horizontal pela origem','v:center':'Vertical pelo centro da peça','h:center':'Horizontal pelo centro da peça'};
+const CFG0=()=>({v:1,grid:10,nudge:1,step:1,snapOn:true,snap:{end:true,mid:true,center:true,inter:true,tan:true,grid:false,guide:true},ang:'deg',dark:false,rtol:0.1,ftol:0.1,rmode:'exact',repeat:true,dynMirror:'v:origin',keys:{...DEFKEYS}});
+function cfgRead(o){const c=CFG0();if(!o||typeof o!=='object'||Array.isArray(o))return c;
+  const nm=(k,lo,hi)=>{const v=o[k];if(typeof v==='number'&&Number.isFinite(v)&&v>=lo&&v<=hi)c[k]=v};
+  nm('grid',0.01,1000);nm('nudge',0.001,1000);nm('step',0.001,1000);nm('rtol',1e-4,100);nm('ftol',1e-4,100);
+  for(const k of['snapOn','dark','repeat'])if(typeof o[k]==='boolean')c[k]=o[k];
+  if(o.snap&&typeof o.snap==='object')for(const k in c.snap)if(typeof o.snap[k]==='boolean')c.snap[k]=o.snap[k];
+  if(o.ang==='deg'||o.ang==='rad')c.ang=o.ang;if(o.rmode==='exact'||o.rmode==='max')c.rmode=o.rmode;if(typeof o.dynMirror==='string'&&Object.hasOwn(DYNAX,o.dynMirror))c.dynMirror=o.dynMirror;
+  if(o.keys&&typeof o.keys==='object'&&!Array.isArray(o.keys)){const user={},used=new Set();
+    for(const[id,k]of Object.entries(o.keys))if(Object.hasOwn(CMD,id)&&id!=='close'&&(k===''||!keyErr(k)&&!used.has(k))){user[id]=k;if(k)used.add(k)}
+    for(const id in c.keys)if(!(id in user)&&used.has(c.keys[id]))c.keys[id]='';   // padrão cuja tecla o usuário deu a outro comando fica sem atalho
+    Object.assign(c.keys,user)}
+  return c}
+function loadCfg(){let raw=null,old=null;try{raw=localStorage.getItem('pe-cfg');old=localStorage.getItem('pe-dark')}catch(e){}
+  let o=null;if(raw!=null)try{o=JSON.parse(raw)}catch(e){o=null}
+  const c=cfgRead(o);if(raw==null&&old!=null)c.dark=old==='1';
+  if(old!=null)try{localStorage.removeItem('pe-dark');if(raw==null)localStorage.setItem('pe-cfg',JSON.stringify(c))}catch(e){}   // migração do pe-dark antigo
+  return c}
+function saveCfg(){const c=ST.cfg;if(!c)return;Object.assign(c,{grid:ST.grid,nudge:ST.nudge,step:ST.step,snapOn:ST.snapOn,snap:{...ST.snap},dark:!!ST.dark});try{localStorage.setItem('pe-cfg',JSON.stringify(c))}catch(e){}}
+function applyCfg(){const c=ST.cfg;Object.assign(ST,{grid:c.grid,nudge:c.nudge,step:c.step,snapOn:c.snapOn,snap:{...c.snap},showGrid:c.snap.grid,dark:c.dark,ang:c.ang});
+  Object.assign(ST.tp,{rtol:String(c.rtol),ftol:String(c.ftol),rmode:c.rmode});if(ST.open&&ST.R)ST.R.root.classList.toggle('pe-dark',ST.dark)}
+function setOpt(o,t){const c=ST.cfg,v=+t.value,pos=(lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
+  if(o==='grid'||o==='step'||o==='nudge'){if(pos(o==='grid'?0.01:0.001,1000))ST[o]=v;else{toast('Valor fora da faixa.');t.value=ST[o]}}
+  else if(o==='rtol'||o==='ftol'){if(pos(1e-4,100)){c[o]=v;ST.tp[o]=String(v)}else{toast('Tolerância entre 0,0001 e 100 mm.');t.value=c[o]}}
+  else if(o==='snapOn')ST.snapOn=t.checked;else if(o==='dark'){ST.dark=t.checked;ST.R.root.classList.toggle('pe-dark',ST.dark)}
+  else if(o==='repeat')c.repeat=t.checked;else if(o==='rmode'){if(t.value==='exact'||t.value==='max')c.rmode=ST.tp.rmode=t.value}
+  else if(o==='dynMirror'){if(Object.hasOwn(DYNAX,t.value))c.dynMirror=t.value}
+  else if(o==='ang'){c.ang=t.value==='rad'?'rad':'deg';saveCfg();return setAng(c.ang)}
+  saveCfg();render()}
+function exportCfg(){const fn=ST.opts&&ST.opts.onExport;if(typeof fn!=='function')return toast('O app não permite exportar aqui.');saveCfg();
+  /* o app aceita dxf/svg/txt/json (§6): o JSON sai como .json */
+  Promise.resolve().then(()=>fn({name:'configuracoes-editor.json',text:JSON.stringify(ST.cfg,null,1),type:'application/json'})).then(n=>toast(`Configurações exportadas${n?': '+n:''}.`),e=>toast('Exportar: '+errMsg(e)))}
+async function importCfg(f){if(!f)return;if(f.size>65536)return toast('Importar: arquivo acima de 64 KB.');
+  let txt;try{txt=typeof f.text==='function'?await f.text():await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result));r.onerror=()=>no(r.error);r.readAsText(f)})}catch(e){return toast('Importar: '+errMsg(e))}
+  if(txt.length>65536)return toast('Importar: arquivo acima de 64 KB.');let o;try{o=JSON.parse(txt)}catch(e){return toast('Importar: o arquivo não é JSON válido.')}
+  if(!o||typeof o!=='object'||Array.isArray(o))return toast('Importar: formato inválido.');
+  if(!ST.open)return;ST.cfg=cfgRead(o);applyCfg();saveCfg();rebuild();refresh({force:true});toast('Configurações importadas; o que era inválido ficou no padrão.')}
+function renderOptions(b){const c=ST.cfg,km=c.keys,num0=(k,l,v,st)=>`<div class="pe-pv"><label for="pe-o-${k}">${esc(l)}</label><input id="pe-o-${k}" data-opt="${k}" type="number" step="${st}" value="${esc(v)}"></div>`;
+  const sel=(k,l,opts,v)=>`<label class="pe-chk">${esc(l)} <select data-opt="${k}">${opts.map(([x,y])=>`<option value="${esc(x)}"${x===v?' selected':''}>${esc(y)}</option>`).join('')}</select></label>`;
+  b.innerHTML=head('gear','Configurações',true)+`<div class="pe-rb"><div class="pe-note">Gravadas neste navegador; valem para todas as peças.</div></div>`
+  +roll('Desenho',num0('grid','Grade (mm)',ST.grid,0.1)+num0('nudge','Setas no desenho: passo (mm; Shift ×10)',ST.nudge,0.1)+num0('step','Passo das setas na caixa Modificar (mm; Shift ×10, Alt ×0,1)',ST.step,0.1)
+    +chk('data-opt','snapOn',ST.snapOn,'Snaps ligados')+['end','mid','center','inter','tan','grid','guide'].map(k=>chk('data-snapk',k,ST.snap[k],CMD['snap:'+k][0])).join(''))
+  +roll('Unidades e aparência',sel('ang','Unidade angular',[['deg','Graus'],['rad','Radianos']],c.ang)+chk('data-opt','dark',ST.dark,'Modo escuro'))
+  +roll('Ferramentas',sel('rmode','Reduzir nós: modo padrão',[['exact','Exato (sem deformar)'],['max','Máximo dentro da tolerância']],c.rmode)+num0('rtol','Reduzir nós: tolerância padrão (mm)',c.rtol,0.01)
+    +num0('ftol','Converter em arco: desvio padrão (mm)',c.ftol,0.01)+sel('dynMirror','Espelho dinâmico: eixo padrão',Object.entries(DYNAX),c.dynMirror)
+    +chk('data-opt','repeat',c.repeat,'Enter/espaço repete o último comando (com Selecionar ativo)'))
+  +roll('Atalhos',`<div class="pe-ktw"><table class="pe-kt">${Object.keys(CMD).filter(id=>id!=='close').map(id=>`<tr><td>${esc(CMD[id][0])}</td><td><button type="button" class="pe-kcap${ST.capKey===id?' pe-on':''}" data-kcap="${esc(id)}" title="Clique e pressione a tecla" aria-label="Atalho de ${esc(CMD[id][0])}">${ST.capKey===id?'pressione a tecla… (Esc cancela)':esc(km[id]||'—')}</button>${km[id]?`<button type="button" class="pe-x" data-kclr="${esc(id)}" title="Remover atalho" aria-label="Remover atalho de ${esc(CMD[id][0])}">✕</button>`:''}</td></tr>`).join('')}</table></div>
+    <div class="pe-btnrow"><button type="button" class="pe-btn" data-c="kdef">Restaurar padrão</button><button type="button" class="pe-btn" data-c="cfgexp">Exportar…</button><button type="button" class="pe-btn" data-c="cfgimp">Importar…</button><input type="file" data-cfgimp accept=".json,.txt,application/json,text/plain" hidden></div>
+    <div class="pe-note">Letra, dígito, F1–F12 ou Ctrl+letra. Fixos: Esc, Del, Enter, espaço, setas, Ctrl+Shift+Z. Reservadas: Ctrl+W/T/N/R/L/P, F5, F11, F12.</div>`)
+  +`<div class="pe-rb"><div class="pe-note">Atalhos: ${esc(keyHint())} · Espaço: segurar e arrastar move a vista; tocar repete o último comando ou alterna seleção/ferramenta.</div></div>`}
+/* espelho dinâmico (comando): escolhe o eixo; desligar = clicar de novo */
+function skCenter(){const ids=new Set();for(const e of ST.sk.ents)if(e.t!=='pt'&&!e.aux){ids.add(e.id);entPts(e).forEach(p=>ids.add(p))}const b=ids.size&&bounds(ids);return b?[r2((b.x0+b.x1)/2),r2((b.y0+b.y1)/2)]:[0,0]}
+function dynMirror(){if(ST.dyn){ST.dyn=null;refresh();return toast('Espelho dinâmico desligado.')}
+  const ln=selEnts().map(id=>ent(id)).find(e=>e.t==='line'),def=ln?'line':ST.cfg.dynMirror;
+  askDialog({title:'Espelho dinâmico',text:'Cada entidade desenhada ganha a cópia espelhada, com relação de simetria, no mesmo passo de desfazer. Escolha o eixo:',
+    radios:[...(ln?[['line',`Linha selecionada (${ln.id})`,true]]:[]),...Object.entries(DYNAX).map(([v,l])=>[v,l,v===def])],
+    buttons:[['Ligar',true,v=>dynOn(v||def,ln&&ln.id)],['Cancelar',false]]})}
+function dynOn(v,lineId){if(v==='line'){if(!lineId||!ent(lineId))return;ST.dyn={mode:'line',axis:lineId,label:`linha ${lineId}`}}
+  else{if(!Object.hasOwn(DYNAX,v))return;const[o,w]=v.split(':');ST.dyn={mode:o,at:w==='center'?skCenter():[0,0],label:DYNAX[v]}}
+  refresh();toast(`Espelho dinâmico ligado · ${ST.dyn.label}. Clique de novo no comando para desligar.`)}
+/* campos visíveis: padrão linear antigo (n/dx/dy) ou novo (direções); espelho mostra ax/ay só fora do modo linha; total/seed/am viram caixas */
+function featRows(f){const has=k=>String(f.p[k]??'').trim()!=='';
+  if(f.t==='lpattern')return!has('n1')&&has('n')?['n','dx','dy']:['n1','d1','ang1','n2','d2','ang2'];
+  if(f.t==='mirror')return dv(`f:${f.id}:am`)>0?['ax','ay']:[];return FEAT[f.t].p.map(x=>x[0])}
+function featExtras(f){
+  if(f.t==='mirror'){const am=Math.round(dv(`f:${f.id}:am`))||0;return `<div class="pe-pv"><label for="pe-fam">Espelhar em</label><select id="pe-fam" data-fam>${['Linha (1ª referência)','Horizontal por (X, Y)','Vertical por (X, Y)','Ponto (X, Y)'].map((l,i)=>`<option value="${i}"${am===i?' selected':''}>${esc(l)}</option>`).join('')}</select></div>`}
+  if(f.t!=='lpattern'||featRows(f)[0]==='n')return '';const dir=f.dir||[],neg=k=>dv(`f:${f.id}:${k}`)<0;
+  return roll('Direções e opções',dirRow(1,dir[0])+chk('data-lpc','rev1',neg('d1'),'Inverter direção 1')+dirRow(2,dir[1])+chk('data-lpc','rev2',neg('d2'),'Inverter direção 2')
+    +chk('data-lpc','total',dv(`f:${f.id}:total`)>0,'Distância total (da semente à última)')+chk('data-lpc','seed',dv(`f:${f.id}:seed`)>0,'Só a semente na direção 2')+skipRow((f.skip||[]).length))}
+function renderFeatPM(b){const fe=ST.featEdit,f=fe.f,def=FEAT[f.t],vis=new Set(featRows(f));
+  const rows=def.p.map(([k,l,u],i)=>{if(!vis.has(k))return '';const key=`f:${f.id}:${k}`,er=f.p[k]!=null&&String(f.p[k]).trim()!==''?derr(key):'',v=dv(key);
+    return `<div class="pe-pv"><label for="pe-fp-${k}">${esc(f.names&&f.names[k]||FEAT[f.t].names&&FEAT[f.t].names[k]||'D'+(i+1))} · ${esc(l)}</label><div class="pe-row"><input id="pe-fp-${k}" data-fp="${k}" class="${er?'pe-err':''}" value="${esc(f.p[k]??'')}" spellcheck="false" autocomplete="off" maxlength="240"><span class="pe-suf">${u==='un'?'un':u==='deg'||u==='ang0'?'°':'mm'}</span></div><span class="pe-note">${er?`<span class="pe-errtxt">${esc(er)}</span>`:Number.isFinite(v)?'= '+fmt(v,3):''}</span></div>`}).join('');
   b.innerHTML=head(def.ic,`${def.n} · ${f.name}`,'x')+`<div class="pe-rb">
-    <div class="pe-pv"><label for="pe-fName">Nome</label><input id="pe-fName" data-fname value="${esc(f.name)}" maxlength="60"></div>${rows}
-    ${def.ref?`<div class="pe-pv"><label>${esc(def.ref)}</label><div class="pe-lst">${f.ref.map(id=>`<div>${esc((ent(id)?TN[ent(id).t]:ST.fmap.get(id)?'Recurso':'?'))} ${esc(ST.fmap.get(id)?ST.fmap.get(id).name:id)}</div>`).join('')||'<div class="pe-note">Nenhuma.</div>'}</div><button type="button" class="pe-btn" data-c="featref">Usar seleção atual</button></div>`:''}
+    <div class="pe-pv"><label for="pe-fName">Nome</label><input id="pe-fName" data-fname value="${esc(f.name)}" maxlength="60"></div>${f.t==='mirror'?featExtras(f):''}${rows}${f.t==='lpattern'?featExtras(f):''}
+    ${def.ref?`<div class="pe-pv"><label>${esc(f.t==='mirror'&&dv(`f:${f.id}:am`)>0?'Recursos a espelhar':def.ref)}</label><div class="pe-lst">${f.ref.map(id=>`<div>${esc((ent(id)?TN[ent(id).t]:ST.fmap.get(id)?'Recurso':'?'))} ${esc(ST.fmap.get(id)?ST.fmap.get(id).name:id)}</div>`).join('')||'<div class="pe-note">Nenhuma.</div>'}</div><button type="button" class="pe-btn" data-c="featref">Usar seleção atual</button></div>`:''}
     <label class="pe-chk"><input type="checkbox" data-fon${f.on===false?' checked':''}>Suprimido</label>
-    <div class="pe-note">Valores aceitam número ou fórmula (ex.: L / 2, "D1@${esc(skName())}" - 37).${def.pos?' Clique no desenho para posicionar.':''}</div>
+    <div class="pe-note">Valores aceitam número ou fórmula (ex.: L / 2, "D1@${esc(skName())}" - 37).${fpos(f)?' Clique no desenho para posicionar.':''}</div>
     <div class="pe-btnrow"><button type="button" class="pe-btn pe-pri" data-pm="ok">OK</button><button type="button" class="pe-btn" data-pm="cancel">Cancelar</button>${fe.isNew?'':'<button type="button" class="pe-btn" data-c="featdel">Excluir recurso</button>'}</div>
     ${f.t==='offset'?'<div class="pe-btnrow"><button type="button" class="pe-btn" data-c="featsk" title="Troca o recurso por linhas e arcos de esboço; o contorno original vira geometria de construção">Converter em esboço</button></div>':''}</div>`}
 function renderTree(b){const st=ST.sol?ST.sol.state:'',pre=st==='under'?'(-) ':st==='over'?'(+) ':'',p=ST.part||{};
@@ -1359,10 +1556,10 @@ function renderEq(){const R=ST.R,f=R.eqFilter.value.trim().toLowerCase(),ok=n=>!
   const er=x=>!x.driven&&derr(x.key)||(ST.sol&&ST.sol.cd.has(x.key)?'Sobredefine o esboço':'');
   const dRow=(x,i)=>{const e=er(x);return `<tr class="${e?'pe-bad':''}" data-row="d:${esc(x.key)}">${NO(i)}<td class="pe-nm pe-nmt">"${esc(x.name)}"</td>
     <td class="pe-vl"><div class="pe-vlw"><b>=</b><input data-kind="d" data-f="expr" data-id="${esc(x.key)}" value="${esc(x.expr)}" spellcheck="false" autocomplete="off" maxlength="240" aria-label="Equação de ${esc(x.name)}"></div></td>
-    <td class="pe-ev">${e?esc(e):evTxt(dv(x.key),x.unit)}</td><td>${x.src==='dim'?`<input data-kind="d" data-f="desc" data-id="${esc(x.key)}" value="${esc(x.d.desc||'')}" maxlength="200" aria-label="Comentário">`:`<span class="pe-nmt pe-note">${esc(x.label)}</span>`}</td><td class="pe-del"><button type="button" data-deld="${esc(x.key)}" title="Remover equação (mantém o valor)" aria-label="Remover equação de ${esc(x.name)}">✕</button></td></tr>`};
+    <td class="pe-ev">${e?esc(e):evTxt(dv(x.key),x.du||x.unit)}</td><td>${x.src==='dim'?`<input data-kind="d" data-f="desc" data-id="${esc(x.key)}" value="${esc(x.d.desc||'')}" maxlength="200" aria-label="Comentário">`:`<span class="pe-nmt pe-note">${esc(x.label)}</span>`}</td><td class="pe-del"><button type="button" data-deld="${esc(x.key)}" title="Remover equação (mantém o valor)" aria-label="Remover equação de ${esc(x.name)}">✕</button></td></tr>`};
   const pRow=x=>{const e=er(x),v=Number.isFinite(dv(x.key))?dv(x.key):ST.meas[x.key];return `<tr class="${e?'pe-bad':''} ${x.driven?'pe-drvr':''}" data-row="d:${esc(x.key)}">${NO()}<td class="pe-nm pe-nmt">"${esc(x.name)}"</td>
     <td class="pe-vl">${x.driven?`<span class="pe-nmt">(${fmt(v,3)}) acionada</span>`:`<input data-kind="d" data-f="lit" data-id="${esc(x.key)}" value="${esc(inum(litVal(x.expr)))}" aria-label="Valor de ${esc(x.name)}">`}</td>
-    <td class="pe-ev">${e?esc(e):evTxt(v,x.unit)}</td><td>${x.src==='dim'?`<input data-kind="d" data-f="desc" data-id="${esc(x.key)}" value="${esc(x.d.desc||'')}" maxlength="200" aria-label="Comentário">`:`<span class="pe-nmt pe-note">${esc(x.label)}</span>`}</td><td class="pe-del">${x.driven?'':`<button type="button" data-mkeq="${esc(x.key)}" title="Criar equação para esta cota" aria-label="Criar equação para ${esc(x.name)}">Σ</button>`}</td></tr>`};
+    <td class="pe-ev">${e?esc(e):evTxt(v,x.du||x.unit)}</td><td>${x.src==='dim'?`<input data-kind="d" data-f="desc" data-id="${esc(x.key)}" value="${esc(x.d.desc||'')}" maxlength="200" aria-label="Comentário">`:`<span class="pe-nmt pe-note">${esc(x.label)}</span>`}</td><td class="pe-del">${x.driven?'':`<button type="button" data-mkeq="${esc(x.key)}" title="Criar equação para esta cota" aria-label="Criar equação para ${esc(x.name)}">Σ</button>`}</td></tr>`};
   const add=(t,kind)=>`<tr class="pe-add">${NO()}<td class="pe-nm"><input data-kind="${kind}" placeholder="${t}" aria-label="${t}" autocomplete="off" maxlength="${kind==='newg'?60:130}"></td><td></td><td></td><td></td><td></td></tr>`;
   const hd=t=>`<tr class="pe-hd"><td colspan="${cols}">${t}</td></tr>`;
   let h=`<tr>${ord?'<th>#</th>':''}<th>Nome</th><th>Valor / Equação</th><th>Avalia para</th><th>Comentários</th><th></th></tr>`;
@@ -1379,7 +1576,7 @@ function eqStat(){const n=ST.params.filter(g=>gerr(g.name)).length+(ST.dl||[]).f
   ST.R.eqStat.innerHTML=n?`<span class="pe-overt">${n} item(ns) com erro (em vermelho)</span>`:'Sem erros'}
 function updateEvals(){ST.R.eqTable.querySelectorAll('tr[data-row]').forEach(tr=>{const[t,id]=tr.dataset.row.split(/:(.*)/s),ev=tr.querySelector('.pe-ev');if(!ev)return;
   if(t==='g'){const g=ST.params.find(x=>x.name===id);if(!g)return;const e=gerr(id);tr.classList.toggle('pe-bad',!!e);ev.textContent=e||evTxt(gv(id),'')}
-  else if(t==='d'){const x=dlBy(id);if(!x)return;const e=!x.driven&&derr(id)||(ST.sol&&ST.sol.cd.has(id)?'Sobredefine o esboço':'');tr.classList.toggle('pe-bad',!!e);ev.textContent=e||evTxt(Number.isFinite(dv(id))?dv(id):ST.meas[id],x.unit)}});eqStat()}
+  else if(t==='d'){const x=dlBy(id);if(!x)return;const e=!x.driven&&derr(id)||(ST.sol&&ST.sol.cd.has(id)?'Sobredefine o esboço':'');tr.classList.toggle('pe-bad',!!e);ev.textContent=e||evTxt(Number.isFinite(dv(id))?dv(id):ST.meas[id],x.du||x.unit)}});eqStat()}
 function eqInput(e){const i=e.target,k=i.dataset.kind,f=i.dataset.f,id=i.dataset.id;if(!k)return;
   if(k==='newd'){showTA(i,{dimsOnly:true});return}if(k==='newg')return;
   if(k==='g'){const g=ST.params.find(x=>x.name===id);if(!g)return;if(f==='expr')g.expr=unEq(i.value).slice(0,LIM.expr);else{if(f==='desc')g.desc=i.value;return}}
@@ -1433,27 +1630,37 @@ function requestClose(){if(!dirty())return closeEditor();
 
 /* ---------- teclado ---------- */
 function onKey(e){if(!ST.open)return;const tg=e.target,R=ST.R;
+  if(ST.capKey){if(!['Control','Shift','Alt','Meta'].includes(e.key)){e.preventDefault();e.stopPropagation();capture(e)}return}
   if(isField(tg)){if(e.key==='Escape'&&!R.eqModal.hidden&&!ST.ta&&R.eqModal.contains(tg)){e.preventDefault();eqCancel()}return}
   if(!R.ask.hidden){if(e.key==='Escape'){e.preventDefault();askAnswer(ST.askCb.length-1)}else if(e.key==='Enter'&&!(tg.closest&&tg.closest('[data-ask]'))){e.preventDefault();askAnswer(0)}return}
   if(ST.fly&&ST.fly.contains(tg))return;
   const k=e.key.toLowerCase();
-  if(e.ctrlKey||e.metaKey){const m={z:e.shiftKey?'redo':'undo',y:'redo',b:'rebuild',s:'save',a:'selall',d:'dup',m:'smirror',c:'copyc',v:'pastec',e:'eq'}[k];if(m){e.preventDefault();runCmd(m)}return}
+  if(e.ctrlKey||e.metaKey){const m=e.shiftKey?(k==='z'?'redo':null):cmdByKey(evKey(e));if(m){e.preventDefault();runCmd(m)}return}
   if(!R.eqModal.hidden){if(k==='escape'){e.preventDefault();eqCancel()}return}
   if(e.key===' '){e.preventDefault();if(!ST.space){ST.space=true;ST.spaceUsed=false}return}
   if(e.altKey)return;
-  if(k==='escape'){e.preventDefault();if(ST.fly){closeFly();return}if(ST.modKey){closeModify(false);return}if(ST.featEdit){featCancel();return}
+  if(k==='escape'){e.preventDefault();if(ST.fly){closeFly();return}if(ST.modKey){closeModify(false);return}if(ST.lpPick){ST.lpPick=0;renderPM({force:true});return}if(ST.featEdit){featCancel();return}
     if(ST.draw.pts.length||ST.draw.picks&&ST.draw.picks.length||ST.draw.base){ST.draw={pts:[],step:ST.draw.step};ST.sel=new Set();render();return}
     clearSel();ST.pmMode=null;setTool('select');return}
   if(k==='delete'||k==='backspace'){e.preventDefault();delSel();return}
-  if(k==='enter'){if(ST.selDim&&!ST.modKey){e.preventDefault();openModify(ST.selDim)}else if(SELTOOLS.includes(ST.tool)&&ST.draw.step==='sel'){e.preventDefault();toolNext()}else if(ST.tool==='line')endChain();return}
+  if(k==='enter'){if(ST.selDim&&!ST.modKey){e.preventDefault();openModify(ST.selDim)}else if(SELTOOLS.includes(ST.tool)&&ST.draw.step==='sel'){e.preventDefault();toolNext()}else if(ST.tool==='line'||ST.tool==='spline')endChain();else if(!(tg.closest&&tg.closest('button,a,[role=button],select,summary'))&&repeatLast())e.preventDefault();return}
   if(k.startsWith('arrow')&&selEnts().length){e.preventDefault();const st=(ST.nudge||1)*(e.shiftKey?10:1),d={arrowleft:[-st,0],arrowright:[st,0],arrowup:[0,st],arrowdown:[0,-st]}[k];nudge(d[0],d[1]);return}
-  const F={f4:'fit',f10:'node'}[k];if(F){e.preventDefault();runCmd(F);return}
-  const L={f:'fit',d:'dim',l:'line'}[k];if(L&&!e.shiftKey){e.preventDefault();runCmd(L)}}
+  if(e.shiftKey&&!/^F\d+$/.test(e.key))return;   // Shift+letra é digitação; Shift+F4/F10 seguem como F4/F10
+  const m=cmdByKey(evKey(e));if(m){e.preventDefault();runCmd(m)}}
+/* repetir (§9.5): Enter/espaço com Selecionar e nada em andamento volta à última ferramenta de desenho ou modificação */
+const idle=()=>ST.tool==='select'&&!ST.draw.pts.length&&!ST.modKey&&!ST.featEdit&&!ST.press&&!ST.hdrag&&!ST.box;
+function repeatLast(){if(!ST.cfg||!ST.cfg.repeat||!ST.lastTool||!idle())return false;setTool(ST.lastTool);toast(`Repetir: ${CMD[ST.lastTool][0]}.`);return true}
+function capture(e){const id=ST.capKey,k=evKey(e);
+  if(e.key==='Escape'){ST.capKey=null;renderPM({force:true});return}
+  const er=keyErr(k),who=!er&&cmdByKey(k);
+  if(er||who&&who!==id){toast(er||`${k} já é o atalho de “${CMD[who][0]}”: escolha outra tecla ou limpe aquele antes.`);return}
+  ST.capKey=null;ST.cfg.keys[id]=k;saveCfg();refresh({force:true});toast(`Atalho de “${CMD[id][0]}”: ${k}.`)}
 /* setas: uma entidade = arrasto pelo solver (respeita restrições); várias = ops.move */
 function nudge(dx,dy){settle();const ids=selEnts();if(ids.length===1){const e=ent(ids[0]);if(!isFree(e))return toast(`${TN[e.t]} ${e.id} está totalmente definida: nada a mover.`);
     const r=refPt(e.id),b=snap();rebuild(ST,{drag:{id:e.id,x:r[0]+dx,y:r[1]+dy}});rebuild();commit(b);refresh();return}
   runOp('move',{ids,dx,dy},`Seleção movida ${fmt(dx)} ; ${fmt(dy)} mm.`)}
-function onKeyUp(e){if(!ST.open)return;if(e.key===' '&&ST.space){ST.space=false;if(!ST.spaceUsed&&!isField(e.target)){setTool(ST.tool==='select'?(ST.prevTool||'select'):'select')}}}
+/* espaço: segurar e arrastar = mover a vista; toque curto = repetir (repeat ligado) ou alternar seleção/ferramenta */
+function onKeyUp(e){if(!ST.open)return;if(e.key===' '&&ST.space){ST.space=false;if(!ST.spaceUsed&&!isField(e.target)){if(ST.tool==='select'&&repeatLast())return;setTool(ST.tool==='select'?(ST.prevTool||'select'):'select')}}}
 function toolNext(){if(!selEnts().length)return toast('Selecione as entidades primeiro.');ST.draw.step='base';
   setPrompt(APPLY.includes(ST.tool)?'Informe os valores e clique Aplicar.':ST.tool==='smirror'?'Clique na linha de espelho.':['rotate','scale','scpattern'].includes(ST.tool)?'Clique o centro.':'Clique o ponto base.');renderPM({force:true})}
 
@@ -1461,6 +1668,9 @@ function toolNext(){if(!selEnts().length)return toast('Selecione as entidades pr
 function bindAll(){const R=ST.R,root=R.root;
   root.addEventListener('click',e=>{const t=e.target;
     if(ST.fly&&!ST.fly.contains(t)&&!t.closest('[data-menu],.pe-car'))closeFly();
+    const kc=t.closest('[data-kcap]');if(kc){ST.capKey=ST.capKey===kc.dataset.kcap?null:kc.dataset.kcap;renderPM({force:true});const nb=ST.R.pbody.querySelector(`[data-kcap="${kc.dataset.kcap}"]`);nb&&nb.focus();return}
+    if(ST.capKey){ST.capKey=null;renderPM({force:true})}
+    const kx=t.closest('[data-kclr]');if(kx){ST.cfg.keys[kx.dataset.kclr]='';saveCfg();refresh({force:true});toast(`Atalho de “${CMD[kx.dataset.kclr][0]}” removido.`);return}
     const car=t.closest('.pe-car');if(car){const r=car.getBoundingClientRect(),face=car.dataset.face;openFly(r.left-20,r.bottom+2,car.dataset.fly.split(',').map(id=>({...cmdItem(id),run:()=>{if(!id.startsWith('snap:'))ST.face[face]=id;runCmd(id)}})),{back:car,focus:e.detail===0});return}
     const mb=t.closest('[data-menu]');if(mb){const r=mb.getBoundingClientRect();openFly(r.left,r.bottom+2,MENUS[+mb.dataset.menu][1].filter(cmdOk).map(cmdItem),{back:mb,focus:e.detail===0});return}
     const tb=t.closest('[data-tab]');if(tb){ST.tab=tb.dataset.tab;renderTabs();return}
@@ -1499,9 +1709,18 @@ function bindAll(){const R=ST.R,root=R.root;
     if(t.dataset.prop){applyProp(t.dataset.prop,t.value);return}
     if(t.dataset.coord){const id=selEnts()[0],e0=ent(id);let v;try{v=evalNum(t.value)}catch(x){toast(errMsg(x));renderPM({force:true});return}
       const p=pos(id),tg={id,x:t.dataset.coord==='x'?v:p[0],y:t.dataset.coord==='y'?v:p[1]};const b=snap();rebuild(ST,{drag:tg});rebuild();commit(b);refresh({force:true});return}
+    if(t.dataset.lpc){lpFlag(t.dataset.lpc,t.checked);return}
+    if(t.dataset.lpm){ST.lp.mode=t.dataset.lpm;lpPreview();refresh({force:true});return}
+    if(t.dataset.lp){try{evalNum(ST.lp[t.dataset.lp]);t.classList.remove('pe-err')}catch(x){if(!(t.dataset.lp==='ang2'&&!t.value.trim())){t.classList.add('pe-err');toast(`${LPN[t.dataset.lp]}: ${errMsg(x)}`)}}return}
+    if(t.dataset.mirm){ST.mir.mode=t.dataset.mirm;renderPM({force:true});return}
+    if(t.dataset.mira){ST.mir.at=t.dataset.mira;renderPM({force:true});return}
+    if(t.dataset.mirc){ST.mir[t.dataset.mirc]=t.checked;return}
+    if(t.dataset.red){ST.tp.rmode=t.dataset.red;ST.redInfo=null;renderPM({force:true});return}
+    if(t.hasAttribute('data-fam')&&ST.featEdit){const f=ST.featEdit.f,v=+t.value;if(v>0){f.p.am=String(v);if(!String(f.p.ax??'').trim())f.p.ax='0';if(!String(f.p.ay??'').trim())f.p.ay='0'}else{for(const q of['am','ax','ay']){delete f.p[q];if(f.names)delete f.names[q]}}rebuild();refresh({force:true});return}
+    if(t.hasAttribute('data-cfgimp')){importCfg(t.files&&t.files[0]);t.value='';return}
     if(t.dataset.tp){ST.tp[t.dataset.tp]=unEq(t.value).slice(0,LIM.expr);try{evalNum(ST.tp[t.dataset.tp]);t.classList.remove('pe-err')}catch(x){t.classList.add('pe-err');toast(errMsg(x))}return}
-    if(t.dataset.opt){const o=t.dataset.opt;if(o==='grid'){const v=+t.value;if(v>0)ST.grid=v}else if(o==='step'){const v=+t.value;if(v>0)ST.step=v}else if(o==='nudge'){const v=+t.value;if(v>0)ST.nudge=v}else if(o==='snapOn')ST.snapOn=t.checked;else if(o==='ang')setAng(t.value);render();return}
-    if(t.dataset.snapk){ST.snap[t.dataset.snapk]=t.checked;if(t.dataset.snapk==='grid')ST.showGrid=t.checked;render();return}
+    if(t.dataset.opt){setOpt(t.dataset.opt,t);return}
+    if(t.dataset.snapk){ST.snap[t.dataset.snapk]=t.checked;if(t.dataset.snapk==='grid')ST.showGrid=t.checked;saveCfg();render();return}
     if(t.hasAttribute('data-fname')&&ST.featEdit){const n=t.value.trim(),ne=nameErr(n,'feat')||(ST.sk.feats.some(f=>f!==ST.featEdit.f&&f.name.toLowerCase()===n.toLowerCase())?'Já existe um recurso com esse nome.':'');if(ne){toast(ne);t.value=ST.featEdit.f.name;return}
       const old=ST.featEdit.f.name;(ST.dl||[]).filter(x=>x.src==='feat'&&x.f===ST.featEdit.f).forEach(x=>renameRefs(x.name,x.short+'@'+n,true));ST.featEdit.f.name=n;rebuild();refresh({force:true});return}
     if(t.hasAttribute('data-fon')&&ST.featEdit){ST.featEdit.f.on=!t.checked;rebuild();refresh({force:true});return}
@@ -1513,6 +1732,7 @@ function bindAll(){const R=ST.R,root=R.root;
       act(()=>{v.set=v.set||{};if(val)v.set[t.dataset.vp]=val.slice(0,LIM.expr);else delete v.set[t.dataset.vp]});return}});
   root.addEventListener('input',e=>{const t=e.target;
     if(t===R.srch){searchCmds();return}
+    if(t.dataset.lp){ST.lp[t.dataset.lp]=unEq(t.value).slice(0,LIM.expr);lpPreview();render();return}
     if(t.dataset.fp&&ST.featEdit){ST.featEdit.f.p[t.dataset.fp]=unEq(t.value).slice(0,LIM.expr);rebuild();render();renderRight();renderStatus();
       const key=`f:${ST.featEdit.f.id}:${t.dataset.fp}`,er=derr(key),n=t.closest('.pe-pv').querySelector('.pe-note');t.classList.toggle('pe-err',!!er);if(n)n.textContent=er||(Number.isFinite(dv(key))?'= '+fmt(dv(key),3):'');showTA(t,{});return}
     if(t.dataset.pf==='val'){showTA(t,{needEq:true,self:dlBy(ST.selDim)&&dlBy(ST.selDim).name});return}});
@@ -1559,6 +1779,13 @@ function pmCmd(c){
   if(c==='toolnext')return toolNext();if(c==='applyall')return applyAll();if(c==='libadd')return libAdd();if(c==='libreload'){ST.lib=null;loadLib();return}if(c==='toolapply')return toolApply();
   if(c==='featref'){if(!ST.featEdit)return;ST.featEdit.f.ref=[...ST.sel].filter(id=>(ent(id)||ST.fmap.get(id))&&id!==ST.featEdit.f.id);rebuild();refresh({force:true});return}
   if(c==='featsk'){featToSketch();return}
+  if(c==='lpdir1'||c==='lpdir2'){const n=+c.slice(-1);ST.lpPick=ST.lpPick===n?0:n;renderPM({force:true});setPrompt(ST.lpPick?`Clique na linha que dá a direção ${n} (Esc cancela).`:PROMPT[ST.tool]||IDLE);return}
+  if(c==='lpdirx1'||c==='lpdirx2')return lpSetDir(+c.slice(-1),null);
+  if(c==='lpskipclr'){if(ST.featEdit&&ST.featEdit.f.t==='lpattern'){delete ST.featEdit.f.skip;rebuild()}else{ST.lp.skip=[];lpPreview()}refresh({force:true});return}
+  if(c==='mirapply')return mirApply();
+  if(c==='kdef'){ST.cfg.keys={...DEFKEYS};saveCfg();refresh({force:true});return toast('Atalhos restaurados ao padrão.')}
+  if(c==='cfgexp')return exportCfg();
+  if(c==='cfgimp'){const i=ST.R.pbody.querySelector('[data-cfgimp]');i&&i.click();return}
   if(c==='featdel'){const fe=ST.featEdit;if(!fe)return;ST.featEdit=null;restore(fe.b);act(()=>{ST.sk.feats=ST.sk.feats.filter(f=>f.id!==fe.f.id);for(const f of ST.sk.feats)f.ref=f.ref.filter(x=>x!==fe.f.id);clearSel()});toast(`${fe.f.name} excluído.`);return}
   if(c==='vadd'){if(ST.variants.length>=LIM.vars)return toast('Limite de variantes atingido.');let n=1;while(ST.variants.some(v=>v.id==='V'+n))n++;act(()=>ST.variants.push({id:'V'+n,name:`${ST.product.name||'Produto'} V${n}`,set:{}}));return}
   runCmd(c)}
@@ -1604,7 +1831,7 @@ function runChain(list){let sk=ST.sk;for(const[name,args]of list){const f=G.ops&
   if(sk.ents.length>LIM.ents)return{err:'A operação passaria dos limites do esboço.'};return{sketch:sk}}
 function handlePreview(){const hd=ST.hdrag;ST.hprev=null;if(!hd)return;const x=handleOps(hd);if(!x||!x.list.length)return;const r=runChain(x.list);if(r.err)return;
   const M=new Map(r.sketch.ents.map(e=>[e.id,e])),P=id=>{const e=M.get(id);return e?[+e.x,+e.y]:null};
-  ST.hprev=hd.ids.map(id=>M.get(id)).filter(e=>e&&e.t!=='pt').map(e=>entD(e,P)).filter(Boolean);setPrompt(x.label)}
+  ST.hprev=hd.ids.map(id=>M.get(id)).filter(e=>e&&e.t!=='pt').map(e=>entD(e,P,r.sketch)).filter(Boolean);setPrompt(x.label)}
 
 /* ---------- 2) barra de propriedades ---------- */
 function propBar(ids,one){const b=selBox(ids);if(!b)return '';
@@ -1667,12 +1894,12 @@ function copySel(){const ids=new Set(selEnts());ids.delete(ORG);if(!ids.size)ret
     dims:ST.sk.dims.filter(inside).map(d=>({...clone(d),full:d.name+'@'+skName()})),feats:[]};
   toast(`Copiado: ${CLIP.ents.filter(e=>e.t!=='pt').length} entidade(s), ${CLIP.cons.length} relação(ões), ${CLIP.dims.length} cota(s). Ctrl+V cola (também em outra peça).`)}
 /* junta um esboço em outro com ids e nomes novos; cotas e recursos que se referem entre si continuam ligados */
-function mergeSketch(src,dx,dy){const m=new Map(),sk=ST.sk,pre={pt:'p',line:'l',arc:'a',circle:'c'};
+function mergeSketch(src,dx,dy){const m=new Map(),sk=ST.sk,pre={pt:'p',line:'l',arc:'a',circle:'c',spline:'s'};
   if(sk.ents.length+src.ents.length>LIM.ents)throw Error(`O esboço passaria de ${LIM.ents} entidades`);
   for(const e of src.ents){if(e.id===ORG){m.set(ORG,ORG);continue}const id=nid(pre[e.t]||'e');m.set(e.id,id)}
   for(const g of src.groups||[])m.set(g.id,nid('g'));
   const mp=id=>m.get(id)||id,added=[];
-  for(const e of src.ents){if(e.id===ORG)continue;const o={...clone(e),id:mp(e.id)};if(o.t==='pt'){o.x=+(+e.x+dx).toFixed(4);o.y=+(+e.y+dy).toFixed(4)}for(const k of['a','b','c'])if(o[k]!=null)o[k]=mp(o[k]);sk.ents.push(o);if(o.t!=='pt')added.push(o.id)}
+  for(const e of src.ents){if(e.id===ORG)continue;const o={...clone(e),id:mp(e.id)};if(o.t==='pt'){o.x=+(+e.x+dx).toFixed(4);o.y=+(+e.y+dy).toFixed(4)}for(const k of['a','b','c'])if(o[k]!=null)o[k]=mp(o[k]);if(Array.isArray(o.p))o.p=o.p.map(mp);sk.ents.push(o);if(o.t!=='pt')added.push(o.id)}
   for(const g of src.groups||[])sk.groups.push({...clone(g),id:mp(g.id),e:g.e.map(mp)});
   for(const c of src.cons||[])if(!(c.t==='fix'&&c.e[0]===ORG))sk.cons.push({...clone(c),id:nid('k'),e:c.e.map(mp)});
   const ren=[];reindex();
@@ -1680,7 +1907,7 @@ function mergeSketch(src,dx,dy){const m=new Map(),sk=ST.sk,pre={pt:'p',line:'l',
   for(const[,,o]of ren)for(const[a,b]of ren)o.expr=String(o.expr).split('"'+a+'"').join('"'+b+'"');
   const fm=new Map();for(const f of src.feats||[]){let nm=f.name,k=2;while(sk.feats.some(x=>x.name.toLowerCase()===nm.toLowerCase()))nm=f.name+' ('+(k++)+')';const id=nid('f');fm.set(f.id,id);
     const o={...clone(f),id,name:nm};const P=FEAT[f.t]&&FEAT[f.t].pos;if(P)for(const[q,dd]of[[P[0],dx],[P[1],dy]])if(isLit(o.p[q]))o.p[q]=num(litVal(o.p[q])+dd);sk.feats.push(o)}
-  for(const f of sk.feats)if(fm.has(f.id)||[...fm.values()].includes(f.id))f.ref=(f.ref||[]).map(x=>fm.get(x)||mp(x));
+  for(const f of sk.feats)if(fm.has(f.id)||[...fm.values()].includes(f.id)){f.ref=(f.ref||[]).map(x=>fm.get(x)||mp(x));if(Array.isArray(f.dir)){f.dir=f.dir.map(x=>x&&m.has(x)?m.get(x):null);if(!f.dir.some(Boolean))delete f.dir}}
   return added}
 function pasteClip(){if(!CLIP)return toast('Nada copiado. Selecione entidades e use Ctrl+C (vale também entre peças).');
   const pts=CLIP.ents.filter(e=>e.t==='pt');const x0=Math.min(...pts.map(e=>+e.x)),y0=Math.min(...pts.map(e=>+e.y));
@@ -1741,12 +1968,13 @@ async function open(o){
   Object.assign(ST,{sheet:!!o.sheet,opts:o,product,part,params:clone(product.params||[]),variants:clone(product.variants||[]),variant:null,sk,ang:'deg',meas:{},lastV:{},sol:null,solveErr:'',hist:[],fut:[],hmode:'scale',hdrag:null,hprev:null,
     sel:new Set(),selDim:null,selCons:null,modKey:null,featEdit:null,tool:'select',prevTool:null,draw:{pts:[]},ptab:'pm',pmMode:null,tab:'esboco',view:'eq',
     showRel:true,showDim:true,showNames:false,showGrid:false,snapOn:true,snap:{end:true,mid:true,center:true,inter:true,tan:true,grid:false,guide:true},grid:10,step:1,
-    tp:{ftol:'0.1',rtol:'0.1',r:'10',cd:'5',off:'10',n:'3',dx:'100',dy:'0',cn:'4',ang:'360',rot:'90',k:'2'},nudge:1,lib:null,libErr:'',libBusy:false,stroke:null,gdrag:null,eqForce:new Set(),face:{},vb:null,marks:[],idn:{},rightOn:true,anch:{},press:null,box:null,pan:null,mouse:null,inf:[],fly:null,ta:null,askCb:null});
-  ST.th=+part.th||0;rebuild();ST.base=ST.saved=snap();ST.paramUse=paramUse();
+    tp:{ftol:'0.1',rtol:'0.1',rmode:'exact',r:'10',cd:'5',off:'10',cn:'4',ang:'360',rot:'90',k:'2'},nudge:1,dyn:null,lastTool:null,capKey:null,lpPick:0,lpv:null,redInfo:null,
+    lp:{n1:'3',d1:'100',ang1:'0',n2:'1',d2:'100',ang2:'',dir1:null,dir2:null,rev1:false,rev2:false,mode:'pitch',skip:[],seedOnly:false,dim:false},mir:{mode:'line',at:'click',copy:true,rel:true},lib:null,libErr:'',libBusy:false,stroke:null,gdrag:null,eqForce:new Set(),face:{},vb:null,marks:[],idn:{},rightOn:true,anch:{},press:null,box:null,pan:null,mouse:null,inf:[],fly:null,ta:null,askCb:null});
+  ST.cfg=loadCfg();applyCfg();ST.th=+part.th||0;rebuild();ST.base=ST.saved=snap();ST.paramUse=paramUse();
   let host=document.getElementById('partEditor');if(!host){host=document.createElement('div');host.id='partEditor';host.className='part-editor';document.body.appendChild(host)}
   ST.host=host;ST.prevFocus=document.activeElement;host.innerHTML=skeleton();host.hidden=false;
   ST.R={root:host.querySelector('#pe')};host.querySelectorAll('[data-r]').forEach(el=>{ST.R[el.dataset.r]=el});ST.open=true;
-  try{ST.dark=localStorage.getItem('pe-dark')==='1'}catch(e){ST.dark=false}ST.R.root.classList.toggle('pe-dark',ST.dark);
+  ST.R.root.classList.toggle('pe-dark',ST.dark);
   bindAll();fit();refresh({force:true});setPrompt(IDLE);ST.R.root.setAttribute('tabindex','-1');try{ST.R.root.focus()}catch(e){}
   if(part.sketch==null)toast('Peça sem esboço: o contorno foi convertido em linhas livres. Use Reconhecer retas e arcos (Ferramentas) ou cote as entidades.');
   return true}

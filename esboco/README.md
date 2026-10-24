@@ -20,7 +20,8 @@ Detalhes que o contrato deixa em aberto:
   cotas `driven`).
 - `dof` não move nada: analisa a geometria recebida.
 - `drag.id` pode ser ponto, ou linha/arco/círculo. Nesse caso a entidade é transladada e o alvo
-  é o meio da linha ou o centro.
+  é o meio da linha ou o centro. Spline (§9.1): todos os pontos transladam e o alvo é a média
+  dos seus nós.
 - `slotlen` com dois arcos/círculos = distância entre centros + r1 + r2; com dois pontos = distância.
 - `evaluate`: cota com `unit: "un"` vale inteiro em [1, 500]; `unit: "deg"` ou `"°"` vale (0, 360];
   `unit: "pos"` vale [-20 000, 20 000] (inclui 0); `unit: "off"` vale o mesmo intervalo, ≠ 0;

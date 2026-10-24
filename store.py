@@ -478,6 +478,7 @@ def validate_sketch(sk) -> dict:
     ents = lists["ents"]
     ent_ids = _ids(ents, "Entidade do esboço")
     pts = {e["id"] for e in ents if e.get("t") == "pt"}
+    splines = {e["id"] for e in ents if e.get("t") == "spline"}  # o solver recusa restrição/cota na spline (contrato §9.1)
     group_ids = _ids(lists["groups"], "Grupo")
     known = ent_ids | group_ids  # restrição e cota podem apontar um grupo (ex.: comprimento do rasgo)
     out_e = []
@@ -493,6 +494,16 @@ def validate_sketch(sk) -> dict:
         elif t == "circle":
             o["c"] = _refs([e.get("c")], w, pts, 1, 1)[0]
             o["r"] = _num(e.get("r"), w + ": raio", 1e-9, COORD_MAX)
+        elif t == "spline":
+            o["p"] = _refs(e.get("p"), w, pts, 2, 500)
+            if len(set(o["p"])) != len(o["p"]):
+                raise ValueError("%s: ponto repetido na spline." % w)
+            if "closed" in e:
+                if not isinstance(e["closed"], bool):
+                    raise ValueError("%s: 'closed' deve ser verdadeiro ou falso." % w)
+                if e["closed"] and len(o["p"]) < 3:
+                    raise ValueError("%s: spline fechada precisa de 3 pontos ou mais." % w)
+                o["closed"] = e["closed"]
         else:
             raise ValueError("%s: tipo desconhecido." % w)
         if "aux" in e:
@@ -507,6 +518,8 @@ def validate_sketch(sk) -> dict:
         if c.get("t") not in CONS_T:
             raise ValueError("%s: tipo desconhecido." % w)
         out_c.append({"id": c["id"], "t": c["t"], "e": _refs(c.get("e"), w, known)})
+        if splines.intersection(out_c[-1]["e"]):
+            raise ValueError("%s: “%s” não se aplica a spline." % (w, c["t"]))
     out_d, dim_names = [], set()
     _ids(lists["dims"], "Cota")
     for d in lists["dims"]:
@@ -514,6 +527,8 @@ def validate_sketch(sk) -> dict:
         if d.get("t") not in DIMS_T:
             raise ValueError("%s: tipo desconhecido." % w)
         o = {"id": d["id"], "name": _ref_name(d.get("name"), w + ": nome"), "t": d["t"], "e": _refs(d.get("e"), w, known)}
+        if splines.intersection(o["e"]):
+            raise ValueError("%s: “%s” não se aplica a spline." % (w, d["t"]))
         if o["name"].lower() in dim_names:
             raise ValueError("%s: nome repetido %s." % (w, o["name"]))
         dim_names.add(o["name"].lower())
@@ -575,6 +590,20 @@ def validate_sketch(sk) -> dict:
                 o["names"][k] = v
         if "ref" in f:
             o["ref"] = _refs(f["ref"], w, known | feat_ids, 0, 2000)
+        if f["t"] == "lpattern" and "skip" in f:
+            o["skip"] = []
+            for s in _list(f["skip"], w + ": 'skip'", 500):
+                if (not isinstance(s, list) or len(s) != 2 or any(type(i) is not int or not 0 <= i <= 499 for i in s)
+                        or s == [0, 0]):   # [0,0] é a semente: pular a semente apagaria o original
+                    raise ValueError("%s: 'skip' espera pares [i,j] de inteiros 0 a 499, sem [0,0]." % w)
+                o["skip"].append(list(s))
+        if f["t"] == "lpattern" and "dir" in f:
+            lines = {e["id"] for e in ents if e.get("t") == "line"}
+            o["dir"] = []
+            for r in _list(f["dir"], w + ": 'dir'", 2):
+                if r is not None and not (isinstance(r, str) and r in lines):
+                    raise ValueError("%s: 'dir' deve apontar uma linha existente." % w)
+                o["dir"].append(r)
         out_f.append(o)
     out_g = []
     for g in lists["groups"]:
