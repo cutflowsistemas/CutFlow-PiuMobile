@@ -150,7 +150,7 @@ class HandlerTests(Base):
         st, text = self.post("/api/presence", {"tab": TAB_A, "hold": hold, "take": False, "watch": hold})
         self.assertEqual(st, 200, text)
         out = json.loads(text)
-        self.assertEqual((out["hold"], out["watchRev"]), ({"ok": True}, 0))
+        self.assertEqual((out["hold"], out["watchRev"], out["local"]), ({"ok": True}, 0, {}))
         self.assertEqual(self.post("/api/project/p9", {"parts": []}, {"X-Tab": TAB_A})[0], 200)
         out = json.loads(self.post("/api/presence", {"tab": TAB_B, "hold": hold, "watch": hold})[1])
         self.assertEqual(out["hold"], {"ok": False, "who": "computador principal"})
@@ -158,7 +158,7 @@ class HandlerTests(Base):
         self.post("/api/store", {"ops": {"models": {"upsert": [{"item": {"id": "c1"}, "base": None}]}}})
         self.assertEqual(json.loads(self.post("/api/presence", {"tab": TAB_B})[1])["rev"], 1)
         for bad in ({"tab": "x"}, {"tab": TAB_A, "hold": {"kind": "store", "id": "a"}},
-                    {"tab": TAB_A, "watch": {"kind": "project", "id": "../a"}}, []):
+                    {"tab": TAB_A, "watch": {"kind": "project", "id": "../a"}}, {"tab": TAB_A, "hold": {"kind": "ticket", "id": "t1"}}, []):
             self.assertEqual(self.post("/api/presence", bad)[0], 400, bad)
         self.assertEqual(self.post("/api/presence", {"tab": TAB_A}, {"Origin": "http://evil.example"})[0], 403)
 

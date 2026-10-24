@@ -1,7 +1,7 @@
 # dados locais dos projetos (pecas, historico, exportacoes)
 data/
 
-# modulos locais opcionais: nao vao para o GitHub nem para o instalador
+# modulos locais (local/<nome>/, ligam com NEST_LOCAL=1): nao vao para o GitHub nem para o instalador
 local/
 
 __pycache__/

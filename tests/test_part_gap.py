@@ -75,6 +75,81 @@ def poly_dist(A, B):
     return min(min(seg_dist(v, a, b) for r in X for v in r for a, b in segs(Y)) for X, Y in ((A, B), (B, A)))
 
 
+def _cross(a, b, c, d):
+    o = lambda p, q, r: (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return o(a, b, c) * o(a, b, d) < 0 and o(c, d, a) * o(c, d, b) < 0
+
+
+def _inside(v, P):
+    """Par-ímpar sobre todos os anéis: ponto no furo fica fora."""
+    n = False
+    for r in P:
+        for (x0, y0), (x1, y1) in zip(r, r[1:] + r[:1]):
+            if (y0 > v[1]) != (y1 > v[1]) and v[0] < x0 + (v[1] - y0) * (x1 - x0) / (y1 - y0):
+                n = not n
+    return n
+
+
+def overlaps(A, B):
+    """Contornos se cruzam ou um vértice de uma peça está no miolo da outra."""
+    segs = lambda P: [(r[i], r[(i + 1) % len(r)]) for r in P for i in range(len(r))]
+    if any(_cross(a, b, c, d) for a, b in segs(A) for c, d in segs(B)):
+        return True
+    return any(_inside(v, B) for r in A for v in r) or any(_inside(v, A) for r in B for v in r)
+
+
+class OverlapDetectorTests(unittest.TestCase):
+    """O detector usado abaixo acusa sobreposição de verdade."""
+
+    def test_detector(self):
+        sq = lambda x, y, s: [[(x, y), (x + s, y), (x + s, y + s), (x, y + s)]]
+        self.assertTrue(overlaps(sq(0, 0, 10), sq(5, 5, 10)))                 # cruzam
+        self.assertTrue(overlaps(sq(0, 0, 30), sq(10, 10, 5)))                # uma dentro da outra
+        self.assertFalse(overlaps(sq(0, 0, 10), sq(13, 0, 10)))               # separadas
+        holed = [[(0, 0), (80, 0), (80, 80), (0, 80)], [(20, 20), (60, 20), (60, 60), (20, 60)]]
+        self.assertFalse(overlaps(holed, sq(30, 30, 10)))                     # dentro do furo
+        self.assertTrue(overlaps(holed, sq(5, 5, 10)))                        # no miolo da peça
+
+
+L_PART = [[[0, 0], [50, 0], [50, 15], [15, 15], [15, 45], [0, 45]]]
+
+
+class ThicknessSpacingTests(unittest.TestCase):
+    """Espaço entre peças = margem da borda = espessura da chapa, sem sobreposição."""
+
+    def run_case(self, motor, esp):
+        rings = {"t": TRAP, "h": HOLED, "r": RECT, "l": L_PART}
+        items = ([{"id": "t", "rings": TRAP, "area": 2000, "mirror": False, "rot": "free", "gid": ""}] * 10
+                 + [{"id": "h", "rings": HOLED, "area": 4800, "mirror": False, "rot": "auto", "gid": ""}] * 2
+                 + [{"id": "r", "rings": RECT, "area": 600, "mirror": False, "rot": "auto", "gid": ""}] * 6
+                 + [{"id": "l", "rings": L_PART, "area": 1200, "mirror": False, "rot": "auto", "gid": ""}] * 3)
+        W, H = 1000, 600
+        for it in items:
+            it.update(gap=esp, mar=esp)
+        payload = {"seconds": 2, "gap": esp, "mar": esp, "rot": -1, "cs": 2, "fill": True, "workers": 2,
+                   "groups": {"G": {"w": W, "h": H, "items": items}}}
+        res = engine.nest_all(payload, workers=2, motor=motor)
+        self.assertEqual(len(res["G"]["sheets"]), 1)
+        polys = contours(res, rings)
+        self.assertEqual(len(polys), len(items))
+        for (i, a), (j, b) in itertools.combinations(enumerate(polys), 2):
+            self.assertFalse(overlaps(a, b), (i, j))
+            self.assertGreaterEqual(poly_dist(a, b), esp - 0.05, (i, j))
+        self.assertGreaterEqual(min(min(x, y, W - x, H - y) for P in polys for r in P for x, y in r), esp - 0.05)
+        self.assertTrue(res["G"]["gap_ok"])
+
+    def test_python(self):
+        for esp in (0.5, 1, 2, 3.175, 20):
+            with self.subTest(esp=esp):
+                self.run_case("python", esp)
+
+    @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
+    def test_rust(self):
+        for esp in (0.5, 1, 2, 3.175, 20):
+            with self.subTest(esp=esp):
+                self.run_case("rust", esp)
+
+
 class ExactGapTests(unittest.TestCase):
     """Folga real igual à pedida (não só maior): espaço 0 encosta, 0,5 e 3 mm fora do múltiplo da
     grade, peça girada e peça com furo. Antes a grade somava sempre uma célula e a margem perdia mais."""
@@ -88,7 +163,9 @@ class ExactGapTests(unittest.TestCase):
         res = engine.nest_all(payload, workers=2, motor=motor)
         polys = contours(res, {"t": TRAP, "h": HOLED, "r": RECT})
         self.assertEqual(len(polys), 20)
-        near = min(poly_dist(a, b) for a, b in itertools.combinations(polys, 2))
+        if gap > 0:   # com espaço 0 encostar é permitido; o cruzamento estrito ainda acusaria invasão
+            self.assertFalse(any(overlaps(a, b) for a, b in itertools.combinations(polys, 2)))
+        near =min(poly_dist(a, b) for a, b in itertools.combinations(polys, 2))
         mar = min(min(x, y, 400 - x, 260 - y) for P in polys for r in P for x, y in r)
         self.assertAlmostEqual(near, gap, delta=0.05)
         self.assertAlmostEqual(mar, 5, delta=0.05)

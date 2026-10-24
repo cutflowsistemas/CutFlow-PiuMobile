@@ -18,6 +18,7 @@ if ($LASTEXITCODE -ne 0) { throw "O motor Rust nao compilou." }
 Pop-Location
 
 # 2) servidor: codigo, pagina e motor (sem os modulos em desenvolvimento: etiquetas.js fica fora ate ficar pronto)
+# local/ (modulos locais) nao entra nesta lista e nao vai no instalador
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force $srv | Out-Null
 foreach ($f in "server.py", "store.py", "engine.py", "nest.py", "eps.py", "index.html", "app.js", "README.md") {

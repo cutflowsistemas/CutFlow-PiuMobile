@@ -1,4 +1,6 @@
 const $=s=>document.querySelector(s);
+// módulos de local/<nome> (fora do Git): registram a tela <nome> com {open, hold, held, rev, refresh}
+const NestLocal=window.NestLocal={views:{}};
 // blocos de material recolhidos (só nesta sessão)
 const GMIN=new Set();
 // destaca por um instante o item que acabou de ser salvo
@@ -1724,6 +1726,7 @@ function showView(v,toggle){
   if(v==='encaixe'&&changed)checkProdStale();
   if(bd&&changed){bd.classList.add('enter');clearTimeout(bd._t);bd._t=setTimeout(()=>bd.classList.remove('enter'),900)}
   if(v==='presets'){prefillPreset();loadNet()}
+  if(NestLocal.views[v])NestLocal.views[v].open();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
   mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same);
   $('#go').classList.toggle('pri',v==='encaixe'||v==='export');
@@ -2070,13 +2073,20 @@ function mapPdf(m,full){const images=[],blocks=[],per=pdfPer(),extra=full?detail
       pc.forEach((c,k)=>{o+=simpleCard(c.o,c.im,ML+(k%cols)*(cw+gap),t0-Math.floor(k/cols)*(ch+gap),cw,ch,fs,full)});return o}})}
   return paintPages(blocks,images,m.whenLabel)}
 function simplePdf(m){return mapPdf(m,false)}
-/* Módulos opcionais: Etiquetas com QR (etiquetas.js) só aparece quando ativo. */
+/* Módulos opcionais: Etiquetas com QR (etiquetas.js) só aparece quando ativo.
+   Módulo de local/<nome> registra a tela em NestLocal.views[<nome>] (definido no topo). */
 async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
   MODS=m;if(m.editor&&!window.PartEditor&&!$('script[src="/editor/editor.js"]')){   // ES module: define window.PartEditor ao carregar
     const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
     const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';sc.onload=()=>{if(PR.doc)renderProduct()};document.head.appendChild(sc)}
   if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
-  $('#lblCard').hidden=!m.etiquetas;if(m.etiquetas&&typeof labelsPdf!=='function'){const sc=document.createElement('script');sc.src='/etiquetas.js';document.body.appendChild(sc)}}
+  $('#lblCard').hidden=!m.etiquetas;if(m.etiquetas&&typeof labelsPdf!=='function'){const sc=document.createElement('script');sc.src='/etiquetas.js';document.body.appendChild(sc)}
+  const loc=new Set((m.local||[]).map(x=>x.name));   // módulos de local/: cada um cria o próprio botão (.nav[data-local]) e tela
+  document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});
+  if(NestLocal.views[mainEl.dataset.view]&&!loc.has(mainEl.dataset.view))showView('produtos');
+  for(const x of m.local||[])for(const src of x.page||[]){if($('script[src="'+src+'"],link[href="'+src+'"]'))continue;
+    if(src.endsWith('.css')){const ln=document.createElement('link');ln.rel='stylesheet';ln.href=src;document.head.appendChild(ln)}
+    else{const sc=document.createElement('script');sc.src=src;document.body.appendChild(sc)}}}
 
 /* Projeto da versão anterior vira produto: mesmas peças (quantidade, giro, espelhamento, material, espessura). */
 async function oldToProduct(pid){const p=S.store.projects.find(x=>x.id===pid);if(!p)return;
@@ -2239,10 +2249,10 @@ function pdfPer(){const v=$('#pdfPer').value;if(v!=='auto')return PER_GRID[+v]?+
   const n=L.length,leg=Math.max(0,...L);if(pdfSimple())return 8;if(n<=1)return 1;if(n<=2)return 2;if(n<=4)return 4;if(n<=6||leg>3)return 6;return 8}
 
 /* ---------- vários aparelhos: trava de edição e mudanças dos outros (POST /api/presence a cada 5 s, só com a aba visível) ----------
-   hold = documento da tela (projeto nas telas de encaixe, produto aberto em Produtos); em só leitura vai só
+   hold = documento da tela (projeto nas telas de encaixe, produto aberto em Produtos, documento de um módulo local via NestLocal); em só leitura vai só
    watch e a faixa oferece Assumir edição (take). Sem resposta: "reconectando…"; o pedido seguinte refaz a trava. */
 const NO_PROJ=['produtos','planejamento','presets'];
-function curDoc(){const v=mainEl.dataset.view;if(v==='produtos')return PR.id?{kind:'product',id:PR.id}:null;return!NO_PROJ.includes(v)&&S.projectId?{kind:'project',id:S.projectId}:null}
+function curDoc(){const v=mainEl.dataset.view;if(v==='produtos')return PR.id?{kind:'product',id:PR.id}:null;return!NO_PROJ.includes(v)&&!NestLocal.views[v]&&S.projectId?{kind:'project',id:S.projectId}:null}
 const docRO=d=>d&&(d.kind==='product'?PR.ro:S.readonly);
 function roUI(){const who=docRO(curDoc());$('#roBar').hidden=!who;if(who)$('#roWho').textContent='Em edição no '+who;document.body.classList.toggle('readonly',!!S.readonly)}
 /* who vem do servidor e vai só por textContent; lost: esta aba editava e outro aparelho assumiu */
@@ -2260,15 +2270,17 @@ let hbP=null,hbAgain=false;
 /* um pedido por vez; quem chama durante um pedido ganha outro logo depois (trava nova não espera 5 s) */
 function beat(){if(hbP){hbAgain=true;return hbP}hbP=beat0().catch(()=>{}).finally(()=>{hbP=null;if(hbAgain){hbAgain=false;beat()}});return hbP}
 async function beat0(){if(!S.ready)return;
-  const d=curDoc(),key=d?d.kind+':'+d.id:'',ro=docRO(d),take=LK.take&&!!ro;LK.take=false;
-  const hold=d;   // em só leitura também: o servidor decide e, livre, a aba assume sozinha
+  const lv=NestLocal.views[mainEl.dataset.view],d=lv?null:curDoc(),key=d?d.kind+':'+d.id:'',ro=docRO(d),take=LK.take&&!!ro;LK.take=false;
+  const hold=lv?lv.hold():d;   // em só leitura também: o servidor decide e, livre, a aba assume sozinha
   if(LK.last&&LK.last!==key)await(LK.last.startsWith('product:')?prodFlush():flush()).catch(()=>{});   // grava antes de soltar a trava
   let r;try{const q=await fetch('/api/presence',{method:'POST',headers:{'X-Tab':TAB},body:JSON.stringify({tab:TAB,hold,take,watch:d})});if(!q.ok)throw Error(q.status);r=await q.json()}
   catch(e){if(take)LK.take=true;LK.off=true;LK.chk=true;setSaved('reconectando…','bad');return}
   LK.last=d&&hold?key:'';
   if(LK.off){LK.off=false;setSaved('reconectado','ok');if(pending())autosave()}
+  for(const[n,rv]of Object.entries(r.local||{})){const w=NestLocal.views[n];if(w&&rv!=null&&rv!==w.rev())Promise.resolve(w.refresh()).catch(()=>{})}
+  if(lv)lv.held(r.hold);
   if(Number.isInteger(r.rev)&&r.rev!==S.store.rev&&!pending()){const s=await api('/api/store').catch(()=>null);if(s&&!pending()&&absorb(s))redrawStore()}
-  const now=curDoc();if(!d||!now||now.kind!==d.kind||now.id!==d.id){roUI();return}   // a tela mudou no meio: o próximo pedido resolve
+  const now=lv?null:curDoc();if(!d||!now||now.kind!==d.kind||now.id!==d.id){roUI();return}   // a tela mudou no meio: o próximo pedido resolve
   const h=r.hold||{},fresh=LK.had!==key||LK.chk;LK.chk=false;
   if(hold){if(h.ok===false){roSet(d.kind,String(h.who||'outro aparelho'),LK.had===key);LK.had='';LK.last=''}
     else{LK.had=key;if(ro){await reloadDoc(d);roSet(d.kind,null)}}}   // assumiu: recarrega ainda em só leitura, depois libera

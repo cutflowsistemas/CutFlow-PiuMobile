@@ -60,6 +60,8 @@ O servidor encontra o executável sozinho em `motor/target/release/` e avisa no 
 
 **Módulo opcional, em desenvolvimento:** `etiquetas.js`. Fica fora do instalador e oculto na tela; para ativar em desenvolvimento, ligue o servidor com `NEST_ETIQUETAS=1` (`/api/modules` informa o que está instalado).
 
+**Módulos locais:** uma pasta `local/<nome>/` com `api.py` vira um módulo próprio deste computador. Fica fora do Git e do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`.
+
 ## Editor de Peças (paramétrico 2D)
 
 **Módulo opcional, em desenvolvimento:** pasta `editor/` (`editor.js`, `editor.css`, `sketch.js` e o solver `esboco.js` + `esboco_bg.wasm`, gerados a partir de `esboco/`). Com `editor/editor.js` presente, `/api/modules` responde `"editor": true`, a página carrega o módulo e cada peça do produto ganha o botão **Editar peça** (com a edição liberada). Sem o arquivo, nada aparece. O servidor entrega só esses cinco arquivos da pasta; a CSP permite WebAssembly (`'wasm-unsafe-eval'`), nunca `eval`. O instalador não leva `editor/` nem `esboco/`.

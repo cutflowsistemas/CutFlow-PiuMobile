@@ -60,6 +60,75 @@ def labels_available() -> bool:
     return os.environ.get("NEST_ETIQUETAS") == "1" and (ROOT / "etiquetas.js").is_file()
 
 
+# Módulos locais (pasta local/<nome>/): ficam fora do Git e do instalador, e só ligam com NEST_LOCAL=1.
+# Contrato do local/<nome>/api.py: handle(method, rest, body, ctx) atende /api/local/<nome>/<rest>;
+# STATIC = arquivos que podem sair da pasta; PAGE = os que a página carrega; KINDS = tipos extras de trava;
+# REV_FILE = JSON em data/ cujo "rev" o /api/presence repassa para as outras abas.
+LOCAL_NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
+LOCAL_FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(js|css)$")
+_LOCAL_MODS: dict = {}   # nome -> ((caminho, mtime), módulo)
+
+
+def local_dir() -> Path:
+    """NEST_LOCAL_DIR só existe para o teste não escrever na pasta real."""
+    raw = os.environ.get("NEST_LOCAL_DIR")
+    return Path(raw) if raw else ROOT / "local"
+
+
+def _load_local(name: str, path: Path):
+    import importlib.util
+    key = (str(path.resolve()), path.stat().st_mtime_ns)
+    hit = _LOCAL_MODS.get(name)
+    if hit and hit[0] == key:
+        return hit[1]
+    folder = str(path.parent)
+    if folder not in sys.path:   # shortcut: imports irmãos (calc.py) dividem sys.path; nomes iguais em 2 módulos colidem
+        sys.path.insert(0, folder)
+    spec = importlib.util.spec_from_file_location("local_%s_api" % name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("api.py de local/%s não pôde ser carregado." % name)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _LOCAL_MODS[name] = (key, mod)
+    return mod
+
+
+def local_modules() -> dict:
+    """nome -> módulo. Sem NEST_LOCAL=1 ou sem api.py, nada muda na página."""
+    if os.environ.get("NEST_LOCAL") != "1":
+        return {}
+    try:
+        found = sorted(p for p in local_dir().iterdir() if LOCAL_NAME_RE.match(p.name) and (p / "api.py").is_file())
+    except OSError:
+        return {}
+    out = {}
+    for p in found:
+        try:
+            out[p.name] = _load_local(p.name, p / "api.py")
+        except Exception:
+            logging.getLogger("nest.server").exception("módulo local %s não carregou", p.name)
+    return out
+
+
+def _local_files(mod, attr: str) -> list:
+    return [f for f in getattr(mod, attr, ()) if isinstance(f, str) and LOCAL_FILE_RE.match(f)]
+
+
+def local_kinds() -> dict:
+    """Tipo de trava -> módulo dono. Tipos do store não podem ser tomados."""
+    return {k: n for n, m in local_modules().items() for k in getattr(m, "KINDS", ())
+            if isinstance(k, str) and LOCAL_NAME_RE.match(k) and k not in store.KINDS}
+
+
+def local_revs() -> dict:
+    out = {}
+    for n, m in local_modules().items():
+        f = getattr(m, "REV_FILE", None)
+        if isinstance(f, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,60}\.json", f):
+            out[n] = cached_rev(store.data_dir() / f)
+    return out
+
+
 # Editor de Peças (pasta editor/): opcional, fica fora do instalador. Só estes arquivos saem da pasta.
 EDITOR_FILES = ("/editor/editor.js", "/editor/editor.css", "/editor/sketch.js", "/editor/esboco.js", "/editor/esboco_bg.wasm")
 # tipo fixo: o registro do Windows às vezes diz text/plain para .js, e módulo ES com nosniff exige tipo de script
@@ -177,6 +246,7 @@ LEASES: dict = {}       # (kind, id) -> {"tab", "who", "until"}
 LEASE_LOCK = threading.Lock()   # nunca segurado junto com store.LOCK (sem deadlock)
 DOC_REVS: dict = {}     # (kind, id) -> rev, para o watchRev sem abrir o arquivo a cada poll
 TAB_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+LOCAL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 DEVICES = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "celular Android"), ("Windows", "computador Windows"),
            ("Macintosh", "Mac"), ("Linux", "computador Linux"))
 
@@ -188,6 +258,10 @@ def doc_key(obj) -> tuple | None:
     if not isinstance(obj, dict):
         raise ValueError("Documento inválido.")
     kind, pid = obj.get("kind"), obj.get("id")
+    if isinstance(kind, str) and kind not in store.KINDS and kind in local_kinds():
+        if not isinstance(pid, str) or not LOCAL_ID_RE.match(pid):
+            raise ValueError("Documento inválido.")
+        return kind, pid
     if kind not in store.KINDS:
         raise ValueError("Tipo de documento inválido.")
     return kind, store.check_id(pid)
@@ -481,8 +555,28 @@ class Handler(SimpleHTTPRequestHandler):
             return True
         if path in EDITOR_FILES and editor_available():
             return True
+        if path.startswith("/local/") and self._local_static(path):
+            return False   # já respondeu
         self.send_error(404)
         return False
+
+    def _local_static(self, path: str) -> bool:
+        """Só nomes do STATIC do módulo ligado, sem subpasta: api.py, dados e testes não saem."""
+        name, _, fname = path[len("/local/"):].partition("/")
+        mod = local_modules().get(name)
+        if mod is None or fname not in _local_files(mod, "STATIC"):
+            return False
+        try:
+            raw = (local_dir() / name / fname).read_bytes()
+        except OSError:
+            return False
+        self.send_response(200)
+        self.send_header("Content-Type", STATIC_TYPES[Path(fname).suffix.lower()])
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(raw)
+        return True
 
     def guess_type(self, path):
         return STATIC_TYPES.get(Path(path).suffix.lower()) or super().guess_type(path)
@@ -507,7 +601,11 @@ class Handler(SimpleHTTPRequestHandler):
             return
         path = self.path.split("?", 1)[0]
         if path == "/api/modules":
-            return self._json({"etiquetas": labels_available(), "editor": editor_available()})
+            local = [{"name": n, "page": ["/local/%s/%s" % (n, f) for f in _local_files(m, "PAGE") if f in _local_files(m, "STATIC")]}
+                     for n, m in local_modules().items()]
+            return self._json({"etiquetas": labels_available(), "editor": editor_available(), "local": local})
+        if path.startswith("/api/local/"):
+            return self._local_api("GET", path, b"")
         if path == "/api/rede":
             if self._remote():
                 return self._fail(403, "Só no computador principal.")
@@ -550,6 +648,30 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(job.status(int(rev) if rev.lstrip("-").isdigit() else -1))
         if self._static():
             super().do_GET()
+
+    def _local_api(self, method: str, path: str, raw: bytes) -> None:
+        """/api/local/<nome>/<resto> -> handle() do módulo; a trava fica com ele via ctx["lease_owner"]."""
+        name, _, rest = path[len("/api/local/"):].partition("/")
+        mod = local_modules().get(name)
+        if mod is None or not hasattr(mod, "handle"):
+            return self._fail(404, "Módulo não instalado.")
+        try:
+            body = json.loads(raw.decode("utf-8")) if raw else {}
+        except (UnicodeError, json.JSONDecodeError):
+            return self._fail(400, "JSON inválido.")
+        if not isinstance(body, dict):
+            return self._fail(400, "Pedido inválido.")
+        ctx = {"tab": self.headers.get("X-Tab"), "lease_owner": lease_owner}
+        try:
+            out = mod.handle(method, rest, body, ctx)
+        except Exception as exc:
+            status = getattr(exc, "status", None)
+            if isinstance(status, int) and 400 <= status < 600:
+                return self._fail(status, str(exc))
+            return self._fail(400, "Falha no módulo: %s" % self._why(exc))
+        if not isinstance(out, dict):
+            return self._fail(500, "Resposta do módulo inválida.")
+        self._json(out)
 
     def _why(self, exc: Exception, motor: bool = False) -> str:
         """Texto da exceção só quando é de validação; o resto pode trazer caminhos e mensagens do sistema."""
@@ -662,8 +784,8 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, AttributeError, UnicodeError) as exc:
                 return self._fail(400, str(exc) or "Pedido inválido.")
             rev = cached_rev(store.data_dir() / "store.json")
-            return self._json({"rev": rev or 0, "hold": lease(tab, hold, body.get("take") is True, self._who()),
-                               "watchRev": doc_rev(watch) if watch else None})
+            return self._json({"rev": rev or 0, "local": local_revs(), "hold": lease(tab, hold, body.get("take") is True, self._who()),
+                               "watchRev": doc_rev(watch) if watch and watch[0] in store.KINDS else None})
         elif path == "/api/store":
             try:
                 body = json.loads(data.decode("utf-8"))
@@ -725,6 +847,8 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._fail(400, str(exc))
                 return
+        elif path.startswith("/api/local/"):
+            return self._local_api("POST", path, data)
         else:
             self.send_error(404)
             return
