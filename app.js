@@ -602,12 +602,14 @@ const presetNum=(id,fb)=>{const v=$('#'+id).value;return Math.max(0,v===''||!Num
 /* Campos vazios começam com a chapa da aba aberta, para salvar o que está na tela. */
 /* Acesso pela rede: só o computador principal vê o PIN (o servidor recusa /api/rede vindo de fora). */
 function renderNet(n){
-  $('#net').hidden=false;$('#netOn').checked=n.on;$('#netPin').disabled=!n.on;
-  $('#netInfo').innerHTML=n.on?(n.active?`<span>PIN</span><b>${esc(n.pin)}</b><span>Nos outros aparelhos, abra no navegador:</span>${(n.urls||[]).map(u=>`<code>${esc(u)}</code>`).join('')||'<span>Nenhum endereço de rede encontrado neste computador.</span>'}`:'<span>Feche e abra o programa para ligar o acesso.</span>'):'';
+  $('#net').hidden=false;$('#netOn').checked=n.on;$('#netPin').disabled=$('#netPinChao').disabled=!n.on;
+  $('#netPins').hidden=!n.on;$('#netPinV').textContent=n.pin||'';$('#netPinChaoV').textContent=n.pin_chao||'—';
+  $('#netInfo').innerHTML=n.on?(n.active?`<span>Nos outros aparelhos, abra no navegador:</span>${(n.urls||[]).map(u=>`<code>${esc(u)}</code>`).join('')||'<span>Nenhum endereço de rede encontrado neste computador.</span>'}`:'<span>Feche e abra o programa para ligar o acesso.</span>'):'';
   $('#netMsg').textContent=!n.on&&n.active?'Feche e abra o programa para desligar o acesso.':''}
 async function loadNet(){try{const n=await api('/api/rede');S.net=n;renderNet(n)}catch(e){$('#net').hidden=true}}
 $('#netOn').onchange=async e=>{try{const n=await api('/api/rede',{on:e.target.checked});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad');loadNet()}};
 $('#netPin').onclick=async()=>{if(!await ask('Gerar um PIN novo? Os aparelhos que já entraram vão precisar do PIN novo.','Gerar PIN'))return;try{const n=await api('/api/rede',{newpin:true});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad')}};
+$('#netPinChao').onclick=async()=>{if(!await ask('Gerar um PIN do chão novo? Os tablets do chão de fábrica que já entraram vão precisar do PIN novo. O PIN completo continua o mesmo.','Gerar PIN'))return;try{const n=await api('/api/rede',{newpin_chao:true});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad')}};
 /* Backup, módulos e licença: só no computador principal (o servidor responde 403 para aparelho da rede). A senha só passa pelo campo e pelo POST. */
 const fmtBytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
 const b64=async f=>{const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
@@ -1735,7 +1737,16 @@ function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 m
   $('#patPrev').textContent=safeName('01-'+sheetTag(k)+'-'+planLabel())+'.eps'}
 
 /* ---------- início ---------- */
+/* Aparelho do chão de fábrica (entrou com o PIN do chão): só a produção. O servidor recusa o resto (403); aqui a tela nem pede.
+   /api/eu ausente ou com erro: segue o programa inteiro, como antes. */
+let OPER=false;
 (async()=>{
+  const eu=await api('/api/eu').catch(()=>null);
+  if(eu&&eu.papel==='operador'){OPER=true;document.documentElement.dataset.papel='operador';
+    await loadModules();
+    for(let i=0;i<150&&!NestLocal.views.producao;i++)await new Promise(r=>setTimeout(r,100));   // o script do módulo registra a tela ao carregar
+    if(NestLocal.views.producao)showView('producao');else toast('A produção não está disponível neste aparelho.','bad');
+    return}
   try{
     absorb(await api('/api/store'));sent.models=JSON.stringify(S.sets);uniqueColors();
     let migrated=false;
@@ -2302,17 +2313,17 @@ const LK={off:false,take:false,last:'',had:'',chk:false,seen:{}};   // had: doc 
 let hbP=null,hbAgain=false;
 /* um pedido por vez; quem chama durante um pedido ganha outro logo depois (trava nova não espera 5 s) */
 function beat(){if(hbP){hbAgain=true;return hbP}hbP=beat0().catch(()=>{}).finally(()=>{hbP=null;if(hbAgain){hbAgain=false;beat()}});return hbP}
-async function beat0(){if(!S.ready)return;
+async function beat0(){if(!S.ready&&!OPER)return;
   const lv=NestLocal.views[mainEl.dataset.view],d=lv?null:curDoc(),key=d?d.kind+':'+d.id:'',ro=docRO(d),take=LK.take&&!!ro;LK.take=false;
-  const hold=lv?lv.hold():d;   // em só leitura também: o servidor decide e, livre, a aba assume sozinha
+  const hold=OPER?null:lv?(lv.hold?lv.hold():null):d;   // operador não segura edição   // em só leitura também: o servidor decide e, livre, a aba assume sozinha
   if(LK.last&&LK.last!==key)await(LK.last.startsWith('product:')?prodFlush():flush()).catch(()=>{});   // grava antes de soltar a trava
   let r;try{const q=await fetch('/api/presence',{method:'POST',headers:{'X-Tab':TAB},body:JSON.stringify({tab:TAB,hold,take,watch:d})});if(!q.ok)throw Error(q.status);r=await q.json()}
   catch(e){if(take)LK.take=true;LK.off=true;LK.chk=true;setSaved('reconectando…','bad');return}
   LK.last=d&&hold?key:'';
   if(LK.off){LK.off=false;setSaved('reconectado','ok');if(pending())autosave()}
   for(const[n,rv]of Object.entries(r.local||{})){const w=NestLocal.views[n];if(w&&rv!=null&&rv!==w.rev())Promise.resolve(w.refresh()).catch(()=>{})}
-  if(lv)lv.held(r.hold);
-  if(Number.isInteger(r.rev)&&r.rev!==S.store.rev&&!pending()){const s=await api('/api/store').catch(()=>null);if(s&&!pending()&&absorb(s))redrawStore()}
+  if(lv&&lv.held)lv.held(r.hold);
+  if(!OPER&&Number.isInteger(r.rev)&&r.rev!==S.store.rev&&!pending()){const s=await api('/api/store').catch(()=>null);if(s&&!pending()&&absorb(s))redrawStore()}
   const now=lv?null:curDoc();if(!d||!now||now.kind!==d.kind||now.id!==d.id){roUI();return}   // a tela mudou no meio: o próximo pedido resolve
   const h=r.hold||{},fresh=LK.had!==key||LK.chk;LK.chk=false;
   if(hold){if(h.ok===false){roSet(d.kind,String(h.who||'outro aparelho'),LK.had===key);LK.had='';LK.last=''}

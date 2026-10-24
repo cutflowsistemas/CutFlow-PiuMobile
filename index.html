@@ -126,6 +126,13 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .preset-list{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto}
 .net{display:flex;flex-direction:column;gap:var(--s3);border-top:1px solid var(--ln);padding-top:var(--s4);margin-top:var(--s2)}
 .net-info{display:grid;gap:6px;font-size:var(--t-md);color:var(--mu)}.net-info b{color:var(--tx);font-size:var(--t-xl);letter-spacing:.25em;font-variant-numeric:tabular-nums}.net-info code{color:var(--ac);font-size:var(--t-base);user-select:all}
+.net-pin .net-why{font-size:var(--t-sm)}.net-pin .btns{margin-bottom:var(--s2)}.net-pin[hidden]{display:none}
+/* Aparelho do chão de fábrica (data-papel no <html>, posto pelo app.js): só a tela da produção. Conforto; quem bloqueia é o servidor. */
+[data-papel="operador"] .rail,[data-papel="operador"] .top,[data-papel="operador"] .panel,[data-papel="operador"] .mid>:not(#prdboard){display:none!important}
+[data-papel="operador"] .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+[data-papel="operador"] main,[data-papel="operador"] main.nopanel{grid-template-columns:minmax(0,1fr)}
+[data-papel="operador"] body{padding-bottom:28px}
+[data-papel="operador"] body::after{content:"Aparelho do chão de fábrica";position:fixed;right:12px;bottom:6px;z-index:1;font-size:var(--t-xs);color:var(--mu);pointer-events:none}
 .preset-item{flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:9px 12px;background:var(--sf);text-align:left}
 .preset-item.on,.preset-item.on:hover:not(:disabled){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 9%,var(--sf))}.preset-item span{font-size:var(--t-sm);color:var(--mu);font-weight:400}
 .top .tag{margin:0;align-self:flex-start}.top .tag{align-self:center}.tag.on{color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,transparent);border-color:color-mix(in srgb,var(--ac) 45%,transparent)}
@@ -608,8 +615,12 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   <section class="sec" data-view="sistema" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-sys"/></svg><h2>Sistema</h2></header><div class="body">
     <div class="net" id="net" hidden><header class="sh"><h2>Acesso pela rede</h2></header>
       <label class="f chk"><input type="checkbox" id="netOn"> Outros computadores e celulares do mesmo Wi-Fi podem usar o programa, com PIN</label>
+      <div class="net-info net-pin" id="netPins" hidden>
+        <span>PIN completo (escritório)</span><b id="netPinV"></b><span class="net-why">Abre o programa inteiro. Use só nos computadores do escritório.</span>
+        <div class="btns"><button type="button" id="netPin">Gerar PIN novo</button></div>
+        <span>PIN do chão de fábrica (só apontamento)</span><b id="netPinChaoV"></b><span class="net-why">Abre só o Chão de fábrica, para o tablet dos operadores. Não mexe em produtos, encaixe nem cadastros.</span>
+        <div class="btns"><button type="button" id="netPinChao">Gerar PIN do chão novo</button></div></div>
       <div class="net-info" id="netInfo"></div>
-      <div class="btns"><button type="button" id="netPin">Gerar PIN novo</button></div>
       <div class="msg" id="netMsg"></div></div>
     <div class="net" id="bk" hidden><header class="sh"><h2>Backup</h2></header>
       <label class="f chk"><input type="checkbox" id="bkAuto"> Backup automático</label>
