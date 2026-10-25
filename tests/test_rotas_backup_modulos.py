@@ -27,7 +27,6 @@ import backup
 import licenca
 import modpack
 import server
-import store
 
 SENHA = "Senha-Secreta-xyz-981"
 API = "STATIC = ('demo.js',)\nPAGE = ('demo.js',)\n\ndef handle(method, rest, body, ctx):\n    return {'ok': True}\n"

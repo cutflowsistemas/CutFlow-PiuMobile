@@ -1,0 +1,5 @@
+# Só erros reais (nomes indefinidos, imports sem uso, sintaxe); estilo fica como está.
+extend-exclude = ["data", "build", "graphify-out", "AUDITORIA_COMERCIAL", "installer/build", "motor/target", "esboco"]
+
+[lint]
+select = ["F", "E9"]

@@ -8,7 +8,6 @@
   sem innerHTML com dado, CSV sem fórmula, caminho não atravessa pasta.
 """
 
-import datetime
 import http.client
 import json
 import os

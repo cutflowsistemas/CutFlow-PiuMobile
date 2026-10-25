@@ -4,7 +4,7 @@ O motor sempre encaixa do canto inferior esquerdo; engine.orient espelha e troca
 na entrada e desfaz na saída. Confere: as peças encostam no canto pedido, avançam no sentido
 pedido, a folga continua exata, a peça de giro fixo volta sem giro e a peça de giro livre
 fica com o lado maior paralelo à chapa."""
-import itertools, math, os, sys, unittest
+import itertools, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))

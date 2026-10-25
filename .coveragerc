@@ -1,0 +1,14 @@
+[run]
+branch = True
+source = .
+omit =
+    tests/*
+    local/*/test_*.py
+    tools/*
+    installer/*
+    desktop/*
+    bench.py
+    qa.py
+
+[report]
+precision = 1

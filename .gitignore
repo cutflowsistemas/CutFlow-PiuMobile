@@ -45,3 +45,8 @@ docs/manual/
 *.cfmod
 *.cfbak
 nuitka-crash-report.xml
+
+# relatórios do qa.py (cobertura e mutação)
+.qa/
+.coverage*
+!.coveragerc

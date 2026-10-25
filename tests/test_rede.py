@@ -1,5 +1,5 @@
 """Acesso pela rede: de fora da máquina tudo exige o PIN; a própria máquina entra direto."""
-import http.client, json, os, sys, tempfile, threading, unittest
+import http.client, os, sys, tempfile, threading, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 os.environ["NEST_DATA"] = tempfile.mkdtemp(prefix="nest-rede-")

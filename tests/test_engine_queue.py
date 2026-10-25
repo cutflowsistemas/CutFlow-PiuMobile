@@ -60,7 +60,7 @@ class EngineQueueTests(unittest.TestCase):
         self.gates[n].set()
 
     def test_third_waits_then_runs_in_order(self):
-        a, b, c, d = self.new(), self.new(), self.new(), self.new()
+        a, _b, c, d = self.new(), self.new(), self.new(), self.new()
         self.assertTrue(wait(lambda: len(self.gates) == 2))
         st = c.status()
         self.assertEqual(st["queued"], 1)
@@ -82,7 +82,7 @@ class EngineQueueTests(unittest.TestCase):
         self.assertLessEqual(c.started, d.started)
 
     def test_stop_in_queue(self):
-        a, b, c, d = self.new(), self.new(), self.new(), self.new()
+        _a, _b, c, d = self.new(), self.new(), self.new(), self.new()
         c.stop()
         st = c.status()
         self.assertTrue(st["done"])
@@ -95,7 +95,7 @@ class EngineQueueTests(unittest.TestCase):
         self.assertIsNone(c.started)
 
     def test_stop_running_frees_slot(self):
-        a, b, c = self.new(), self.new(), self.new()
+        a, _b, c = self.new(), self.new(), self.new()
         a.stop()  # quem está parando já não ocupa vaga
         self.assertTrue(wait(lambda: c.started))
 
