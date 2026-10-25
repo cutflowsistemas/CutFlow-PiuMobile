@@ -263,7 +263,7 @@ function pdGrupos(abertas, todas, hoje, ord){
   const G = [...por].map(([id, ts]) => {
     const op = pdOpOf(id), daOp = todas.filter(t => t.op === id);
     ts.sort((a, b) => (rank[a.situacao] ?? 2) - (rank[b.situacao] ?? 2) || String(a.chapa || '').localeCompare(String(b.chapa || '')));
-    return {id, op, ts, urg: pdUrg(op.prazo, hoje), vivo: ts.some(t => t.situacao !== 'fila'),
+    return {id, op, ts, urg: pdUrg(op.prazo, hoje), vivo: ts.some(t => t.situacao !== 'fila'), rodando: ts.some(t => t.situacao === 'andamento'),
       tempo: daOp.reduce((a, t) => a + real(t.id), 0), prog: (daOp.length - ts.length) / daOp.length};
   });
   const prazo = (a, b) => (b.vivo - a.vivo) || PD_URG[a.urg.k] - PD_URG[b.urg.k]
@@ -273,7 +273,7 @@ function pdGrupos(abertas, todas, hoje, ord){
 
 function pdFilaOps(G){
   const C = PD.cf, lista = pe('div', {class: 'pd-grupos'});
-  const passa = (g, f) => f === 'todas' || (f === 'run' ? g.vivo : g.urg.k === f);
+  const passa = (g, f) => f === 'todas' || (f === 'run' ? g.rodando : g.urg.k === f);
   const grupo = g => {
     const n = g.ts.length, pct = Math.round(g.prog * 100);
     const sec = pe('section', {class: 'pd-opgrp pd-u-' + g.urg.k + (PD.fechadas.has(g.id) ? ' fechado' : '')});
@@ -290,7 +290,7 @@ function pdFilaOps(G){
         pe('h3', {class: 'pd-opgrp-t'}, pe('span', {class: 'pd-opgrp-n'}, g.op.numero || 'OP'), g.op.plano ? ' · ' + g.op.plano : ''),
         pe('span', {class: 'pd-mu pd-opgrp-m'}, [g.op.cliente, n + ' na fila', pdFmt(g.tempo) + ' apontado', pct + '% concluído'].filter(Boolean).join(' · ')),
         pe('span', {class: 'pd-prog', role: 'progressbar', 'aria-label': 'Concluído na etapa', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct)}, bar)),
-      g.vivo ? pe('span', {class: 'tag pd-gen'}, 'Em andamento') : null,
+      g.rodando ? pe('span', {class: 'tag pd-gen'}, 'Em andamento') : g.vivo ? pe('span', {class: 'tag pd-pausa'}, 'Pausada') : null,
       pe('span', {class: 'tag pd-urg-' + g.urg.k}, g.urg.label));
     sec.append(h, pe('div', {class: 'pd-fila'}, g.ts.map(pdCard)));
     return sec;

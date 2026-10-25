@@ -74,7 +74,7 @@ main[data-view="producao"] .pd-opgrp-m{font-size:var(--t-md);font-weight:400}
 main[data-view="producao"] .pd-opgrp .pd-prog{max-width:260px;height:6px}
 main[data-view="producao"] .pd-opgrp .tag{margin:0}
 main[data-view="producao"] .pd-urg-late{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 55%,transparent);background:color-mix(in srgb,var(--bad) 12%,transparent)}
-main[data-view="producao"] .pd-urg-today{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,transparent);background:color-mix(in srgb,var(--warn) 12%,transparent)}
+main[data-view="producao"] .pd-urg-today,main[data-view="producao"] .pd-pausa{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,transparent);background:color-mix(in srgb,var(--warn) 12%,transparent)}
 main[data-view="producao"] .pd-urg-ok{color:var(--mu)}
 main[data-view="producao"] .pd-urg-none{color:var(--mu);border-style:dashed}
 main[data-view="producao"] .pd-opgrp>.pd-fila{padding:0 var(--s3) var(--s3)}
