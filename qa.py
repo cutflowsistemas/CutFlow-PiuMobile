@@ -195,6 +195,13 @@ def cmd_mutate(a) -> int:
     try:
         for alvo in alvos:
             testes, funcoes = CRITICO[alvo]
+            if a.funcoes:   # só as funções alteradas: minutos em vez de horas
+                funcoes = a.funcoes
+                if not _linhas_das_funcoes((ROOT / alvo).read_text(encoding="utf-8"), funcoes):
+                    print("mutate: nenhuma função %s em %s" % (", ".join(funcoes), alvo))
+                    relatorio[alvo] = {"erro": "funções não encontradas"}
+                    total_ok = False
+                    continue
             ok, seg = _testa(copias[0], testes)
             if not ok:
                 print("%s: testes já falham sem mutação; alvo pulado" % alvo)
@@ -269,6 +276,8 @@ def main() -> int:
     ap.add_argument("cmd", choices=["unit", "js", "lint", "cover", "mutate", "all"])
     ap.add_argument("arquivos", nargs="*", help="mutate: arquivos do escopo crítico (padrão: todos)")
     ap.add_argument("-j", type=int, default=max(1, (os.cpu_count() or 2) - 1), help="mutate: processos em paralelo")
+    ap.add_argument("--funcoes", type=lambda s: [x for x in s.split(",") if x.strip()], default=None,
+                    help="mutate: só estas funções (separadas por vírgula), em vez do escopo do CRITICO")
     ap.add_argument("--estrito", action="store_true", help="cover: falha se o escopo crítico ficar abaixo da meta")
     a = ap.parse_args()
     return {"unit": cmd_unit, "js": cmd_js, "lint": cmd_lint, "cover": cmd_cover, "mutate": cmd_mutate, "all": cmd_all}[a.cmd](a)

@@ -215,6 +215,27 @@ class PlanosTests(Base):
         self.assertEqual(pl["produtos"], ["<img src=x onerror=alert(1)>"])
         self.assertEqual(pl["prazo"], "")
 
+    def test_op_traz_nome_do_planejamento_sem_gravar(self):
+        self.gerar()
+        self.assertEqual(self.get()["ops"][0]["plano"], "Pedido <b>1</b>")   # texto cru; a tela usa textContent
+        self.assertNotIn("plano", json.loads(api._path().read_text(encoding="utf-8"))["ops"][0])
+        st = store.load()
+        st["plans"][0]["name"] = "y" * 300
+        store._write(st)
+        self.assertEqual(self.get()["ops"][0]["plano"], "y" * 120)
+        st["plans"] = [p for p in st["plans"] if p["id"] != "pl1"]   # planejamento apagado: a OP segue, sem nome
+        store._write(st)
+        self.assertEqual(self.get()["ops"][0]["plano"], "")
+
+    def test_plano_sem_nome_e_lixo_no_cadastro(self):
+        self.gerar()
+        st = store.load()
+        st["plans"][0]["name"] = None
+        st["plans"].append("lixo")   # entrada que não é objeto: ignorada, sem quebrar a vista
+        st["products"].append("lixo")
+        store._write(st)
+        self.assertEqual(self.get()["ops"][0]["plano"], "")
+
 
 class EntradaTests(Base):
     def test_nomes_com_html_ficam_texto(self):

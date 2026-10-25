@@ -68,6 +68,7 @@ class OperadorModulo(unittest.TestCase):
         for key in ("rev", "etapas", "ops", "tarefas", "eventos", "tempo", "produtos", "motivos"):
             self.assertIn(key, doc)
         self.assertNotIn("hash", json.dumps(doc))
+        self.assertEqual(doc["ops"][0]["plano"], "Pedido 1")   # o chão vê o nome do planejamento só na OP
 
     def test_rotas_do_chao_funcionam(self):
         tid = self.tarefas[0]["id"]

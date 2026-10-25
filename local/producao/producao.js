@@ -1,7 +1,7 @@
 /* Produção: chão de fábrica (tablet), OPs, cronoanálise e cadastros. Texto do usuário só por textContent. */
 const PD = {doc: null, page: 'chao', op: null, codigo: '', digitos: '', escolhido: null, etapa: null, acting: null, entrando: false,
   viewer: null, vb: null, hl: null, legOpen: new Map(), opSel: null,
-  gf: {q: '', cli: '', mat: '', sit: 'sem', prazo: 'todos'}, ch: {}, io: null, novoCod: {},
+  gf: {q: '', cli: '', mat: '', sit: 'sem', prazo: 'todos'}, cf: {q: '', f: 'todas', ord: 'prazo'}, fechadas: new Set(), ch: {}, io: null, novoCod: {},
   crono: {produto: '', etapa: '', ciclos: [], marca: null, ritmo: 100, tol: 15, res: null}, cad: {}, at: 0, chain: Promise.resolve(), tick: null};
 const PD_PAGES = [['chao', 'Chão de fábrica', 'i-factory'], ['ops', 'Ordens de produção', 'i-plan'], ['crono', 'Cronoanálise', 'i-pd-clock'], ['cad', 'Cadastros', 'i-sys']];
 const PD_SIT = {fila: 'Na fila', andamento: 'Em andamento', pausada: 'Pausada', concluida: 'Concluída',
@@ -227,11 +227,8 @@ function pdChao(){
   const etapas = PD.doc.etapas;
   if(!etapas.some(e => e.id === PD.etapa)) PD.etapa = etapas.length ? etapas[0].id : null;
   const aberta = t => t.situacao !== 'concluida';
-  const fila = PD.doc.tarefas.filter(t => t.etapa === PD.etapa && aberta(t));
-  const rank = {andamento: 0, pausada: 1};
-  fila.sort((a, b) => (rank[a.situacao] ?? 2) - (rank[b.situacao] ?? 2)
-    || ((pdOpOf(a.op).prazo || '9') + pdOpOf(a.op).numero).localeCompare((pdOpOf(b.op).prazo || '9') + pdOpOf(b.op).numero)
-    || String(a.chapa || '').localeCompare(String(b.chapa || '')));
+  const daEtapa = PD.doc.tarefas.filter(t => t.etapa === PD.etapa);
+  const G = pdGrupos(daEtapa.filter(aberta), daEtapa, pdHoje(), PD.cf.ord);
   const nome = pdName('operadores', PD.op);
   return pe('div', {class: 'pd-chao'},
     pe('div', {class: 'pd-opbar'}, pe('span', {class: 'pd-av', 'aria-hidden': 'true'}, pdIni(nome)), pe('b', {class: 'pd-opname'}, nome),
@@ -242,7 +239,86 @@ function pdChao(){
           'aria-label': e.nome + ', ' + n + ' na fila', on: {click: () => {PD.etapa = e.id; PD.acting = null; pdRender()}}}, e.nome);
       })),
       pe('button', {type: 'button', class: 'ghost pd-sair', on: {click: () => {PD.op = null; PD.codigo = ''; PD.escolhido = null; PD.acting = null; PD.viewer = null; pdRender()}}}, 'Sair')),
-    fila.length ? pe('div', {class: 'pd-fila'}, fila.map(t => pdCard(t, pdOpOf(t.op)))) : pe('p', {class: 'pd-empty'}, 'Nada na fila desta etapa.'));
+    G.length ? pdFilaOps(G) : pe('p', {class: 'pd-empty'}, 'Nada na fila desta etapa.'));
+}
+
+// Prioridade pelo prazo da OP (sem campo próprio): late, today, ok ou none.
+function pdUrg(prazo, hoje){
+  if(!prazo) return {k: 'none', label: 'Sem prazo'};
+  if(prazo < hoje){
+    const d = Math.max(1, Math.round((Date.parse(hoje) - Date.parse(prazo)) / 864e5));
+    return {k: 'late', label: 'Atrasada ' + d + (d === 1 ? ' dia' : ' dias')};
+  }
+  return prazo === hoje ? {k: 'today', label: 'Vence hoje'} : {k: 'ok', label: 'Prazo ' + pdPrazo(prazo)};
+}
+const PD_URG = {late: 0, today: 1, ok: 2, none: 3};
+
+// Fila da etapa em blocos por OP, para as chapas de OPs diferentes não se misturarem.
+// abertas: tarefas da fila; todas: as da etapa, inclusive concluídas (progresso e tempo).
+function pdGrupos(abertas, todas, hoje, ord){
+  const rank = {andamento: 0, pausada: 1};
+  const real = tid => {const tm = (PD.doc.tempo || {})[tid] || {}; return (tm.s || 0) + (tm.aberto || 0)};
+  const por = new Map();
+  abertas.forEach(t => {if(!por.has(t.op)) por.set(t.op, []); por.get(t.op).push(t)});
+  const G = [...por].map(([id, ts]) => {
+    const op = pdOpOf(id), daOp = todas.filter(t => t.op === id);
+    ts.sort((a, b) => (rank[a.situacao] ?? 2) - (rank[b.situacao] ?? 2) || String(a.chapa || '').localeCompare(String(b.chapa || '')));
+    return {id, op, ts, urg: pdUrg(op.prazo, hoje), vivo: ts.some(t => t.situacao !== 'fila'),
+      tempo: daOp.reduce((a, t) => a + real(t.id), 0), prog: (daOp.length - ts.length) / daOp.length};
+  });
+  const prazo = (a, b) => (b.vivo - a.vivo) || PD_URG[a.urg.k] - PD_URG[b.urg.k]
+    || ((a.op.prazo || '9') + (a.op.numero || '')).localeCompare((b.op.prazo || '9') + (b.op.numero || ''));
+  return G.sort((a, b) => (ord === 'tempo' ? b.tempo - a.tempo : ord === 'prog' ? b.prog - a.prog : 0) || prazo(a, b));
+}
+
+function pdFilaOps(G){
+  const C = PD.cf, lista = pe('div', {class: 'pd-grupos'});
+  const passa = (g, f) => f === 'todas' || (f === 'run' ? g.vivo : g.urg.k === f);
+  const grupo = g => {
+    const n = g.ts.length, pct = Math.round(g.prog * 100);
+    const sec = pe('section', {class: 'pd-opgrp pd-u-' + g.urg.k + (PD.fechadas.has(g.id) ? ' fechado' : '')});
+    const bar = pe('span', {class: 'pd-prog-v'});
+    bar.style.width = pct + '%';
+    // recolher só troca a classe: não redesenha a tela nem perde a busca
+    const h = pe('button', {type: 'button', class: 'pd-opgrp-h', 'aria-expanded': String(!PD.fechadas.has(g.id)), on: {click: () => {
+      const f = !PD.fechadas.has(g.id);
+      if(f) PD.fechadas.add(g.id); else PD.fechadas.delete(g.id);
+      sec.classList.toggle('fechado', f); h.setAttribute('aria-expanded', String(!f));
+    }}},
+      pdIc('i-chev'),
+      pe('span', {class: 'pd-opgrp-b'},
+        pe('h3', {class: 'pd-opgrp-t'}, pe('span', {class: 'pd-opgrp-n'}, g.op.numero || 'OP'), g.op.plano ? ' · ' + g.op.plano : ''),
+        pe('span', {class: 'pd-mu pd-opgrp-m'}, [g.op.cliente, n + ' na fila', pdFmt(g.tempo) + ' apontado', pct + '% concluído'].filter(Boolean).join(' · ')),
+        pe('span', {class: 'pd-prog', role: 'progressbar', 'aria-label': 'Concluído na etapa', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct)}, bar)),
+      g.vivo ? pe('span', {class: 'tag pd-gen'}, 'Em andamento') : null,
+      pe('span', {class: 'tag pd-urg-' + g.urg.k}, g.urg.label));
+    sec.append(h, pe('div', {class: 'pd-fila'}, g.ts.map(pdCard)));
+    return sec;
+  };
+  const draw = () => {
+    const q = pdNorm(C.q).trim();
+    const out = G.filter(g => passa(g, C.f) && (!q || pdNorm([g.op.numero, g.op.plano, g.op.cliente].join(' ')).includes(q)));
+    lista.replaceChildren(...(out.length ? out.map(grupo)
+      : [pe('div', {class: 'pd-empty'}, pe('p', {}, 'Nenhuma OP com esses filtros.'),
+        pe('button', {type: 'button', on: {click: () => {PD.cf = {q: '', f: 'todas', ord: C.ord}; pdRender()}}}, 'Limpar filtros'))]));
+    const host = pdHost();
+    if(host && host.contains(lista)){if(PD.io) PD.io.disconnect(); PD.io = null; pdThumbs(host)}   // miniaturas dos cartões novos
+  };
+  const busca = pe('input', {type: 'search', value: C.q, placeholder: 'Buscar OP, planejamento ou cliente', 'aria-label': 'Buscar OP',
+    on: {input: e => {C.q = e.target.value; draw()}}});
+  const ord = pe('select', {'aria-label': 'Ordenar', on: {change: e => {C.ord = e.target.value; pdRender()}}},
+    [['prazo', 'Prioridade (prazo)'], ['tempo', 'Tempo apontado'], ['prog', 'Progresso']].map(([v, t]) => pe('option', {value: v, selected: v === C.ord}, t)));
+  const todasFechadas = G.every(g => PD.fechadas.has(g.id));
+  const tog = pe('button', {type: 'button', class: 'pd-tog', on: {click: () => {
+    if(todasFechadas) PD.fechadas.clear(); else G.forEach(g => PD.fechadas.add(g.id));
+    pdRender();
+  }}}, todasFechadas ? 'Abrir todas' : 'Recolher todas');
+  const chips = pe('div', {class: 'pd-fchips', role: 'group', 'aria-label': 'Filtrar OPs'},
+    [['todas', 'Todas'], ['late', 'Atrasadas'], ['today', 'Vencem hoje'], ['run', 'Em andamento'], ['ok', 'No prazo']].map(([v, t]) =>
+      pe('button', {type: 'button', class: 'pd-fchip' + (v === 'late' ? ' pd-fchip-bad' : ''), 'aria-pressed': String(C.f === v),
+        on: {click: () => {C.f = v; pdRender()}}}, t + ' · ' + G.filter(g => passa(g, v)).length)));
+  draw();
+  return pe('div', {class: 'pd-chao-l'}, pe('div', {class: 'pd-cfil'}, pe('div', {class: 'pd-bar'}, busca, ord, tog), chips), lista);
 }
 
 function pdTeclado(){
@@ -312,18 +388,18 @@ function pdOpenViewer(tid, from){
   pdRender();
 }
 
-function pdCard(t, op){
+function pdCard(t){
   const c = PD.ch[t.id], d = c && c.d;
   const what = t.chapa ? pdChapaTitle(t, d) : ((PD.doc.produtos || {})[t.produto] || t.produto) + ' × ' + t.qtd;
   const ver = () => pdOpenViewer(t.id, 'chao');
   const thumb = t.chapa
     ? pe('button', {type: 'button', class: 'pd-th', 'data-th': t.id, 'aria-label': 'Ver encaixe da chapa ' + t.chapa, on: {click: ver}})
     : pe('span', {class: 'pd-th pd-th-ic', 'aria-hidden': 'true'}, pdIc('i-box'));
-  const head = [op.numero || '', op.cliente || '', op.prazo ? 'prazo ' + pdPrazo(op.prazo) : ''].filter(Boolean).join(' · ');
+  // OP, planejamento, cliente e prazo ficam no cabeçalho do bloco da OP
   return pe('article', {class: 'pd-card ' + t.situacao},
     thumb,
     pe('div', {class: 'pd-card-b'},
-      pe('div', {class: 'pd-card-h'}, pe('span', {class: 'pd-mu'}, head), pdSt(t.situacao)),
+      pe('div', {class: 'pd-card-h'}, pdSt(t.situacao)),
       pe('div', {class: 'pd-what', 'data-tt': t.chapa ? t.id : null}, what),
       pe('div', {class: 'pd-meta', 'data-tm': t.chapa ? t.id : null}, t.chapa ? pdChapaMeta(d) : pdName('etapas', t.etapa)),
       pe('div', {class: 'pd-card-f'},
@@ -343,7 +419,7 @@ function pdViewer(){
   const seq = d && d.seq;
   const nav = (label, id, cls) => pe('button', {type: 'button', class: 'pd-nav ' + cls, disabled: !id || !pdTask(id),
     on: {click: () => {PD.acting = null; pdOpenViewer(id, v.from)}}}, label);
-  const title = (op.numero ? op.numero + ' · ' : '') + 'Chapa ' + (t.chapa || '') + (seq ? ' de ' + String(seq.total).padStart(String(t.chapa || '').length, '0') : '');
+  const title = [op.numero, op.plano].filter(Boolean).map(s => s + ' · ').join('') + 'Chapa ' + (t.chapa || '') + (seq ? ' de ' + String(seq.total).padStart(String(t.chapa || '').length, '0') : '');
   const meta = d ? [t.key || d.key, (+d.w || 0) + ' × ' + (+d.h || 0) + ' mm', pdChapaMeta(d)].filter(Boolean).join(' · ') : (t.key || '');
   let main;
   if(d) main = pdStage(t, d);
@@ -474,7 +550,7 @@ function pdOps(){
     return pe('button', {type: 'button', class: 'pcard pd-opc' + (PD.opSel === o.id ? ' on' : ''), 'aria-pressed': String(PD.opSel === o.id),
       on: {click: () => {PD.opSel = PD.opSel === o.id ? null : o.id; pdRender()}}},
       pe('span', {class: 'pd-opc-h'}, pe('span', {class: 'pcard-mark', 'aria-hidden': 'true'}, tail),
-        pe('span', {class: 'pcard-txt'}, pe('b', {}, o.numero), pe('span', {}, (o.cliente || 'sem cliente') + ' · ' + (o.prazo ? 'prazo ' + pdPrazo(o.prazo) : 'sem prazo'))),
+        pe('span', {class: 'pcard-txt'}, pe('b', {}, o.numero + (o.plano ? ' · ' + o.plano : '')), pe('span', {}, (o.cliente || 'sem cliente') + ' · ' + (o.prazo ? 'prazo ' + pdPrazo(o.prazo) : 'sem prazo'))),
         pdSt(o.situacao)),
       pe('span', {class: 'pd-prog', role: 'progressbar', 'aria-label': 'Tarefas concluídas', 'aria-valuemin': '0', 'aria-valuemax': String(ts.length), 'aria-valuenow': String(done.length)}, bar),
       pe('span', {class: 'pcard-meta'}, pe('span', {}, done.length + '/' + ts.length + ' tarefa(s)'),

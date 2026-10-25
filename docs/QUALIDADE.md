@@ -15,6 +15,7 @@ Comandos (raiz do projeto, Windows: `py -3`; CI: `python`):
 | `py -3 qa.py lint` | `ruff check` (`ruff.toml`) |
 | `py -3 qa.py cover` | cobertura de linhas e branches, por arquivo, e a meta do escopo crítico |
 | `py -3 qa.py mutate [arquivo]` | teste de mutação (mutmut) no escopo crítico ou num arquivo |
+| `py -3 qa.py mutate arquivo --funcoes f1,f2` | mutação só nas funções alteradas (minutos em vez de horas) |
 | `py -3 qa.py all` | lint + js + unit + cover (a mutação fica de fora por ser cara) |
 
 Ferramentas de desenvolvimento: `requirements-dev.txt` (coverage, ruff, mutmut). Nunca vão para o instalador.

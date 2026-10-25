@@ -407,12 +407,16 @@ def _view(doc: dict, operador: bool = False) -> dict:
     usadas = {o.get("plan") for o in doc["ops"]}
     produtos = {p["id"]: str(p.get("name") or "")[:120] for p in st.get("products") or []
                 if isinstance(p, dict) and isinstance(p.get("id"), str)}
+    # nome do planejamento só na resposta (não grava): OP antiga ganha o nome, planejamento apagado fica ""
+    nomes_plano = {p["id"]: str(p.get("name") or "")[:120] for p in st.get("plans") or []
+                   if isinstance(p, dict) and isinstance(p.get("id"), str)}
+    ops = [dict(o, plano=nomes_plano.get(o.get("plan"), "")) for o in doc["ops"]]
     if operador:
         return {
             "rev": doc["rev"],
             "etapas": doc["etapas"],
             "operadores": [{"id": o["id"], "nome": o["nome"], "ativo": True} for o in doc["operadores"] if o.get("ativo", True)],
-            "ops": doc["ops"],
+            "ops": ops,
             "tarefas": doc["tarefas"],
             "eventos": doc["eventos"][-100:],
             "tempos": [],   # cronoanálise fica no escritório; lista vazia para a tela não quebrar
@@ -440,7 +444,7 @@ def _view(doc: dict, operador: bool = False) -> dict:
         # hash e sal nunca saem do servidor
         "operadores": [{"id": o["id"], "nome": o["nome"], "ativo": o.get("ativo", True), "_rv": o.get("_rv", 0)}
                        for o in doc["operadores"]],
-        "ops": doc["ops"],
+        "ops": ops,
         "tarefas": doc["tarefas"],
         "eventos": doc["eventos"][-100:],
         "tempos": doc["tempos"],
