@@ -1,4 +1,4 @@
-# Gera installer\out\EncaixeChapa-Setup-<versao>.exe
+# Gera installer\out\EncaixeChapa-Setup-<versao>.exe (-teste no fim enquanto a EULA for rascunho)
 # Requisitos so na maquina de quem gera: Inno Setup 6, Rust (cargo), Node.js (npx, para o Electron e o esbuild),
 # .NET SDK 10 (conversor DWG), Python completo (py -3.14, de python.org) e o compilador C do Visual Studio
 # (Build Tools, carga "Desenvolvimento para desktop com C++") para o Nuitka.
@@ -9,6 +9,17 @@ $ErrorActionPreference = "Stop"
 # chave provisoria (zeros) aceitaria assinatura forjada: o build so sai com a chave publica real
 if ((Get-Content (Join-Path (Split-Path $PSScriptRoot -Parent) "assinatura.py") -Raw) -match 'CHAVE_PUBLICA = "0{64}"') {
     throw "assinatura.py ainda tem a chave provisoria. Gere a chave com a ferramenta do emissor e cole a CHAVE_PUBLICA."
+}
+# EULA: o cliente aceita o texto na instalacao. Rascunho ou campo [EM ABERTO] ainda gera (fase de testes), mas o
+# setup sai com "-teste" no nome para nao ir a cliente por engano. Quando o texto estiver revisado e preenchido,
+# o nome volta ao normal sozinho.
+$eula = Join-Path $PSScriptRoot "EULA.txt"
+if (-not (Test-Path $eula)) { throw "installer\EULA.txt nao encontrado." }
+$eulaTxt = Get-Content $eula -Raw -Encoding UTF8
+$sufixo = ""
+if ($eulaTxt -match '(?m)^\s*RASCUNHO' -or $eulaTxt -cmatch '\[[A-Z][^\]\r\n]{1,40}\]') {
+    Write-Warning "installer\EULA.txt ainda e rascunho ou tem campo em aberto ([RAZAO SOCIAL], [CNPJ]...): instalador so para teste."
+    $sufixo = "-teste"
 }
 $here = $PSScriptRoot
 $root = Split-Path $here -Parent
@@ -121,8 +132,8 @@ if ($CertThumbprint) {
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 nao encontrado (winget install JRSoftware.InnoSetup)." }
-& $iscc "/DAppVersion=$Version" (Join-Path $here "EncaixeChapa.iss")
+& $iscc "/DAppVersion=$Version" "/DSufixo=$sufixo" (Join-Path $here "EncaixeChapa.iss")
 if ($LASTEXITCODE -ne 0) { throw "O Inno Setup falhou." }
-$setup = Join-Path $here "out\EncaixeChapa-Setup-$Version.exe"
+$setup = Join-Path $here "out\EncaixeChapa-Setup-$Version$sufixo.exe"
 Sign-Files @($setup)
 Get-Item $setup

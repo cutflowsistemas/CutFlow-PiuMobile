@@ -20,10 +20,13 @@ class EngineQueueTests(unittest.TestCase):
         self.gates = []  # um Event por encaixe que começou, na ordem em que começaram
         self.mu = threading.Lock()
 
+        self.calls = []   # (workers do payload, pool) de cada encaixe que começou
+
         def held(payload, pool, workers, stop_file=None):  # segura o encaixe até o teste liberar
             gate = threading.Event()
             with self.mu:
                 self.gates.append(gate)
+                self.calls.append((payload.get("workers"), pool))
             gate.wait(10)
             return {}
 
@@ -98,6 +101,24 @@ class EngineQueueTests(unittest.TestCase):
         a, _b, c = self.new(), self.new(), self.new()
         a.stop()  # quem está parando já não ocupa vaga
         self.assertTrue(wait(lambda: c.started))
+
+    def test_second_running_shares_cores(self):
+        pool = object()
+        for _ in range(3):
+            self.jobs.append(engine.start({"seconds": 1, "groups": {}}, pool, 2))
+        self.assertTrue(wait(lambda: len(self.calls) == 2))
+        # o 1º usa os 2 núcleos e o pool; o 2º divide os núcleos e roda fora do pool (ocupado pelo 1º)
+        self.assertEqual(self.calls, [(2, pool), (1, None)])
+        self.assertIs(type(self.calls[1][0]), int)   # o motor recebe número inteiro de threads
+        self.release(0)   # o 1º termina: o 3º entra com o 2º ainda rodando, então também divide
+        self.assertTrue(wait(lambda: len(self.calls) == 3))
+        self.assertEqual(self.calls[2], (1, None))
+        self.release(1)
+        self.release(2)
+        self.assertTrue(wait(lambda: all(j.ended for j in self.jobs)))
+        self.jobs.append(engine.start({"seconds": 1, "groups": {}}, pool, 2))   # sozinho: volta a usar tudo
+        self.assertTrue(wait(lambda: len(self.calls) == 4))
+        self.assertEqual(self.calls[3], (2, pool))
 
     def test_queue_full_is_busy(self):
         for _ in range(engine.MAX_RUNNING + engine.MAX_QUEUED):

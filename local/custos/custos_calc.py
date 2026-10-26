@@ -242,6 +242,10 @@ def calcular(plan: dict, doc: dict, cad: dict, prod, nomes: dict) -> dict:
         eventos = prod.get("eventos") if isinstance(prod.get("eventos"), list) else []
         tempos = [t for t in _lista(prod, "tempos") if isinstance(t, dict)]
 
+    ev_tarefa = {}   # eventos agrupados uma vez: tempo_real por tarefa não varre todos os eventos
+    for ev in eventos:
+        if isinstance(ev, dict) and hkey(ev.get("tarefa")) is not None:
+            ev_tarefa.setdefault(ev["tarefa"], []).append(ev)
     etapas = []
     tempo_prod = {}   # etapa -> {produto: segundos}
     for e in etapas_def:
@@ -251,7 +255,7 @@ def calcular(plan: dict, doc: dict, cad: dict, prod, nomes: dict) -> dict:
         for t in tarefas:
             if t.get("etapa") != eid:
                 continue
-            s = tempo_real(eventos, t.get("id"))
+            s = tempo_real(ev_tarefa.get(hkey(t.get("id")), []), t.get("id"))
             if s <= 0:
                 continue
             seg += s

@@ -180,6 +180,143 @@ class OpTests(Base):
         self.assertEqual(self.status("apontar", {"tarefa": "t-nada", "acao": "iniciar", "operador": op, "codigo": "1234"}), 404)
 
 
+class ArquivoTests(Base):
+    """Perto do teto, OP concluída vai para producao-arquivo.json: o apontamento nunca para por limite."""
+
+    def setUp(self):
+        super().setUp()
+        self._max = api.MAX
+        api.MAX = dict(api.MAX, eventos=4)   # 80% = 3,2 eventos
+
+    def tearDown(self):
+        api.MAX = self._max
+        super().tearDown()
+
+    def arq(self):
+        return json.loads((self.dir / "producao-arquivo.json").read_text(encoding="utf-8"))
+
+    def raw(self):
+        return json.loads((self.dir / "producao.json").read_text(encoding="utf-8"))
+
+    def test_op_concluida_sai_com_tarefas_e_eventos(self):
+        op = self.operador()
+        tarefas = self.gerar()["tarefas"]
+        for t in tarefas:
+            self.apontar(t["id"], "iniciar", op)
+            doc = self.apontar(t["id"], "concluir", op, boas=1)
+        self.assertEqual((doc["ops"], doc["tarefas"], doc["arquivadas"]), ([], [], 1))
+        arq = self.arq()
+        self.assertEqual((len(arq["ops"]), len(arq["tarefas"]), len(arq["eventos"])), (1, 2, 4))
+        self.assertEqual(arq["ops"][0]["situacao"], "concluida")
+        raw = self.raw()
+        self.assertEqual((raw["eventos"], raw["arquivo"]["planos"], raw["arquivo"]["numero"]), ([], ["pl1"], 1))
+        self.assertEqual(api._next_numero(raw), "OP-0002")   # número arquivado não volta
+        self.assertTrue(self.get()["planos"][0]["gerada"])
+        self.assertEqual(self.status("op/gerar", {"plan": "pl1"}), 409)
+        self.assertNotIn("arquivadas", api.handle("GET", "", {}, {"papel": "operador"}))
+
+    def test_op_aberta_nunca_sai(self):
+        api.MAX = dict(self._max, eventos=3)   # 80% = 2,4
+        op = self.operador()
+        t1, t2 = self.gerar()["tarefas"]
+        self.apontar(t1["id"], "iniciar", op)
+        self.apontar(t1["id"], "concluir", op, boas=1)
+        doc = self.apontar(t2["id"], "iniciar", op)   # 3 eventos, OP ainda aberta
+        self.assertEqual(len(doc["ops"]), 1)
+        self.assertFalse((self.dir / "producao-arquivo.json").exists())
+        self.assertEqual(self.status("apontar", {"tarefa": t2["id"], "acao": "concluir", "operador": op, "codigo": "1234",
+                                                 "boas": 1}), 400)   # teto de verdade só com OP aberta
+
+    def test_mais_antiga_primeiro_e_sem_duplicar(self):
+        api.MAX = dict(self._max, ops=3, tarefas=100, eventos=100)   # 80% = 2,4 OPs; para em 60% = 1,8 (só a aberta fica)
+        ev = lambda t, h: {"t": "2026-10-%02dT08:00:00" % h, "tarefa": t, "operador": "o", "acao": "concluir", "motivo": ""}
+        doc = {"rev": 5, "etapas": [], "operadores": [], "tempos": [],
+               "ops": [{"id": "nova", "plan": "p1", "numero": "OP-0009", "situacao": "concluida"},
+                       {"id": "velha", "plan": "p2", "numero": "OP-0003", "situacao": "concluida"},
+                       {"id": "aberta", "plan": "p3", "numero": "OP-0010", "situacao": "em_andamento"}],
+               "tarefas": [{"id": "tn", "op": "nova"}, {"id": "tv", "op": "velha"}, {"id": "ta", "op": "aberta"}],
+               "eventos": [ev("tn", 20), ev("tv", 2), ev("ta", 1)]}
+        copia = json.loads(json.dumps(doc))
+        api._arquivar(doc)
+        self.assertEqual([o["id"] for o in doc["ops"]], ["aberta"])
+        self.assertEqual([e["tarefa"] for e in doc["eventos"]], ["ta"])
+        self.assertEqual((doc["arquivo"]["numero"], doc["arquivo"]["planos"], doc["arquivo"]["ops"]), (9, ["p1", "p2"], 2))
+        api._arquivar(copia)   # gravação que caiu antes de enxugar o principal: arquiva de novo sem repetir
+        arq = self.arq()
+        # a de último apontamento mais antigo vai primeiro
+        self.assertEqual(([o["id"] for o in arq["ops"]], [t["id"] for t in arq["tarefas"]], len(arq["eventos"])),
+                         (["velha", "nova"], ["tn", "tv"], 2))
+
+    def test_abaixo_do_limite_nada_muda(self):
+        doc = {"ops": [{"id": "o", "situacao": "concluida"}], "tarefas": [], "eventos": []}
+        api._arquivar(doc)
+        self.assertNotIn("arquivo", doc)
+        api.MAX = dict(self._max, ops=5)   # exatamente 80% (4 de 5) ainda não arquiva
+        doc = {"ops": [{"id": str(i), "situacao": "concluida"} for i in range(4)], "tarefas": [], "eventos": []}
+        api._arquivar(doc)
+        self.assertNotIn("arquivo", doc)
+        self.assertFalse((self.dir / "producao-arquivo.json").exists())
+
+    def doc(self, *ops):
+        """ops: (id, criada, n_tarefas, n_eventos, dia do evento, situacao)."""
+        d = {"ops": [], "tarefas": [], "eventos": []}
+        for oid, criada, nt, ne, dia, sit in ops:
+            d["ops"].append({"id": oid, "plan": "p" + oid, "numero": "OP-%04d" % len(d["ops"]), "situacao": sit, "criada": criada})
+            for i in range(nt):
+                d["tarefas"].append({"id": "%s-t%d" % (oid, i), "op": oid})
+            for i in range(ne):
+                d["eventos"].append({"t": "2026-10-%02dT08:00:%02d" % (dia, i), "tarefa": "%s-t0" % oid, "acao": "concluir"})
+        return d
+
+    def test_para_assim_que_cai_a_60_por_cento(self):
+        # pela contagem de tarefas: tirar só a B (3 tarefas, apontada em 10/10) já basta; A (sem apontamento,
+        # criada depois) fica. Se a ordem ou a conta estivessem erradas, A sairia junto.
+        api.MAX = dict(self._max, ops=100, tarefas=10, eventos=100)
+        doc = self.doc(("A", "2026-10-25T08:00:00", 1, 0, 0, "concluida"), ("B", "2026-10-01T08:00:00", 3, 1, 10, "concluida"),
+                       ("X", "2026-10-01T08:00:00", 5, 0, 0, "aberta"))
+        api._arquivar(doc)
+        self.assertEqual([o["id"] for o in doc["ops"]], ["A", "X"])
+        self.assertEqual(len(doc["tarefas"]), 6)
+        # pelos eventos: B tem 4 eventos; tirar B leva de 9 para 5 (≤ 6), A fica
+        api.MAX = dict(self._max, ops=100, tarefas=100, eventos=10)
+        doc = self.doc(("A", "2026-10-25T08:00:00", 1, 0, 0, "concluida"), ("B", "2026-10-01T08:00:00", 1, 4, 10, "concluida"),
+                       ("X", "2026-10-01T08:00:00", 1, 5, 20, "aberta"))
+        api._arquivar(doc)
+        self.assertEqual([o["id"] for o in doc["ops"]], ["A", "X"])
+        # pelas OPs: 9 de 10; tirar 3 leva a 6 (60%): a 4ª concluída fica
+        api.MAX = dict(self._max, ops=10, tarefas=100, eventos=100)
+        doc = self.doc(*[(str(i), "2026-10-%02dT08:00:00" % (i + 1), 0, 0, 0, "concluida" if i < 4 else "aberta") for i in range(9)])
+        api._arquivar(doc)
+        self.assertEqual([o["id"] for o in doc["ops"]], [str(i) for i in range(3, 9)])
+
+    def test_soma_ao_que_ja_estava_arquivado(self):
+        api.MAX = dict(self._max, ops=1, tarefas=100, eventos=100)
+        antigo = {"ops": [{"id": "Z", "plan": "pZ"}], "tarefas": [{"id": "Z-t0", "op": "Z"}], "eventos": [{"tarefa": "Z-t0"}]}
+        store.atomic_write(self.dir / "producao-arquivo.json", json.dumps(antigo))
+        doc = self.doc(("B", "2026-10-01T08:00:00", 1, 1, 10, "concluida"))
+        doc["arquivo"] = {"planos": ["pZ"], "numero": 50, "ops": 1}
+        api._arquivar(doc)
+        self.assertEqual(doc["arquivo"], {"planos": ["pB", "pZ"], "numero": 50, "ops": 2})
+        arq = self.arq()
+        self.assertEqual(([o["id"] for o in arq["ops"]], len(arq["tarefas"]), len(arq["eventos"])), (["Z", "B"], 2, 2))
+
+    def test_numero_que_nao_e_OP_nao_conta(self):
+        self.assertEqual(api._next_numero({"ops": [{"numero": "PED-77"}, {"numero": "OP-0003"}]}), "OP-0004")
+        self.assertEqual(api._next_numero({"ops": [{"numero": "PED-77"}]}), "OP-0001")
+
+
+class CacheTests(Base):
+    def test_get_reaproveita_ate_o_arquivo_mudar(self):
+        self.operador()
+        a = api._load(cache=True)
+        self.assertIs(api._load(cache=True), a)
+        self.assertIsNot(api._load(), a)   # POST sempre relê: o doc é alterado
+        self.operador("Maria", "5678")
+        b = api._load(cache=True)
+        self.assertIsNot(b, a)
+        self.assertEqual(len(b["operadores"]), 2)
+
+
 class ConflitoTests(Base):
     def test_rv_da_tarefa_mudada_da_409(self):
         a, b = self.operador("A", "1111"), self.operador("B", "2222")

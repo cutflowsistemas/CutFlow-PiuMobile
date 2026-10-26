@@ -171,6 +171,22 @@ class IndicadoresGateTests(unittest.TestCase):
         (self.data / "producao.json").write_text("[1,", encoding="utf-8")   # corrompido = como se não houvesse
         self.assertIsNone(self.get(P + "2026-10-19/2026-10-25")["producao"])
 
+    def test_op_arquivada_pela_producao_segue_no_painel(self):
+        seed(self.data, with_prod=True)
+        antes = self.get(P + "2026-10-19/2026-10-25")["producao"]
+        cheio = sample_prod()
+        principal = dict(cheio, ops=[], tarefas=[], eventos=[])
+        (self.data / "producao.json").write_text(json.dumps(principal), encoding="utf-8")
+        (self.data / "producao-arquivo.json").write_text(
+            json.dumps({k: cheio[k] for k in ("ops", "tarefas", "eventos")}), encoding="utf-8")
+        self.assertEqual(self.get(P + "2026-10-19/2026-10-25")["producao"], antes)   # igual a antes de arquivar
+        # o principal vence: o que está nos dois não conta duas vezes
+        (self.data / "producao.json").write_text(json.dumps(cheio), encoding="utf-8")
+        self.assertEqual(self.get(P + "2026-10-19/2026-10-25")["producao"], antes)
+        (self.data / "producao-arquivo.json").write_text("[1,", encoding="utf-8")   # estragado: só some o histórico
+        (self.data / "producao.json").write_text(json.dumps(principal), encoding="utf-8")
+        self.assertEqual(self.get(P + "2026-10-19/2026-10-25")["producao"]["ops"], [])
+
     def test_entradas_invalidas(self):
         for bad in ("2026-13-01/2026-10-01", "2026-02-30/2026-03-01", "x/2026-10-01", "2026-10-10/2026-10-01",
                     "2025-01-01/2026-10-01", "2026-10-01/2026-10-02/%00/-", "2026-10-01/2026-10-02/%FF/-",

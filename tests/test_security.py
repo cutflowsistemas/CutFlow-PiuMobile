@@ -93,14 +93,27 @@ class SecurityTests(unittest.TestCase):
             self.assertIn("script-src 'self'", csp, p)
             self.assertNotIn("script-src 'self' 'unsafe-inline'", csp, p)
             self.assertIn("frame-ancestors 'none'", csp, p)
-            self.assertIn("no-store", h.get("Cache-Control") or "", p)
+        self.assertEqual(self.req("GET", "/api/store")[1].get("Cache-Control"), "no-store")   # dado nunca fica guardado
+        self.assertEqual(self.req("GET", "/missing.js")[1].get("Cache-Control"), "no-store")
+
+    def test_static_revalidates_with_304(self):
+        extra = sorted(server.EDITOR_FILES)[:1] if server.editor_available() else []
+        for p in ["/", "/app.js"] + extra:
+            st, h = self.req("GET", p)
+            self.assertEqual(h.get("Cache-Control"), "private, no-cache", p)   # guarda, mas sempre confere
+            lm = h.get("Last-Modified")
+            self.assertTrue(lm, p)
+            self.assertEqual(self.req("GET", p, {"If-Modified-Since": lm})[0], 304, p)
+            self.assertEqual(self.req("GET", p, {"If-Modified-Since": "Thu, 01 Jan 1998 00:00:00 GMT"})[0], 200, p)
 
     def test_log_file_has_request_line_not_poll(self):
         self.req("GET", "/api/nest/poll/none")
+        self.post("/api/presence", {})
         self.req("GET", "/api/store")
         text = (Path(os.environ["NEST_DATA"]) / "logs" / "server.log").read_text(encoding="utf-8")
         self.assertIn("GET /api/store", text)
         self.assertNotIn("/api/nest/poll/", text)
+        self.assertNotIn("/api/presence", text)   # batida a cada 5 s por aba
 
     def test_nest_start_bad_seconds_400(self):
         for s in ("Infinity", "NaN", "-Infinity", "0", "-1", "7201", "\"x\""):

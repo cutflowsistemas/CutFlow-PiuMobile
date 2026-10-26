@@ -1,0 +1,77 @@
+﻿RASCUNHO - revisar com advogado antes de distribuir (o instalador não é gerado enquanto esta linha existir)
+
+CONTRATO DE LICENÇA DE USO DO SOFTWARE CUTFLOW (EULA)
+
+Leia com atenção. Ao clicar em "Eu aceito" e instalar, copiar ou usar o CutFlow, você (pessoa física ou jurídica, "Cliente") concorda com este contrato. Se não concordar, não instale nem use o software.
+
+1. PARTES E ACEITE
+1.1. Licenciante: [RAZÃO SOCIAL], inscrita no CNPJ sob o nº [CNPJ], com sede em [ENDEREÇO], titular dos direitos do software CutFlow ("Licenciante").
+1.2. Cliente: quem instala ou usa o software, diretamente ou por meio de seus empregados e prestadores.
+1.3. O aceite eletrônico neste instalador tem a mesma validade de uma assinatura. Quem aceita em nome de uma empresa declara ter poderes para isso.
+
+2. DEFINIÇÕES
+2.1. Software: o programa CutFlow, incluindo o motor de encaixe, o conversor de arquivos, a interface, a documentação e as atualizações fornecidas.
+2.2. Módulos: funcionalidades adicionais entregues em pacotes assinados (arquivos .cfmod), como Produção, Custos, Indicadores ou módulos feitos sob medida.
+2.3. Licença: o arquivo .cflic emitido pelo Licenciante, que indica a máquina, a validade e os Módulos liberados.
+2.4. Código da máquina: identificador gerado pelo Software para vincular a Licença a um computador.
+
+3. LICENÇA DE USO
+3.1. O Licenciante concede ao Cliente uma licença não exclusiva, intransferível e não sublicenciável para usar o Software nos computadores e pelo prazo indicados na Licença.
+3.2. A Licença é vinculada ao Código da máquina. Trocar de computador exige nova Licença, nas condições comerciais vigentes.
+3.3. Outros aparelhos da rede local (tablets, celulares, computadores) podem acessar o Software instalado no computador licenciado, com PIN, sem custo adicional, salvo disposição diversa na proposta comercial.
+3.4. Este contrato concede direito de uso, não venda. O Software continua sendo do Licenciante.
+
+4. MÓDULOS
+4.1. Cada Módulo só funciona quando a Licença o libera. Módulos feitos sob medida são para uso exclusivo do Cliente que os contratou.
+4.2. O Software recusa pacotes sem assinatura válida ou alterados. O Cliente não deve instalar Módulos de origem desconhecida.
+
+5. RESTRIÇÕES
+É proibido, salvo autorização por escrito do Licenciante ou quando a lei expressamente permitir:
+a) copiar o Software além do necessário para uso e cópia de segurança;
+b) vender, alugar, emprestar, ceder, sublicenciar ou disponibilizar o Software ou os Módulos a terceiros;
+c) descompilar, desmontar ou fazer engenharia reversa do Software;
+d) alterar, remover ou contornar a Licença, a assinatura dos Módulos ou qualquer proteção técnica;
+e) remover avisos de direitos autorais e marcas.
+
+6. PROPRIEDADE INTELECTUAL
+6.1. O Software, os Módulos, a marca CutFlow e a documentação são protegidos pela Lei nº 9.609/1998 (Lei do Software), pela Lei nº 9.610/1998 (Direitos Autorais) e por tratados internacionais.
+6.2. Desenhos, produtos, planejamentos e demais arquivos criados pelo Cliente pertencem ao Cliente.
+
+7. DADOS DO CLIENTE
+7.1. Os dados ficam no computador do Cliente. O Software não envia dados do Cliente ao Licenciante.
+7.2. O acesso por outros aparelhos depende de PIN definido pelo Cliente. Cabe ao Cliente proteger o PIN, o computador e a rede.
+7.3. O Software faz cópias de segurança automáticas, mas cabe ao Cliente manter cópias externas e testá-las.
+
+8. CONFERÊNCIA ANTES DO CORTE
+8.1. O Software gera encaixes, relatórios e arquivos de corte (EPS, DXF, DWG, SVG, PDF) a partir dos dados informados pelo Cliente.
+8.2. Antes de cortar material, o Cliente deve conferir medidas, quantidades, folgas e o arquivo na própria máquina de corte, inclusive com peça de teste quando houver mudança de máquina, material ou formato.
+8.3. Custos, tempos e indicadores são estimativas baseadas nos dados cadastrados pelo Cliente.
+
+9. GARANTIA LIMITADA
+9.1. O Licenciante garante, por 90 (noventa) dias a contar da instalação, que o Software funciona substancialmente conforme a documentação.
+9.2. Nesse prazo, a obrigação do Licenciante é corrigir o defeito ou, se não for possível, devolver o valor pago pela Licença.
+9.3. O Software é fornecido para uso com computador e sistema operacional compatíveis (Windows 10 ou superior, 64 bits).
+
+10. LIMITAÇÃO DE RESPONSABILIDADE
+10.1. Nos limites permitidos pela lei, inclusive o Código de Defesa do Consumidor quando aplicável, o Licenciante não responde por lucros cessantes, perda de material, perda de dados ou danos indiretos decorrentes do uso do Software, especialmente quando o item 8 não for observado.
+10.2. Quando houver responsabilidade, ela fica limitada ao valor pago pelo Cliente pela Licença nos 12 (doze) meses anteriores ao fato.
+
+11. COMPONENTES DE TERCEIROS
+11.1. O Software inclui componentes de código aberto, como Electron/Chromium e ACadSharp (licença MIT), cada um sujeito à própria licença. Os textos estão nos arquivos LICENSE e LICENSES.chromium.html na pasta do programa.
+11.2. Nada neste contrato restringe direitos que essas licenças garantem.
+
+12. ATUALIZAÇÕES E SUPORTE
+12.1. Atualizações e suporte seguem a proposta comercial contratada. Este contrato vale também para as atualizações instaladas.
+12.2. Contato do suporte: [E-MAIL].
+
+13. VIGÊNCIA E RESCISÃO
+13.1. Este contrato vale pelo prazo da Licença.
+13.2. O descumprimento deste contrato encerra a licença. Ao fim da licença, o Cliente deve parar de usar o Software; os dados do Cliente continuam com ele.
+
+14. PROTEÇÃO DE DADOS PESSOAIS (LGPD)
+14.1. O Cliente é o controlador dos dados pessoais que cadastrar no Software (por exemplo, nomes de operadores e de clientes) e responde pelo tratamento conforme a Lei nº 13.709/2018.
+14.2. Como o Software não envia esses dados ao Licenciante, o Licenciante não os trata, salvo quando o Cliente os enviar voluntariamente para suporte.
+
+15. FORO
+15.1. Este contrato é regido pelas leis do Brasil.
+15.2. Fica eleito o foro da comarca de [CIDADE/UF], salvo quando a lei garantir ao Cliente o foro do próprio domicílio.

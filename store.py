@@ -73,6 +73,15 @@ def _append_many(bucket: str, entries: list, cap: int, skip_if_suffix: bool = Fa
     want = [json.dumps(item, ensure_ascii=False) for item in entries]
     if skip_if_suffix and want and len(existing) >= len(want) and existing[-len(want):] == want:
         return
+    if not want:
+        return
+    if not skip_if_suffix and len(existing) + len(want) <= cap + cap // 10:
+        # acrescenta no fim; o corte no teto só reescreve quando passa 10% dele (antes: o arquivo todo a cada registro)
+        with open(path, "ab") as fh:
+            fh.write(("\n".join(want) + "\n").encode("utf-8"))
+            fh.flush()
+            os.fsync(fh.fileno())
+        return
     kept = (existing + want)[-cap:]
     _write_file(path, ("\n".join(kept) + ("\n" if kept else "")).encode("utf-8"))
 
@@ -321,6 +330,7 @@ def read_history(offset: int = 0, limit: int = 50, bucket: str = "history") -> d
         raise ValueError("limit inválido.")
     with LOCK:
         lines = _log_lines(_log_path(bucket))
+    lines = lines[-(HISTORY_MAX if bucket == "history" else EXPORTS_MAX):]   # o arquivo passa até 10% do teto antes de aparar
     page = list(reversed(lines))[offset:offset + limit]
     items = []
     for line in page:

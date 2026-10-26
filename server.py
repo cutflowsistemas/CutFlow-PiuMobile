@@ -739,6 +739,10 @@ def backup_tick(now: float | None = None) -> bool:
 
 def backup_loop() -> None:
     while True:
+        try:
+            store.snapshot()   # cópia do dia também com o servidor ligado há dias (antes só no start)
+        except Exception as exc:  # backup nunca derruba o agendador
+            _aviso("backup diário dos dados falhou: %s" % exc)
         backup_tick()
         time.sleep(BACKUP_EVERY)
 
@@ -856,9 +860,12 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    _cacheavel = False   # arquivo estático do app: o navegador guarda e revalida (304); API e páginas geradas, nunca
+    timeout = 60   # segundos sem receber nada: cliente lento ou parado não prende a thread para sempre
+
     def end_headers(self):
-        # A página muda entre versões: o navegador não deve reaproveitar uma cópia antiga.
-        self.send_header("Cache-Control", "no-store")
+        # A página muda entre versões: estático sempre revalida pelo Last-Modified; o resto não fica guardado.
+        self.send_header("Cache-Control", "private, no-cache" if self._cacheavel else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")  # no-referrer faz o form de PIN mandar Origin: null
@@ -987,10 +994,13 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
             self.path = "/index.html"
+            self._cacheavel = True
             return True
         if path == "/app.js":  # o script da página; nada mais sai da pasta
+            self._cacheavel = True
             return True
         if path in EDITOR_FILES and editor_available():
+            self._cacheavel = True
             return True
         if path.startswith("/local/") and self._local_static(path):
             return False   # já respondeu
@@ -1004,12 +1014,20 @@ class Handler(SimpleHTTPRequestHandler):
         if mod is None or fname not in _local_files(mod, "STATIC"):
             return False
         try:
-            raw = (local_dir() / name / fname).read_bytes()
+            src = local_dir() / name / fname
+            modified = self.date_time_string(int(src.stat().st_mtime))
+            raw = src.read_bytes()
         except OSError:
             return False
+        self._cacheavel = True
+        if self.headers.get("If-Modified-Since") == modified:   # o navegador já tem esta versão
+            self.send_response(304)
+            self.end_headers()
+            return True
         self.send_response(200)
         self.send_header("Content-Type", STATIC_TYPES[Path(fname).suffix.lower()])
         self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Last-Modified", modified)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(raw)
@@ -1308,8 +1326,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(raw)
 
     def log_message(self, fmt, *args):
-        if "/api/nest/poll/" in self.path:
-            return  # consulta repetida a cada meio segundo: não polui o registro
+        if "/api/nest/poll/" in self.path or self.path == "/api/presence":
+            return  # consultas repetidas (meio segundo / 5 s por aba): não poluem o registro
         line = fmt % args  # a mesma linha do console: caminho do pedido, sem corpo
         print("[%s] %s" % (self.log_date_time_string(), line))
         _file_log().info(line)

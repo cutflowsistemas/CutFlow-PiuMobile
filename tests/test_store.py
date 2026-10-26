@@ -42,6 +42,38 @@ class StoreTests(unittest.TestCase):
         store.log("import", {}, "p1")
         store.save({"models": []}, r)  # não deve levantar Conflict
 
+    def test_history_appends_and_trims_past_10_percent(self):
+        with mock.patch.object(store, "HISTORY_MAX", 10):
+            for i in range(11):   # até 11 (teto + 10%) só acrescenta: o arquivo não é reescrito
+                store.log("nota", {"i": i})
+            path = self.d / "history.jsonl"
+            self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 11)
+            self.assertEqual(store.read_history()["total"], 10)   # a leitura mostra no máximo o teto
+            with mock.patch.object(store, "_write_file", wraps=store._write_file) as w:
+                store.log("nota", {"i": 11})   # passou do teto + 10%: apara no teto
+                self.assertEqual(w.call_count, 1)
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([json.loads(x)["detail"]["i"] for x in lines], list(range(2, 12)))
+            self.assertEqual(store.read_history(limit=1)["items"][0]["detail"]["i"], 11)
+            with mock.patch.object(store, "_write_file", side_effect=AssertionError("reescreveu")):
+                store.log("nota", {"i": 12})   # abaixo do limite de novo: só acrescenta
+                store._append_many("history", [{"i": 13}, {"i": 14}], 20)   # vários de uma vez: uma linha cada
+            self.assertEqual([json.loads(x).get("i", json.loads(x).get("detail", {}).get("i"))
+                              for x in path.read_text(encoding="utf-8").splitlines()[-3:]], [12, 13, 14])
+
+    def test_backup_loop_takes_daily_snapshot_and_survives_failure(self):
+        class Fim(Exception):
+            pass
+        snaps = [OSError("disco cheio"), None]
+        with mock.patch.object(server.store, "snapshot", side_effect=snaps) as snap, \
+                mock.patch.object(server, "backup_tick") as tick, \
+                mock.patch.object(server, "_aviso") as aviso, \
+                mock.patch.object(server.time, "sleep", side_effect=[None, Fim()]):
+            with self.assertRaises(Fim):
+                server.backup_loop()
+        self.assertEqual((snap.call_count, tick.call_count), (2, 2))   # a falha do snapshot não pula o backup
+        self.assertIn("disco cheio", aviso.call_args[0][0])
+
     def test_export_log_goes_to_exports(self):
         store.log("export", {"file": "a.eps"}, "p1")
         self.assertNotIn("exports", store.load())

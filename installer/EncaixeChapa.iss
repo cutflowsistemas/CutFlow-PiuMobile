@@ -4,10 +4,16 @@
 ; .cfmod e um unico .cflic na mesma pasta do setup ja vem marcados) ou, em instalacao silenciosa, por
 ; /MODULO="C:\caminho\a.cfmod;C:\caminho\b.cfmod" /LICENCA="C:\caminho\licenca.cflic" (caminho completo).
 ; O ODA File Converter deixou de ser necessario; se o cliente ja o tiver, o programa usa como reserva.
+; EULA.txt: pagina "Contrato de licenca" com aceite obrigatorio. Na instalacao silenciosa (/SILENT, /VERYSILENT)
+; o Inno aceita sozinho: quem distribui assim precisa ter o aceite do cliente por outro meio.
 
 #define AppName "CutFlow"
 #ifndef AppVersion
   #define AppVersion "2.0.0"
+#endif
+; Sufixo: build.ps1 passa "-teste" enquanto a EULA for rascunho
+#ifndef Sufixo
+  #define Sufixo ""
 #endif
 
 [Setup]
@@ -23,8 +29,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir=out
-OutputBaseFilename=EncaixeChapa-Setup-{#AppVersion}
+OutputBaseFilename=EncaixeChapa-Setup-{#AppVersion}{#Sufixo}
 SetupIconFile=icone.ico
+LicenseFile=EULA.txt
 UninstallDisplayIcon={app}\EncaixeChapa.exe
 Compression=lzma2/max
 SolidCompression=yes
@@ -39,6 +46,7 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"
 
 [Files]
 Source: "build\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "EULA.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 ; atalhos do nome antigo (Encaixe Chapa); AppId, pasta e exe continuam os mesmos para atualizar sem perder dados

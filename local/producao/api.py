@@ -51,14 +51,29 @@ def _empty() -> dict:
             "operadores": [], "ops": [], "tarefas": [], "eventos": [], "tempos": []}
 
 
-def _load() -> dict:
+_CACHE: dict = {"key": None, "doc": None}   # leitura dos GET: o arquivo só é reparseado quando muda
+
+
+def _load(cache: bool = False) -> dict:
+    """cache=True só para leitura (GET): o doc devolvido é compartilhado e não pode ser alterado."""
+    key = None
+    if cache:
+        try:
+            st = _path().stat()
+            key = (str(_path()), st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = None
+        if key is not None and _CACHE["key"] == key:
+            return _CACHE["doc"]
     found = store._read_safe(_path())
     if not isinstance(found, dict) or not isinstance(found.get("etapas"), list):
         return _empty()   # só grava na primeira alteração
-    for key in MAX:
-        if not isinstance(found.get(key), list):
-            found[key] = []
+    for k in MAX:
+        if not isinstance(found.get(k), list):
+            found[k] = []
     found["rev"] = found.get("rev") if isinstance(found.get("rev"), int) else 0
+    if key is not None:
+        _CACHE.update(key=key, doc=found)
     return found
 
 
@@ -118,6 +133,73 @@ def _cap(doc: dict, key: str, extra: int = 1) -> None:
 
 
 _RV = [0]   # rev que a gravação em curso recebe; só muda sob LOCK
+
+# ---------- arquivo das OPs concluídas ----------
+# Acima de ARQ_ALTO de algum teto, as OPs concluídas mais antigas (com tarefas e eventos) vão para
+# producao-arquivo.json até cair a ARQ_BAIXO: o apontamento nunca para por limite. OP aberta não sai.
+# Custos e Indicadores leem os dois arquivos; o principal vence quando um id aparece nos dois.
+ARQ_ALTO, ARQ_BAIXO = 0.8, 0.6
+ARQ_KEYS = ("ops", "tarefas", "eventos")
+
+
+def _arq_path() -> Path:
+    return store.data_dir() / "producao-arquivo.json"
+
+
+def _arq_load() -> dict:
+    found = store._read_safe(_arq_path())
+    found = found if isinstance(found, dict) else {}
+    return {k: found[k] if isinstance(found.get(k), list) else [] for k in ARQ_KEYS}
+
+
+def _op_num(o: dict) -> int:
+    m = re.fullmatch(r"OP-(\d{1,9})", str(o.get("numero")))
+    return int(m.group(1)) if m else 0
+
+
+def _arquivar(doc: dict) -> None:
+    if not any(len(doc[k]) > MAX[k] * ARQ_ALTO for k in ARQ_KEYS):
+        return
+    tar_op: dict = {}
+    for t in doc["tarefas"]:
+        tar_op.setdefault(t.get("op"), []).append(t)
+    ev_tar: dict = {}
+    for e in doc["eventos"]:
+        ev_tar.setdefault(e.get("tarefa"), []).append(e)
+
+    def fim(o):   # último apontamento da OP; sem apontamento, a criação
+        return max((str(e.get("t") or "") for t in tar_op.get(o["id"], []) for e in ev_tar.get(t["id"], [])),
+                   default=str(o.get("criada") or ""))
+
+    n = {k: len(doc[k]) for k in ARQ_KEYS}
+    sai = []
+    for o in sorted((o for o in doc["ops"] if o.get("situacao") == "concluida"), key=fim):
+        if not any(n[k] > MAX[k] * ARQ_BAIXO for k in ARQ_KEYS):
+            break
+        ts = tar_op.get(o["id"], [])
+        sai.append(o)
+        n["ops"] -= 1
+        n["tarefas"] -= len(ts)
+        n["eventos"] -= sum(len(ev_tar.get(t["id"], [])) for t in ts)
+    if not sai:
+        return
+    ids = {o["id"] for o in sai}
+    tids = {t["id"] for o in sai for t in tar_op.get(o["id"], [])}
+    arq = _arq_load()
+    # sem repetir o que já foi arquivado (gravação anterior que caiu antes de enxugar o principal)
+    ja_op, ja_t = {o.get("id") for o in arq["ops"]}, {t.get("id") for t in arq["tarefas"]}
+    arq["ops"] += [o for o in sai if o["id"] not in ja_op]
+    arq["tarefas"] += [t for t in doc["tarefas"] if t["id"] in tids and t["id"] not in ja_t]
+    arq["eventos"] += [e for e in doc["eventos"] if e.get("tarefa") in tids and e.get("tarefa") not in ja_t]
+    store.atomic_write(_arq_path(), json.dumps(arq, ensure_ascii=False))   # antes do principal: nada se perde
+    info = doc["arquivo"] if isinstance(doc.get("arquivo"), dict) else {}
+    info["planos"] = sorted(set(info.get("planos") or []) | {o.get("plan") for o in sai if isinstance(o.get("plan"), str)})
+    info["numero"] = max([int(info.get("numero") or 0)] + [_op_num(o) for o in sai])
+    info["ops"] = len(arq["ops"])
+    doc["arquivo"] = info
+    doc["ops"] = [o for o in doc["ops"] if o["id"] not in ids]
+    doc["tarefas"] = [t for t in doc["tarefas"] if t["id"] not in tids]
+    doc["eventos"] = [e for e in doc["eventos"] if e.get("tarefa") not in tids]
 
 
 def _stamp(row: dict) -> dict:
@@ -260,11 +342,13 @@ def _save_operador(doc: dict, row: dict) -> None:
 
 # ---------- OP ----------
 
+def _arquivo(doc: dict) -> dict:
+    return doc["arquivo"] if isinstance(doc.get("arquivo"), dict) else {}
+
+
 def _next_numero(doc: dict) -> str:
-    n = 0
-    for o in doc["ops"]:
-        m = re.fullmatch(r"OP-(\d{1,9})", str(o.get("numero")))
-        n = max(n, int(m.group(1))) if m else n
+    # o número das OPs arquivadas conta: OP nova nunca repete número
+    n = max([int(_arquivo(doc).get("numero") or 0)] + [_op_num(o) for o in doc["ops"]])
     return "OP-%04d" % (n + 1)
 
 
@@ -276,6 +360,8 @@ def _gerar(doc: dict, plan_id: str) -> dict:
     if not cut:
         raise ApiError(400, "Planejamento sem encaixe salvo.")
     op = next((o for o in doc["ops"] if o.get("plan") == plan_id), None)
+    if op is None and plan_id in (_arquivo(doc).get("planos") or []):
+        raise ApiError(409, "A OP deste planejamento já foi concluída e arquivada.")
     if op is None:
         _cap(doc, "ops")
         numero = plan.get("op") if isinstance(plan.get("op"), str) and 0 < len(plan["op"].strip()) <= 40 \
@@ -404,7 +490,7 @@ def _view(doc: dict, operador: bool = False) -> dict:
             if t["situacao"] == "concluida" else None
         tempo[t["id"]] = {"s": round(fechado), "aberto": round(vivo - fechado), "ef": None if ef is None else round(ef, 3)}
     st = store.load()
-    usadas = {o.get("plan") for o in doc["ops"]}
+    usadas = {o.get("plan") for o in doc["ops"]} | set(_arquivo(doc).get("planos") or [])
     produtos = {p["id"]: str(p.get("name") or "")[:120] for p in st.get("products") or []
                 if isinstance(p, dict) and isinstance(p.get("id"), str)}
     # nome do planejamento só na resposta (não grava): OP antiga ganha o nome, planejamento apagado fica ""
@@ -450,6 +536,7 @@ def _view(doc: dict, operador: bool = False) -> dict:
         "tempos": doc["tempos"],
         "tempo": tempo,
         "planos": planos,
+        "arquivadas": int(_arquivo(doc).get("ops") or 0),
         "produtos": produtos,
         "motivos": list(MOTIVOS),
     }
@@ -509,7 +596,7 @@ def handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
                          or method == "POST" and rest in ("entrar", "apontar")):
         raise ApiError(403, "Aparelho do chão de fábrica: só apontamento.")
     with LOCK:
-        doc = _load()
+        doc = _load(cache=method == "GET")
         if method == "GET":
             if rest == "":
                 return _view(doc, operador)
@@ -557,6 +644,7 @@ def handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
             raise ApiError(404, "Caminho da produção desconhecido.")
         cut = doc.pop("_cut", None)
         doc["rev"] = int(doc["rev"]) + 1
+        _arquivar(doc)
         _write(doc)
         if cut:
             _mark_cut(*cut)

@@ -84,7 +84,34 @@ def _producao():
         doc = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return doc if isinstance(doc, dict) else None
+    return _com_arquivo(doc) if isinstance(doc, dict) else None
+
+
+_ARQ: dict = {"key": None, "doc": {}}
+
+
+def _com_arquivo(doc: dict) -> dict:
+    """Junta data/producao-arquivo.json: OPs concluídas que a Produção tirou do principal (producao/api.py
+    _arquivar). O principal vence quando um id está nos dois. Cópia em custos/api.py (contrato entre módulos);
+    acima de PROD_MAX_BYTES o arquivo fica de fora (só o histórico antigo some do painel)."""
+    p = store.data_dir() / "producao-arquivo.json"
+    try:
+        st = p.stat()
+        if st.st_size > PROD_MAX_BYTES:
+            return doc
+        key = (str(p), st.st_mtime_ns, st.st_size)
+        if _ARQ["key"] != key:   # o painel relê a cada 5 s; o arquivo muda pouco
+            arq = json.loads(p.read_text(encoding="utf-8"))
+            _ARQ.update(key=key, doc=arq if isinstance(arq, dict) else {})
+    except (OSError, ValueError):
+        return doc
+    arq, out = _ARQ["doc"], dict(doc)
+    lista = lambda d, k: [r for r in d.get(k) if isinstance(r, dict)] if isinstance(d.get(k), list) else []
+    ids = {k: {r.get("id") for r in lista(doc, k)} for k in ("ops", "tarefas")}
+    for k in ("ops", "tarefas"):
+        out[k] = lista(doc, k) + [r for r in lista(arq, k) if r.get("id") not in ids[k]]
+    out["eventos"] = lista(doc, "eventos") + [e for e in lista(arq, "eventos") if e.get("tarefa") not in ids["tarefas"]]
+    return out
 
 
 def handle(method: str, rest: str, body: dict, ctx: dict) -> dict:

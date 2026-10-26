@@ -128,9 +128,12 @@ function pdTick(){
   PD.tick = setInterval(() => {
     if(!pdVisible()) return;
     const extra = (Date.now() - PD.at) / 1000;
-    document.querySelectorAll('#producaoRoot [data-tempo]').forEach(el => {
+    const els = document.querySelectorAll('#producaoRoot [data-tempo]');
+    // ids em andamento uma vez por tick: sem varrer todas as tarefas para cada relógio
+    const rodando = els.length ? new Set(PD.doc.tarefas.filter(x => x.situacao === 'andamento').map(x => x.id)) : null;
+    els.forEach(el => {
       const t = (PD.doc.tempo || {})[el.dataset.tempo] || {s: 0, aberto: 0};
-      const run = (PD.doc.tarefas.find(x => x.id === el.dataset.tempo) || {}).situacao === 'andamento';
+      const run = rodando.has(el.dataset.tempo);
       el.textContent = pdFmt(t.s + t.aberto + (run ? extra : 0));
     });
     const c = document.getElementById('pdCronoNow');
@@ -561,6 +564,7 @@ function pdOps(){
     pe('section', {class: 'sec pd-box'}, pe('div', {class: 'sh'}, pdIc('i-plan'), pe('h2', {}, 'Gerar OP')),
       pdGerar()),
     ops.length ? pe('div', {class: 'pd-opgrid'}, ops.map(card)) : pe('p', {class: 'pd-empty'}, 'Nenhuma OP ainda.'),
+    PD.doc.arquivadas ? pe('p', {class: 'pd-mu pd-small'}, PD.doc.arquivadas + ' OP(s) concluída(s) arquivada(s): saem desta lista e seguem no Custos e nos Indicadores.') : null,
     PD.opSel ? pdOpDetail(pdOpOf(PD.opSel)) : null);
 }
 

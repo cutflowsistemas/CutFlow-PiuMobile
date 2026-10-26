@@ -428,6 +428,7 @@ class Job:
         self.stop_file = Path(tempfile.gettempdir()) / ("nest-stop-%s" % self.id)
         self.lock = threading.Lock()
         self.args = (payload, pool, workers)  # a thread só nasce quando a fila libera (_pump)
+        self.shared = False   # começou com outro encaixe rodando (_pump)
 
     def _run(self, payload: dict, pool, workers: int) -> None:
         try:
@@ -443,7 +444,8 @@ class Job:
                         raise
                     print("Motor compilado falhou (%s); usando o nest.py." % exc, file=sys.stderr)
                     self.engine = "python"
-            self.result = self.back(_python(payload, pool, workers, str(self.stop_file)))
+            # o pool está ocupado pelo outro encaixe: na fila dele, este estouraria o prazo sem rodar
+            self.result = self.back(_python(payload, None if self.shared else pool, workers, str(self.stop_file)))
         except Exception as exc:
             self.error = str(exc) or "falha no encaixe"
         finally:
@@ -575,6 +577,10 @@ def _pump() -> None:
         while QUEUE and running < MAX_RUNNING:
             job = QUEUE.pop(0)
             job.started = time.time()  # marcado aqui: outro _pump já conta esta vaga como ocupada
+            if running:   # já há encaixe rodando: este divide os núcleos em vez de disputar todos
+                p, pool, w = job.args
+                job.args = (dict(p, workers=max(1, int(p.get("workers") or w) // MAX_RUNNING)), pool, w)
+                job.shared = True
             go.append(job)
             running += 1
     for job in go:

@@ -102,6 +102,10 @@ class CustosGateTests(unittest.TestCase):
         mods = json.loads(self.get("/api/modules")[1])["local"]
         self.assertIn({"name": "custos", "page": ["/local/custos/custos.css", "/local/custos/custos.js"]}, mods)
         self.assertEqual(self.get("/local/custos/custos.js")[0], 200)
+        from email.utils import formatdate
+        lm = formatdate(int((HERE / "custos.js").stat().st_mtime), usegmt=True)
+        self.assertEqual(self.get("/local/custos/custos.js", {"If-Modified-Since": lm}), (304, b""))   # navegador já tem
+        self.assertEqual(self.get("/local/custos/custos.js", {"If-Modified-Since": "Thu, 01 Jan 1998 00:00:00 GMT"})[0], 200)
         for path in ("/local/custos/api.py", "/local/custos/custos_calc.py", "/local/custos/test_custos_gate.py",
                      "/local/custos/../../server.py"):
             self.assertEqual(self.get(path)[0], 404, path)
@@ -244,6 +248,24 @@ class CustosGateTests(unittest.TestCase):
         out = self.ok(self.get(B + "/plano/p1"))
         self.assertEqual(out["etapas"][0]["origem"], "tp")
         self.assertAlmostEqual(out["totais"]["total"], 120.0)
+
+    def test_op_arquivada_pela_producao_segue_com_tempo_real(self):
+        self.seed()
+        self.cadastro()
+        cheio = producao(EV)
+        principal = dict(cheio, ops=[], tarefas=[], eventos=[])
+        # o principal vence: a tarefa t1 repetida no arquivo com outro evento não soma de novo
+        arquivo = {"ops": cheio["ops"], "tarefas": cheio["tarefas"], "eventos": cheio["eventos"]}
+        (self.data / "producao.json").write_text(json.dumps(principal), encoding="utf-8")
+        (self.data / "producao-arquivo.json").write_text(json.dumps(arquivo), encoding="utf-8")
+        out = self.ok(self.get(B + "/plano/p1"))
+        self.assertEqual(out["etapas"][0]["origem"], "real")
+        self.assertAlmostEqual(out["totais"]["total"], 140.0)   # o mesmo de antes de arquivar
+        dup = dict(cheio, eventos=[EV[1], EV[2]])   # t1 no principal só com 10 min
+        (self.data / "producao.json").write_text(json.dumps(dup), encoding="utf-8")
+        self.assertAlmostEqual(self.ok(self.get(B + "/plano/p1"))["totais"]["total"], 110.0)
+        (self.data / "producao-arquivo.json").write_text("[1,2", encoding="utf-8")   # arquivo estragado: ignora
+        self.assertAlmostEqual(self.ok(self.get(B + "/plano/p1"))["totais"]["total"], 110.0)
 
     def test_preco_por_chapa_e_por_m2(self):
         self.seed()

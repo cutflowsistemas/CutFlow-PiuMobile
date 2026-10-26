@@ -8,7 +8,9 @@ SENHA = "correta horse 42"
 
 
 def fresh():
-    d = Path(tempfile.mkdtemp(prefix="nest-test-"))
+    # pasta-pai própria: o teste de zip-slip olha o pai, e o %TEMP% compartilhado pode ter sobra de outra rodada
+    d = Path(tempfile.mkdtemp(prefix="nest-test-")) / "data"
+    d.mkdir()
     os.environ["NEST_DATA"] = str(d)
     return d
 

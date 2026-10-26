@@ -113,6 +113,11 @@ class CustoTests(unittest.TestCase):
         self.assertEqual(a["nome"], "Mesa")
         self.assertAlmostEqual(out["totais"]["total"], 140.0)
 
+    def test_evento_estragado_nao_derruba(self):
+        lixo = [{"t": "2026-10-20T10:00:00", "tarefa": ["t1"], "acao": "iniciar"}, {"tarefa": {"x": 1}}, "texto", None]
+        out = cc.calcular(PLAN, DOC, cad(), producao(EV + lixo), {})
+        self.assertAlmostEqual(out["totais"]["total"], 140.0)   # o resto conta igual
+
     def test_so_tp(self):
         out = cc.calcular(PLAN, DOC, cad(), producao((), [{"produto": "prA", "etapa": "corte", "tp_s": 100},
                                                             {"produto": "prA", "etapa": "corte", "tp_s": 600}]), {})
