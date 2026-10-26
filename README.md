@@ -43,7 +43,7 @@ e exporte os arquivos prontos para a máquina de corte.
 <img src="docs/marca/svg/modulo-produtos.svg" width="40" align="left" alt="">
 
 **Produtos**<br>
-Base de produtos com as peças importadas (DXF, DWG e SVG, com SPLINE e ELLIPSE). Cada peça tem quantidade, giro, espelhamento, material, espessura, espaço entre peças e margem próprios.
+Base de produtos com as peças importadas (DXF, DWG, CDR e SVG, com SPLINE e ELLIPSE). Cada peça tem quantidade, giro, espelhamento, material, espessura, espaço entre peças e margem próprios.
 
 </td>
 <td width="50%" valign="top">
@@ -163,6 +163,8 @@ dotnet build -c Release
 ```
 
 O [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter), se estiver instalado, vira reserva: é usado quando o conversor próprio não consegue ler (DWG anterior ao R14). DXF e SVG não dependem de nenhum dos dois.
+
+**CDR (CorelDRAW)**: o mesmo conversor (`dwgconv cdr-to-dxf`) pede ao CorelDRAW instalado no computador do servidor, por automação e sem abrir janela, a geometria de cada forma em milímetros (retas viram LWPOLYLINE, curvas viram SPLINE). Grupos e PowerClip entram; textos são ignorados com aviso e imagens são descartadas. Sem CorelDRAW na máquina, salve como DXF no Corel.
 
 </details>
 
@@ -333,10 +335,12 @@ wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>
 ## 🧪 Testes
 
 ```bash
-py -3 -m unittest discover -s tests
+py -3 qa.py all
 ```
 
-**162 testes**: gravação de dados, EPS, DWG, segurança do servidor, acesso pela rede, concorrência, módulos locais, limites e fila do encaixe, Editor de Peças e paridade entre o motor Python e o compilado (este pula se o motor não estiver compilado). O GitHub Actions roda tudo a cada push e pull request, incluindo o build do motor Rust.
+Lint, checks de JavaScript e todos os testes (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
+
+**Testes do núcleo**: gravação de dados, EPS, DWG, segurança do servidor, acesso pela rede, concorrência, módulos locais, limites e fila do encaixe, Editor de Peças e paridade entre o motor Python e o compilado (este pula se o motor não estiver compilado). O GitHub Actions roda tudo a cada push e pull request, incluindo o build do motor Rust.
 
 <details>
 <summary><b>Testes de fluxo completo (Node.js)</b></summary>
