@@ -153,6 +153,93 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      const bad=await w.analyze(new w.File(['x'],'Ruim.cdr'));
      ok(/Não foi possível ler este CDR/.test(bad.err)&&!bad.parts.length,'CDR ilegível mostra o erro do servidor na revisão');
      w.fetch=real}
+    // Separar por material: arquivo com colunas "MDF 18MM", "COMP 15MM"... e a caixinha em volta de cada título
+    {const W=s=>w.eval(s),preset=(id,mat,th,cw,ch)=>({id,name:mat+' '+th,mat,th,w:cw||2750,h:ch||1850,gap:5,mar:10,savedAt:'2026-10-26T12:00:00Z'});
+     const PS=[preset('p6','MDF',6),preset('p10','MDF',10),preset('p18','MDF',18),preset('p25','MDF',25),preset('c15','Compensado',15,2200,1600),preset('d3','Duratex',3,2750,1220)];
+     W('S').store.presets=PS;
+     // funções puras
+     const tp=t=>{const p=W('tituloPreset')(t,PS);return p?p.id:null};
+     ok(tp('MDF 18MM')==='p18'&&tp('COMP 15MM')==='c15'&&tp('comp. 15 mm')==='c15'&&tp('DURATEX')==='d3'&&tp('Placa MDF 6mm')==='p6',
+       'título casa com o preset pelo início do material e a espessura (COMP 15MM → Compensado 15)');
+     ok(tp('MDF')===null&&tp('MDF 12MM')===null&&tp('PINUS 18MM')===null&&tp('18MM')===null&&tp('Compensado 15,0 MM')==='c15',
+       'título ambíguo, espessura sem preset ou material desconhecido não casa');
+     ok(W('mtextPlain')('{\\fArial|b1;MDF}\\P18MM \\{x\\} \\\\P')==='MDF 18MM {x} \\P','MTEXT perde a formatação e guarda o texto (escapes literais)');
+     const V0={k:2,x:10,y:300},Z=W('vZoom')(V0,1.5,110,200,0.1,10),mundo=(V,sx,sy)=>[(sx-V.x)/V.k,(V.y-sy)/V.k];
+     ok(Math.abs(mundo(V0,110,200)[0]-mundo(Z,110,200)[0])<1e-9&&Math.abs(mundo(V0,110,200)[1]-mundo(Z,110,200)[1])<1e-9&&Z.k===3,
+       'zoom na rodinha mantém parado o ponto sob o cursor');
+     ok(W('vZoom')(V0,100,0,0,0.1,10).k===10&&W('vZoom')(V0,1e-6,0,0,0.1,10).k===0.1,'zoom respeita os limites');
+     const F=W('vFit')({x0:0,y0:0,x1:200,y1:100},500,300,50);
+     ok(F.k===2&&F.x===50&&F.y===250,'ajustar ao desenho centraliza com margem (y do desenho para cima)');
+     // DXF com as colunas
+     const o=[],poly=p=>o.push('0\nLWPOLYLINE\n8\n0\n90\n'+p.length+'\n70\n1\n'+p.map(([x,y])=>'10\n'+x+'\n20\n'+y+'\n').join(''));
+     const rect=(x,y,w2,h)=>poly([[x,y],[x+w2,y],[x+w2,y+h],[x,y+h]]),text=(t,x,y)=>o.push('0\nTEXT\n8\n0\n1\n'+t+'\n10\n'+x+'\n20\n'+y+'\n40\n40\n');
+     [['DURATEX',0],['MDF 18MM',1500],['COMP 15MM',3200],['MDF 6MM',5000]].forEach(([t,x])=>{text(t,x+20,3020);rect(x,3000,t.length*26+40,80)});
+     o.push('0\nMTEXT\n8\n0\n1\n{\\fArial;OBS}\\Pveio\n10\n0\n20\n3500\n40\n30\n');
+     rect(1400,1800,1060,450);rect(1450,1850,960,350);rect(1400,1300,1060,460);rect(2300,900,80,120);   // MDF 18: moldura com furo, painel, peça pequena
+     [3200,3300,3400].forEach(x=>rect(x,1700,40,320));rect(3200,2200,80,130);                         // compensado
+     rect(5000,2000,600,400);                                                                               // MDF 6
+     const dxf2='0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n'+o.join('')+'0\nENDSEC\n0\nEOF\n';
+     const r0=W('parseDXF')(dxf2,'auto');
+     ok(r0.texts.length===5&&r0.texts[1].t==='MDF 18MM'&&r0.texts[1].x===1520&&r0.texts[4].t==='OBS veio'&&r0.closed.length===13,'TEXT e MTEXT viram textos com posição; não viram contorno');
+     ok(W('parseDXF')(dxf2.replace('$INSUNITS\n70\n4','$INSUNITS\n70\n5'),'auto').texts[1].x===15200,'textos seguem a unidade do arquivo (cm → mm)');
+     ok(tp('COMPENSÁDO 15MM')==='c15','acento no título não atrapalha');
+     const rowX=await W('analyze')(new w.File([dxf2],'x.dxf')),iM=rowX.parts.findIndex(q=>q.at[0]===1400&&q.at[1]===1800);
+     rowX.asg[iM]='p25';const sx=W('sugestao')(rowX,PS);
+     ok(sx.n===4&&sx.asg[iM]==='p25'&&sx.asg.filter(x=>x==='p18').length===2,'sugestão não apaga o que já foi escolhido à mão');
+     const sep=$('#sepModal'),svgS=$('#sepSvg'),SEP=()=>W('SEP');
+     const tela=([X,Y])=>{const V=SEP().V;return[V.x+X*V.k,V.y-Y*V.k]};
+     const pe=(type,[x,y],o2={})=>svgS.dispatchEvent(new w.MouseEvent(type,{clientX:x,clientY:y,bubbles:true,button:0,...o2}));
+     const banda=$('#sepBand');let bandaViu=null;
+     const arrasta=(a,b,o2)=>{pe('pointerdown',tela(a),o2);pe('pointermove',tela([(a[0]+b[0])/2,(a[1]+b[1])/2]),o2);
+       bandaViu=banda.style.display!=='none'&&+banda.getAttribute('width')>0;pe('pointerup',tela(b),o2)};
+     const tecla=k=>w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:k,bubbles:true}));
+     const idx=(x,y)=>SEP().r.parts.findIndex(q=>Math.abs(q.at[0]-x)<1e-6&&Math.abs(q.at[1]-y)<1e-6);
+     const clica=(x,y)=>{const e=svgS.querySelector('path[data-i="'+idx(x,y)+'"]');e.dispatchEvent(new w.MouseEvent('pointerdown',{bubbles:true,clientX:1,clientY:1}));
+       e.dispatchEvent(new w.MouseEvent('pointerup',{bubbles:true,clientX:1,clientY:1}))};
+     // produto aberto: importação vai para ele
+     await W('startProdImport')([new w.File([dxf2],'BRAVO 1BE recortes.dxf')]);await sleep(200);
+     ok(!sep.hidden&&!$('#impModal').hidden,'arquivo com títulos de 2 ou mais presets abre o visualizador sozinho');
+     const a0=SEP().asg,de=(x,y)=>a0[idx(x,y)];
+     ok(de(1400,1800)==='p18'&&de(1400,1300)==='p18'&&de(2300,900)==='p18'&&de(3300,1700)==='c15'&&de(3200,2200)==='c15'&&de(5000,2000)==='p6',
+       'sugestão pelos textos: cada peça no preset da sua coluna');
+     ok(de(0,3000)==='skip'&&de(1500,3000)==='skip'&&de(3200,3000)==='skip'&&a0.filter(x=>x==='skip').length===4,'caixinha em volta de cada título fica fora');
+     ok(svgS.querySelectorAll('#sepWorld path').length===12&&$('#sepTxt').children.length===5&&/12 peça/.test($('#sepFile').textContent),'desenho com todas as peças (a moldura com furo é uma) e os textos');
+     ok($('#sepPresets').querySelectorAll('.sep-mat').length===3&&/Compensado[\s\S]*Duratex[\s\S]*MDF/.test($('#sepPresets').textContent),'presets agrupados por material');
+     // arrastar: seleciona só as peças inteiras dentro; tecla 1 = primeiro do painel (Compensado 15)
+     arrasta([1300,800],[2500,1790]);
+     ok(bandaViu&&banda.style.display==='none','retângulo de seleção aparece ao arrastar e some ao soltar');
+     ok(SEP().sel.size===2&&SEP().sel.has(idx(1400,1300))&&SEP().sel.has(idx(2300,900))&&!$('#sepFab').hidden,'arrastar seleciona as peças inteiras dentro do retângulo e mostra a barra');
+     tecla('1');ok(SEP().asg[idx(1400,1300)]==='c15'&&SEP().asg[idx(2300,900)]==='c15'&&!SEP().sel.size&&$('#sepFab').hidden,'tecla 1 aplica o primeiro preset e limpa a seleção');
+     arrasta([1300,800],[2500,1790]);arrasta([3150,1650],[3450,2400],{shiftKey:true});
+     ok(SEP().sel.size===6,'Shift soma uma nova área à seleção');
+     $('#sepFab').querySelector('[data-sp=""]').click();
+     ok(SEP().asg[idx(3200,1700)]===null&&SEP().asg[idx(1400,1300)]===null,'"Sem preset" na barra devolve as peças ao material da linha');
+     clica(5000,2000);ok(SEP().sel.size===1,'clique seleciona uma peça');tecla('Delete');
+     ok(SEP().asg[idx(5000,2000)]==='skip','Delete marca para não importar');
+     clica(1400,1800);$('#sepPresets').querySelector('[data-sp="p25"]').click();
+     ok(SEP().asg[idx(1400,1800)]==='p25'&&/1 · MDF 25 mm/.test($('#sepSum').textContent),'chip do painel aplica e o resumo conta');
+     const k0=SEP().V.k;$('#sepZin').click();ok(Math.abs(SEP().V.k/k0-1.3)<1e-9&&$('#sepPct').textContent==='130%','+ aumenta o zoom');
+     $('#sepZfit').click();ok(Math.abs(SEP().V.k-k0)<1e-9,'ajustar volta ao desenho inteiro');
+     clica(2300,900);tecla('Escape');ok(!sep.hidden&&!SEP().sel.size,'Esc com seleção só limpa a seleção');
+     $('#sepOk').click();
+     ok(sep.hidden&&/Editar separação/.test($('#impBody').textContent)&&/1 · MDF 25 mm/.test($('#impBody .imp-sep').textContent),'confirmar leva a separação para a revisão');
+     $('#impOk').click();await sleep(300);
+     const PR=W('PR'),fid=PR.doc.files[PR.doc.files.length-1].id,porGrupo={};
+     for(const q of PR.doc.parts.filter(q=>q.fileId===fid)){const k=q.mat+' '+q.th;porGrupo[k]=(porGrupo[k]||0)+q.qty}
+     const linha=W('PR').doc.files[W('PR').doc.files.length-1],daLinha=linha.mat+' '+linha.th;
+     ok(porGrupo['MDF 25']===1&&porGrupo[daLinha]===6&&Object.keys(porGrupo).length===2&&Object.values(porGrupo).reduce((a,b)=>a+b,0)===7,
+       'produto: cada grupo com o material do preset, "não importar" fora, sem preset com o material da linha: '+JSON.stringify(porGrupo));
+     ok(PR.doc.files[PR.doc.files.length-1].fora===5&&PR.doc.parts.every(q=>!('at' in q)),'arquivo registra os que ficaram fora; posição no desenho não é gravada');
+     // área de encaixe: botão "Separar por material" na linha e cancelar não muda nada
+     const s0=W('S').parts.length;
+     await W('startImport')([new w.File([dxf2],'Outro.dxf')]);await sleep(200);
+     $('#sepNo').click();ok(sep.hidden&&W('IMP').rows[0].asg.filter(x=>x==='p18').length===3,'cancelar mantém a sugestão já aplicada na linha');
+     $('#impBody').querySelector('[data-sep]').click();ok(!sep.hidden,'botão da linha abre o visualizador');
+     arrasta([-100,-100],[9000,9000]);$('#sepPresets').querySelector('[data-sp="p10"]').click();$('#sepNo').click();
+     ok(W('IMP').rows[0].asg.every(x=>x!=='p10'),'cancelar descarta o que foi mudado no visualizador');
+     $('#impBody').querySelector('[data-sep]').click();tecla('a');tecla('3');$('#sepOk').click();$('#impOk').click();await sleep(300);
+     const novos=W('S').parts.slice(s0);
+     ok(novos.length&&novos.every(q=>q.mat==='MDF'&&q.th===6&&q.matSrc==='seleção'),'área de encaixe: todas as peças no preset da tecla 3 (MDF 6) — '+novos.length+' registro(s)')}
     await w.flush?.();w.close();
   }finally{killTree(srv)}
 })().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo
