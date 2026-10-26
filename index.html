@@ -202,6 +202,53 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .imp-lb{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.imp-lb .tag{margin:0}
 .imp-bulk{border-color:color-mix(in srgb,var(--ac) 45%,var(--ln));background:color-mix(in srgb,var(--ac) 6%,var(--sf));position:sticky;top:0;z-index:2}
 .imp-bulk .imp-hd{align-items:center}.imp-bulk button{white-space:nowrap}
+.imp-sep{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.imp-sep .tag{margin:0}.imp-sep button{display:inline-flex;align-items:center;gap:6px}
+/* separar peças por material: visualizador da importação */
+.modal .box.sep{width:min(1180px,100%);height:min(88vh,860px);max-height:none;padding:0;gap:0;overflow:hidden}
+.sep-hd{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--ln)}
+.sep-ico{width:34px;height:34px;border-radius:var(--r);display:grid;place-items:center;color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,transparent)}
+.sep-tt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.sep-tt h2{margin:0;font-size:var(--t-lg)}
+.sep-tt span{font-size:var(--t-sm);color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sep-hd button,.sep-ft button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sep-hd button.on{border-color:color-mix(in srgb,var(--ac) 55%,var(--ln));color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,var(--sf2))}
+.sep-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 260px}
+.sep-view{position:relative;min-width:0;background:var(--bg);border-right:1px solid var(--ln);overflow:hidden}
+#sepSvg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none;user-select:none;
+  background-image:linear-gradient(var(--sf) 1px,transparent 1px),linear-gradient(90deg,var(--sf) 1px,transparent 1px);background-size:24px 24px}
+#sepSvg.pan{cursor:grab}#sepSvg.pan:active{cursor:grabbing}
+#sepWorld path{fill:var(--sf3);stroke:var(--mu);stroke-width:1.1px;cursor:pointer;transition:fill var(--motion-fast)}
+#sepWorld path:hover{stroke:var(--tx)}
+#sepWorld path.has{fill:color-mix(in srgb,var(--c) 34%,transparent);stroke:var(--c)}
+#sepWorld path.skip{fill:none;stroke:color-mix(in srgb,var(--mu) 55%,transparent);stroke-dasharray:4 3}
+#sepWorld path.sel{stroke:var(--ac);stroke-width:2.6px}
+#sepTxt text{fill:var(--mu);font-family:var(--sans);pointer-events:none}
+#sepBand{fill:color-mix(in srgb,var(--ac) 12%,transparent);stroke:var(--ac);stroke-dasharray:4 3;pointer-events:none}
+.sep-tools,.sep-zoom{position:absolute;top:10px;z-index:2;display:flex;align-items:center;gap:4px}
+.sep-tools{left:10px}.sep-zoom{right:10px;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r);padding:2px}
+.sep-zoom .sep-ib{border-color:transparent;background:none}.sep-zoom span{min-width:46px;text-align:center;font-size:var(--t-sm);color:var(--mu);font-variant-numeric:tabular-nums}
+.sep-ib{width:32px;height:32px;padding:0;display:inline-grid;place-items:center;background:var(--sf);border:1px solid var(--ln)}
+.sep-ib.on{color:var(--ac);border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,var(--sf))}
+.sep-fab{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);
+  padding:6px 6px 6px 14px;background:var(--sf);border:1px solid var(--ln2);border-radius:var(--pill);box-shadow:var(--sh);animation:fabIn var(--motion-base) var(--ease)}
+@keyframes fabIn{from{opacity:0;transform:translate(-50%,8px)}}
+.sep-fab[hidden]{display:none}.sep-fab .sep-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.sep-fab .sep-chips::-webkit-scrollbar{display:none}.sep-fab>span:first-child{font-size:var(--t-sm);color:var(--mu);white-space:nowrap}.sep-fab .sep-ib{width:28px;height:28px;border-radius:50%}
+.sep-side{min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--sf)}
+.sep-mat{background:var(--bg2);border:1px solid var(--ln);border-radius:var(--r);padding:10px}
+.sep-mat-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}.sep-mat-hd b{font-size:var(--t-md)}.sep-mat-hd span{font-size:var(--t-xs);color:var(--mu)}
+.sep-chips{display:flex;flex-wrap:wrap;gap:6px}
+.sep-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:var(--pill);font-size:var(--t-sm);white-space:nowrap;background:var(--sf2);border:1px solid var(--ln);color:var(--tx)}
+button.sep-chip:hover:not(:disabled){border-color:var(--c,var(--ln2));background:color-mix(in srgb,var(--c,var(--ln2)) 14%,var(--sf2))}
+.sep-chip.on{border-color:color-mix(in srgb,var(--c) 60%,var(--ln))}
+.sep-dot{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
+.sep-n{color:var(--mu);font-variant-numeric:tabular-nums}.sep-n::before{content:"· "}
+.sep-chip kbd,.sep-keys kbd{font:inherit;font-size:var(--t-xs);color:var(--mu);border:1px solid var(--ln2);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--sf)}
+.sep-skip{color:var(--mu);border-style:dashed}
+.sep-keys{margin-top:auto;font-size:var(--t-xs);color:var(--mu);line-height:1.8}
+.sep-ft{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--ln)}
+#sepSum{flex:1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}#sepSum .tag,#sepSum .msg{margin:0}
+@media (max-width:760px){.modal .box.sep{height:auto;max-height:94vh;overflow:auto}.sep-main{flex:none;grid-template-columns:1fr}
+  .sep-view{height:52vh;min-height:260px;border-right:0;border-bottom:1px solid var(--ln)}.sep-side{max-height:none;overflow:visible}.sep-keys{display:none}
+  .sep-hd{flex-wrap:wrap}.sep-ft{flex-wrap:wrap}#sepSum{flex-basis:100%}}
 .xcard{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:10px}
 .xcard-hd{display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}.xcard-hd b{font-size:var(--t-base)}.xcard-hd span{font-size:var(--t-sm);color:var(--mu)}
 .x-prev{font-size:var(--t-sm);color:var(--mu);overflow-wrap:anywhere}.x-prev b{color:var(--tx);font-weight:600}
@@ -462,6 +509,12 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+  <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M6 3l12 7-5.5 1.5L10 17z"/><path d="M12.5 11.5 17 20"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-5-2.7L4.3 14a1.6 1.6 0 0 1 2.6-1.9L8 13.5"/></symbol>
+  <symbol id="i-selall" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/></symbol>
+  <symbol id="i-zoomsel" viewBox="0 0 24 24"><path d="M3 7V4a1 1 0 0 1 1-1h3M3 13v-2M13 3h-2"/><circle cx="14" cy="14" r="5"/><path d="m21 21-3.5-3.5M12 14h4M14 12v4"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
 </defs></svg>
 <div class="app" id="app">
@@ -746,6 +799,42 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <div class="implist" id="impBody"></div>
     <div class="msg">Material, espessura e modelo marcados como “pendente” ou “inferido” não foram lidos do arquivo. Confirme ou corrija antes de importar.</div>
     <div class="btns"><button type="button" id="impNo">Cancelar</button><button type="button" class="pri" id="impOk">Importar</button></div>
+  </div>
+</div>
+<div class="modal" id="sepModal" hidden>
+  <div class="box sep" role="dialog" aria-modal="true" aria-labelledby="sepTitle">
+    <div class="sep-hd">
+      <span class="sep-ico" aria-hidden="true"><svg class="ic"><use href="#i-cols"/></svg></span>
+      <div class="sep-tt"><h2 id="sepTitle">Separar peças por material</h2><span id="sepFile"></span></div>
+      <button type="button" class="on" id="sepAuto"><svg class="ic" aria-hidden="true"><use href="#i-spark"/></svg>Sugerir pelos textos</button>
+    </div>
+    <div class="sep-main">
+      <div class="sep-view">
+        <div class="sep-tools">
+          <button type="button" class="sep-ib on" id="sepToolSel" title="Selecionar (arrastar)" aria-label="Selecionar"><svg class="ic" aria-hidden="true"><use href="#i-pointer"/></svg></button>
+          <button type="button" class="sep-ib" id="sepToolPan" title="Mover a vista (ou segure espaço)" aria-label="Mover a vista"><svg class="ic" aria-hidden="true"><use href="#i-hand"/></svg></button>
+          <button type="button" class="sep-ib" id="sepAll" title="Selecionar todas (A)" aria-label="Selecionar todas"><svg class="ic" aria-hidden="true"><use href="#i-selall"/></svg></button>
+        </div>
+        <div class="sep-zoom" role="group" aria-label="Zoom">
+          <button type="button" class="sep-ib" id="sepZout" title="Diminuir (−)" aria-label="Diminuir zoom"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg></button>
+          <span id="sepPct">100%</span>
+          <button type="button" class="sep-ib" id="sepZin" title="Aumentar (+)" aria-label="Aumentar zoom"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <button type="button" class="sep-ib" id="sepZfit" title="Ajustar ao desenho (0)" aria-label="Ajustar ao desenho"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg></button>
+          <button type="button" class="sep-ib" id="sepZsel" title="Zoom na seleção" aria-label="Zoom na seleção"><svg class="ic" aria-hidden="true"><use href="#i-zoomsel"/></svg></button>
+        </div>
+        <svg id="sepSvg" aria-label="Desenho do arquivo"><g id="sepWorld"></g><g id="sepTxt"></g><rect id="sepBand" style="display:none"/></svg>
+        <div class="sep-fab" id="sepFab" hidden><span id="sepFabN"></span><span id="sepFabChips" class="sep-chips"></span>
+          <button type="button" class="sep-chip sep-skip" data-sp="skip">Não importar</button>
+          <button type="button" class="sep-chip" data-sp="" title="Volta a usar o material da linha">Sem preset</button>
+          <button type="button" class="sep-ib" id="sepFabX" aria-label="Limpar seleção"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+      </div>
+      <div class="sep-side">
+        <input id="sepQ" type="search" placeholder="Buscar preset" aria-label="Buscar preset">
+        <div id="sepPresets"></div>
+        <div class="sep-keys"><kbd>1</kbd>–<kbd>9</kbd> aplica o preset · <kbd>Del</kbd> não importar · <kbd>A</kbd> todas · <kbd>Shift</kbd> soma à seleção · rodinha: zoom · espaço + arrastar: mover</div>
+      </div>
+    </div>
+    <div class="sep-ft"><div id="sepSum"></div><button type="button" id="sepNo">Cancelar</button><button type="button" class="pri" id="sepOk">Confirmar</button></div>
   </div>
 </div>
 <input id="shFile" type="file" accept=".dxf,.dwg,.cdr,.svg" hidden>

@@ -223,7 +223,11 @@ class CdrRealTests(unittest.TestCase):
         self.assertIn((560.0, 30.0), furo)                               # controle da curva da peça
 
     def test_texto_e_unidade(self):
-        self.assertEqual([k for k, _ in self.ents].count("TEXT"), 1)     # o importador ignora e avisa
+        self.assertEqual([k for k, _ in self.ents].count("TEXT"), 1)     # não vira peça; orienta a separação
+        (texto,) = [g for k, g in self.ents if k == "TEXT"]
+        self.assertEqual(texto["1"], ["LOTE 1"])                          # o texto de verdade, não "texto"
+        self.assertAlmostEqual(float(texto["10"][0]), 10.6, delta=1)       # canto esquerdo da caixa do texto
+        self.assertGreater(float(texto["40"][0]), 1)
         head = self.dxf.splitlines()
         i = [ln.strip() for ln in head].index("$INSUNITS")
         self.assertEqual([head[i + 1].strip(), head[i + 2].strip()], ["70", "4"])   # milímetros

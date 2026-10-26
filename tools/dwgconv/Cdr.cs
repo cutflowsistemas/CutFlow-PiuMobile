@@ -76,7 +76,15 @@ static class Cdr
         if (t == BitmapShape || t == GuidelineShape) return;
         if (t == TextShape)
         {
-            cad.Entities.Add(new TextEntity { Layer = lay, Value = "texto", Height = 1, InsertPoint = new XYZ(shape.PositionX, shape.PositionY, 0) });
+            // o texto de verdade orienta a separação por material na importação ("MDF 18MM" acima da coluna)
+            string valor;
+            try { valor = string.Join(" ", ((string)shape.Text.Story.Text).Split(new[] { '\r', '\n', '\v' }, StringSplitOptions.RemoveEmptyEntries)).Trim(); }
+            catch { valor = ""; }
+            cad.Entities.Add(new TextEntity
+            {
+                Layer = lay, Value = valor.Length > 0 ? valor : "texto", Height = Math.Max(0.1, (double)shape.SizeHeight),
+                InsertPoint = new XYZ(shape.LeftX, shape.BottomY, 0)
+            });
             return;
         }
         dynamic? clip = shape.PowerClip;
