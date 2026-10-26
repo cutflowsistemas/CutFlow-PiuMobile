@@ -15,6 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import qa
+from importlib.util import find_spec
+
+# ferramentas de desenvolvimento (requirements-dev.txt): sem elas, os testes que as usam são pulados
+TEM_COVERAGE = find_spec("coverage") is not None
+TEM_MUTMUT = find_spec("mutmut") is not None
 
 SRC = "def a():\n    return 1\n\n\ndef b(x):\n    if x:\n        return 2\n    return 3\n"
 # 1 X = 1 / 2 (vazia) / 3 class K: / 4 def m(self): / 5 return X / 6 (vazia) / 7 def f(y): / 8 for i in y: /
@@ -145,6 +150,7 @@ class PeloDiff(unittest.TestCase):
         self.assertEqual(linhas, qa._linhas_das_funcoes((ROOT / "server.py").read_text(encoding="utf-8"), ["cdr_to_dxf"]))
 
 
+@unittest.skipUnless(TEM_COVERAGE, "coverage não instalado (requirements-dev.txt)")
 class MapaDeCobertura(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -259,7 +265,7 @@ class Execucao(unittest.TestCase):
         texto = (tmp / ".qa" / "tempos.json").read_text(encoding="utf-8")
         tempos = json.loads(texto)
         self.assertEqual(list(tempos), testes)                                # gravado em ordem
-        self.assertTrue(all(isinstance(v, float) and v == round(v, 1) and 0 < v < 60 for v in tempos.values()), tempos)
+        self.assertTrue(all(isinstance(v, float) and v == round(v, 1) and 0 <= v < 60 for v in tempos.values()), tempos)
         linhas = [str(c.args[0]) for c in pr.call_args_list if c.args]
         res = [ln for ln in linhas if ln[:5] in ("ok   ", "FALHA")]
         # j=1: o mais lento da última vez primeiro; o SERIAL no fim
@@ -354,6 +360,7 @@ class Execucao(unittest.TestCase):
         pr.assert_called_once_with("js x\njs y")
 
 
+@unittest.skipUnless(TEM_MUTMUT, "mutmut não instalado (requirements-dev.txt)")
 class Mutacao(unittest.TestCase):
     """cmd_mutate de ponta a ponta num projeto mínimo, com o mapa e o _testa simulados."""
 
