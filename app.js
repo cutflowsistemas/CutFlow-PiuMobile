@@ -216,8 +216,8 @@ async function analyze(f){
   try{
     const buf=await f.arrayBuffer();row.hash=await sha256(buf);let r;
     if(ext==='svg')r=parseSVG(new TextDecoder().decode(buf));
-    else if(ext==='dxf'||ext==='dwg'){let txt;
-      if(ext==='dwg'){const res=await sfetch('/api/dwg',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:buf});if(!res.ok)throw Error(await res.text());txt=await res.text()}else txt=new TextDecoder().decode(buf);
+    else if(ext==='dxf'||ext==='dwg'||ext==='cdr'){let txt;   // DWG e CDR: o servidor converte em DXF
+      if(ext!=='dxf'){const res=await sfetch('/api/'+ext,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:buf});if(!res.ok)throw Error(await res.text());txt=await res.text()}else txt=new TextDecoder().decode(buf);
       r=parseDXF(txt,$('#unit').value)}
     else throw Error('formato não suportado');
     const c=chain(r.segs,+$('#tol').value||.05);
@@ -966,7 +966,7 @@ function renderCore(){
      <div class="tile-grid"><label class="f">Material<input value="${esc(p.mat)}" data-f="mat"${ro} list="mats" aria-label="Material de ${esc(p.name)}"></label><label class="f">Esp. (mm)<input type="number" step=".1" value="${esc(p.th)}" data-f="th"${ro} aria-label="Espessura de ${esc(p.name)}"></label></div>
      <div class="tile-opts"><label><input type="checkbox" data-f="on" ${p.on?'checked':''}${ro}> No encaixe</label><select data-f="rot"${ro} aria-label="Giro de ${esc(p.name)}">${ROT.map(([v,t])=>`<option value="${v}" ${p.rot===v?'selected':''}>${t}</option>`).join('')}</select><label><input type="checkbox" data-f="mirror" ${p.mirror?'checked':''}${ro}> Espelhar</label></div>
      <button type="button" class="tile-del" data-del-part${ro}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir peça</button></div></details>
-   </div></article>`}).join('')||`<div class="board-empty">${S.parts.length?'Nenhuma peça com esse filtro.':'<b>Nenhuma peça neste projeto.</b>Importe arquivos DXF, DWG ou SVG para começar.<button type="button" class="pri" data-go-import>Importar arquivos</button>'}</div>`;
+   </div></article>`}).join('')||`<div class="board-empty">${S.parts.length?'Nenhuma peça com esse filtro.':'<b>Nenhuma peça neste projeto.</b>Importe arquivos DXF, DWG, CDR ou SVG para começar.<button type="button" class="pri" data-go-import>Importar arquivos</button>'}</div>`;
   const fl=PV.f==='__pend'?'Sem modelo':(S.sets.find(s=>s.id===PV.f)||{}).name;
   $('#pvInfo').textContent=S.parts.length&&(PV.q||PV.f)?'Mostrando '+shown+' de '+S.parts.length+' peças'+(fl?' · '+fl:'')+(PV.q?' · busca “'+PV.q+'”':''):'';
   if(fk){const el=$(`#parts .part[data-i="${fk[0]}"] [data-f="${fk[1]}"]`);if(el&&!el.disabled)el.focus({preventScroll:true})}$('#panel').scrollTop=pst;$('.mid').scrollTop=mst;
@@ -1872,7 +1872,7 @@ function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),
       <div class="ppart-foot"><label class="f chk" title="Permite que o encaixe use a peça espelhada"><input type="checkbox" data-pf="mirror" ${p.mirror?'checked':''}${ro}> Espelhar</label>
         ${MODS.editor?`<button type="button" data-pedit${ro} aria-label="Editar peça ${esc(p.name)}" title="Abrir no editor de peças">Editar peça</button>`:''}<button type="button" class="icon pcard-del" data-pdel${ro} aria-label="Excluir peça ${esc(p.name)}" title="Excluir peça"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`;
   $('#prodParts').innerHTML=[...groups].filter(([k])=>!PR.mat||PR.mat===k).map(([k,L])=>`<section class="pgroup"><header class="pgroup-hd"><span class="mat-dot" style="--mc:${matColor(L[0])}"></span><b>${esc(k)}</b><span>${esc(L.length)} peça(s) · ${esc(L.reduce((a,p)=>a+p.qty,0))} unidade(s)</span></header><div class="ptiles">${L.map(card).join('')}</div></section>`).join('')
-    ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import${ro}>Importar peças</button></div>';
+    ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG, CDR ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import${ro}>Importar peças</button></div>';
   const mats=[...new Set(P.map(p=>p.mat+' · '+p.th+' mm'))];
   $('#prodSide').innerHTML=`<div class="psum"><div class="psum-hd"><span class="pcard-mark" aria-hidden="true">${esc(initials(d.name))}</span><div><b>${esc(d.name)}</b><span>${esc(d.files.length)} arquivo(s) importado(s)</span></div></div>
     <dl class="psum-dl"><div><dt>Peças</dt><dd>${esc(P.length)}</dd></div><div><dt>Unidades</dt><dd>${esc(un)}</dd></div></dl>

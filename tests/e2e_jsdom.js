@@ -141,6 +141,18 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     // produto novo: base separada da área de encaixe
     await w.eval('newProduct')();await sleep(600);
     ok(w.eval('PR').id&&w.eval('PR').doc.parts.length===0&&w.eval('S').parts.length===3,'novo produto começa vazio e não mexe no encaixe');
+    // CDR: o navegador manda para /api/cdr e lê o DXF de volta (aqui, a saída real do conversor para tests/fixtures/amostra.cdr)
+    {const cdrDxf=fs.readFileSync(path.join(__dirname,'fixtures','amostra_cdr.dxf'),'utf8'),real=w.fetch,sent=[];
+     w.fetch=(u,o)=>{if(u==='/api/cdr'){sent.push(o);return Promise.resolve(new Response(cdrDxf))}return real(u,o)};
+     const row=await w.analyze(new w.File(['CDR'],'Placa_6mm.cdr'));
+     const dims=row.parts.map(p=>Math.round(p.w)+'x'+Math.round(p.h)).sort().join(' ');
+     ok(sent.length===1&&decodeURIComponent(sent[0].headers['X-Filename'])==='Placa_6mm.cdr','CDR vai para /api/cdr com o nome');
+     ok(!row.err&&row.th===6&&dims==='100x100 145x100 300x200 50x50 50x50','CDR vira peças em mm (placa, peça curva até x=545, grupo, PowerClip): '+(row.err||dims));
+     ok(row.warn.some(x=>/texto/.test(x)),'texto do CDR ignorado com aviso: '+row.warn.join('; '));
+     w.fetch=(u,o)=>u==='/api/cdr'?Promise.resolve(new Response('Não foi possível ler este CDR (x).',{status:400})):real(u,o);
+     const bad=await w.analyze(new w.File(['x'],'Ruim.cdr'));
+     ok(/Não foi possível ler este CDR/.test(bad.err)&&!bad.parts.length,'CDR ilegível mostra o erro do servidor na revisão');
+     w.fetch=real}
     await w.flush?.();w.close();
   }finally{killTree(srv)}
 })().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo

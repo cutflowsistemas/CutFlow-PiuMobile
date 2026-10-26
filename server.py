@@ -540,11 +540,11 @@ def find_dwgconv() -> str | None:
     return None
 
 
-def _dwgconv(cmd: str, src: Path, dst: Path, *extra: str) -> None:
+def _dwgconv(cmd: str, src: Path, dst: Path, *extra: str, timeout: int = 120) -> None:
     tool = find_dwgconv()
     if not tool:
         raise RuntimeError("conversor DWG não encontrado")
-    done = subprocess.run([tool, cmd, str(src), str(dst), *extra], capture_output=True, timeout=120)
+    done = subprocess.run([tool, cmd, str(src), str(dst), *extra], capture_output=True, timeout=timeout)
     if done.returncode != 0 or not dst.is_file():
         raise RuntimeError((done.stderr or b"").decode("utf-8", errors="replace").strip() or "falha no conversor DWG")
 
@@ -634,6 +634,38 @@ def dwg_to_dxf(data: bytes, filename: str) -> str:
     finally:
         shutil.rmtree(in_dir, ignore_errors=True)
         shutil.rmtree(out_dir, ignore_errors=True)
+
+
+CDR_LOCK = threading.Lock()   # um arquivo por vez no CorelDRAW (a mesma instância atende todos)
+
+
+def corel_installed() -> bool:
+    """CorelDRAW registrado para automação (só informa no início; a conversão dá a mensagem certa se faltar)."""
+    try:
+        import winreg
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "CorelDRAW.Application"))
+        return True
+    except (ImportError, OSError):
+        return False
+
+
+def cdr_to_dxf(data: bytes) -> str:
+    """Lê CDR pelo CorelDRAW instalado nesta máquina (dwgconv cdr-to-dxf, automação COM); devolve DXF em mm."""
+    if not find_dwgconv():
+        raise RuntimeError("Leitura de CDR indisponível: falta o conversor do programa (dwgconv). Salve como DXF no CorelDRAW.")
+    work = Path(tempfile.mkdtemp(prefix="nest-cdr-"))
+    try:
+        (work / "peca.cdr").write_bytes(data)
+        with CDR_LOCK:
+            _dwgconv("cdr-to-dxf", work / "peca.cdr", work / "peca.dxf", timeout=180)   # o Corel demora a abrir
+        return (work / "peca.dxf").read_text(encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("O CorelDRAW não respondeu a tempo. Veja se ele abriu alguma janela de aviso, ou salve como DXF.") from exc
+    except RuntimeError as exc:
+        raise RuntimeError("Não foi possível ler este CDR (%s). A leitura usa o CorelDRAW instalado neste computador; "
+                           "sem ele, salve como DXF no CorelDRAW." % exc) from exc
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 # Backup, módulos e licença: rotas só da própria máquina (Handler._maquina), nunca de aparelho com PIN.
@@ -1242,6 +1274,13 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._fail(400, str(exc))
                 return
+        elif path == "/api/cdr":
+            try:
+                raw = cdr_to_dxf(data).encode("utf-8")
+                mime = "text/plain; charset=utf-8"
+            except Exception as exc:
+                self._fail(400, str(exc))
+                return
         elif path == "/api/nest/start":
             # encaixe como tarefa: a página acompanha a prévia por /api/nest/poll/<id>
             try:
@@ -1415,6 +1454,7 @@ def main() -> None:
     print("Motor de encaixe: compilado (Rust)." if engine.find_motor() else "Motor de encaixe: Python (o compilado não foi encontrado).")
     print("DWG: conversor próprio" + (" + ODA como reserva." if find_oda() else ".") if find_dwgconv()
           else ("DWG: ODA File Converter." if find_oda() else "DWG: nenhum conversor encontrado. DXF e SVG seguem normais."))
+    print("CDR: pelo CorelDRAW instalado." if find_dwgconv() and corel_installed() else "CDR: precisa do CorelDRAW instalado (salve como DXF).")
     server.serve_forever()
 
 
