@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,6 +119,37 @@ class LocalModuleTests(unittest.TestCase):
         self.assertEqual(server.local_dir(), self.data / "modulos")
         os.environ["NEST_LOCAL"] = "1"
         self.assertEqual(server.local_modules(), {})
+
+    def test_presenca_guarda_a_lista_por_2_s_e_rotas_nao(self):
+        os.environ["NEST_LOCAL"] = "1"
+        real, chamadas, agora = server.local_modules, [], [100.0]
+        server._lm_zerar()
+        try:
+            server.local_modules = lambda: chamadas.append(1) or real()
+            with unittest.mock.patch("server.time.monotonic", lambda: agora[0]):
+                revs = server.local_revs()
+                self.assertIn("demo", revs)
+                server.local_kinds()
+                agora[0] = 101.9
+                server.local_revs()
+                self.assertEqual(len(chamadas), 1)   # revs e tipos de trava dividem a mesma lista
+                agora[0] = 102.0   # venceu
+                server.local_kinds()
+                self.assertEqual(len(chamadas), 2)
+                os.environ["NEST_LOCAL"] = "0"   # mudou a chave: não usa a lista guardada
+                self.assertEqual(server.local_revs(), {})
+                os.environ["NEST_LOCAL"] = "1"
+                server.local_revs()
+                server._lm_zerar()   # instalar/remover/licença/restaurar
+                server.local_revs()
+                self.assertEqual(len(chamadas), 5)
+        finally:
+            server.local_modules = real
+            server._lm_zerar()
+        server.local_revs()   # lista guardada; a rota confere a pasta na hora
+        (self.mods / "demo" / "api.py").unlink()
+        self.assertEqual(server.local_modules(), {})
+        self.assertEqual(self.post("/api/local/demo/x", {})[0], 404)
 
     def test_subpastas_reservadas_nao_sao_modulo(self):
         os.environ["NEST_LOCAL"] = "1"

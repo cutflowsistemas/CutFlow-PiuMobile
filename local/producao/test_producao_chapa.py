@@ -148,6 +148,65 @@ class ChapaTests(Base):
         finally:
             api.MAX_PECAS_CHAPA, api.MAX_PONTOS_CHAPA = old
 
+    def test_cache_pela_data_do_encaixe_e_fora_do_lock(self):
+        api._CH.clear()
+        real, lidas, travado = store.load_project, [], []
+
+        def conta(pid, kind="project"):
+            lidas.append(pid)
+            travado.append(api.LOCK.locked())
+            return real(pid, kind)
+        store.load_project = conta
+        try:
+            a = self.chapa(self.t["02"])
+            b = self.chapa(self.t["02"])
+            self.assertEqual(len(lidas), 1)   # 2º pedido: do cache
+            self.assertEqual(a, b)
+            self.assertEqual(travado, [False])   # leitura do encaixe sem a trava dos apontamentos
+            self.assertEqual(self.chapa(self.t["01"])["total"], 2)   # outra chapa: outra entrada
+            self.assertEqual(len(lidas), 2)
+            doc = json.loads(json.dumps(PLAN_DOC))
+            doc["groups"][KEY]["w"] = 2000
+            del doc["nest"]["snap"]["groups"][KEY]["shape"]
+            self.plan_file(doc)   # reencaixe: arquivo novo, desenho novo
+            self.assertIsNone(self.chapa(self.t["02"])["shape"])
+            self.assertEqual(len(lidas), 3)
+        finally:
+            store.load_project = real
+
+    def test_cache_tem_teto(self):
+        api._CH.clear()
+        old = api.CH_MAX
+        try:
+            api.CH_MAX = 1
+            self.chapa(self.t["01"])
+            self.chapa(self.t["02"])
+            self.assertEqual(len(api._CH), 1)
+        finally:
+            api.CH_MAX = old
+
+    def test_op_apagada_404(self):
+        raw = json.loads((self.dir / "producao.json").read_text(encoding="utf-8"))
+        raw["ops"] = []
+        (self.dir / "producao.json").write_text(json.dumps(raw), encoding="utf-8")
+        self.assertEqual(self.status(self.t["01"]), 404)
+
+    def test_op_concluida_sem_enc(self):
+        raw = json.loads((self.dir / "producao.json").read_text(encoding="utf-8"))
+        raw["ops"][0]["situacao"] = "concluida"
+        (self.dir / "producao.json").write_text(json.dumps(raw), encoding="utf-8")
+        self.assertNotIn("enc", api.handle("GET", "", {}, {})["ops"][0])   # o chão não desenha OP concluída
+
+    def test_vista_traz_enc_da_op_aberta(self):
+        mt = (self.dir / "plan_pl1.json").stat().st_mtime_ns // 1_000_000
+        self.assertLess(mt, 2 ** 53)   # exato no JS
+        self.assertEqual(api.handle("GET", "", {}, {})["ops"][0]["enc"], mt)
+        self.assertEqual(api.handle("GET", "", {}, {"papel": "operador"})["ops"][0]["enc"], mt)
+        (self.dir / "plan_pl1.json").unlink()
+        self.assertEqual(api.handle("GET", "", {}, {})["ops"][0]["enc"], 0)
+        self.assertEqual(api._enc("../x"), 0)
+        self.assertEqual(api._enc(None), 0)
+
     def test_so_leitura(self):
         snap = lambda: {f.name: f.read_bytes() for f in self.dir.iterdir() if f.is_file()}
         before = snap()

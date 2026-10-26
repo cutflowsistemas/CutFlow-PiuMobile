@@ -118,6 +118,16 @@ class CustoTests(unittest.TestCase):
         out = cc.calcular(PLAN, DOC, cad(), producao(EV + lixo), {})
         self.assertAlmostEqual(out["totais"]["total"], 140.0)   # o resto conta igual
 
+    def test_tp_cronoanalise_vence_apontamento_mais_novo(self):
+        out = cc.calcular(PLAN, DOC, cad(), producao((), [
+            {"produto": "prA", "etapa": "corte", "tp_s": 100, "origem": "cronoanalise", "em": "2026-10-01T10:00:00"},
+            {"produto": "prA", "etapa": "corte", "tp_s": 600, "origem": "apontamento", "em": "2026-10-05T10:00:00"}]), {})
+        self.assertAlmostEqual(out["etapas"][0]["horas"], 100 * 2 / 3600)
+        out = cc.calcular(PLAN, DOC, cad(), producao((), [
+            {"produto": "prA", "etapa": "corte", "tp_s": 600, "origem": "apontamento", "em": "2026-10-05T10:00:00"},
+            {"produto": "prA", "etapa": "corte", "tp_s": 100, "origem": "apontamento", "em": "2026-10-01T10:00:00"}]), {})
+        self.assertAlmostEqual(out["etapas"][0]["horas"], 600 * 2 / 3600)   # sem crono: o mais recente, não o último da lista
+
     def test_so_tp(self):
         out = cc.calcular(PLAN, DOC, cad(), producao((), [{"produto": "prA", "etapa": "corte", "tp_s": 100},
                                                             {"produto": "prA", "etapa": "corte", "tp_s": 600}]), {})

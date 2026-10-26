@@ -88,19 +88,28 @@ async function pdDo(path, body, ok){
   finally{pdRender()}
 }
 
-// Encaixe da chapa de uma tarefa, em cache por tarefa.
-// shortcut: o cache vale até recarregar a página; se o encaixe mudar com a OP aberta, recarregar.
+// Encaixe da chapa de uma tarefa, em cache por tarefa enquanto o arquivo do encaixe (enc da OP) não muda.
 function pdChapa(tid){
   if(!PD.ch[tid]){
-    const c = PD.ch[tid] = {d: null, err: null};
+    const c = PD.ch[tid] = {d: null, err: null, enc: pdOpOf((pdTask(tid) || {}).op).enc};
     c.p = api('/api/local/producao/chapa/' + encodeURIComponent(tid)).then(d => {c.d = d; return d}, e => {c.err = e; return null});
   }
   return PD.ch[tid].p;
 }
 
+// Some do cache a miniatura de tarefa que saiu da vista ou cuja OP foi reencaixada.
+function pdChVelhas(){
+  const tar = new Map(PD.doc.tarefas.map(t => [t.id, t])), ops = new Map(PD.doc.ops.map(o => [o.id, o]));
+  for(const tid in PD.ch){
+    const t = tar.get(tid);
+    if(!t || (ops.get(t.op) || {}).enc !== PD.ch[tid].enc) delete PD.ch[tid];
+  }
+}
+
 function pdRender(){
   const host = pdHost();
   if(!host || !PD.doc) return;
+  pdChVelhas();
   if(PD.io) PD.io.disconnect();
   PD.io = null;
   const T = PD.doc.tarefas, hoje = pdHoje();

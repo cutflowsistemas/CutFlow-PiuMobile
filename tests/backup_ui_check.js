@@ -41,7 +41,7 @@ async function boot(){let deny=false;const fake=STUB&&stub(),calls=[];
     w.File.prototype.arrayBuffer=function(){return new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>r(fr.result);fr.readAsArrayBuffer(this)})};
     w.TextDecoder=TextDecoder;w.addEventListener('error',e=>console.log('PAGE ERROR',e.message));
   }});
-  for(let t0=Date.now();Date.now()-t0<8000;await sleep(100))try{if(dom.window.eval('S').ready)break}catch(e){}
+  for(let t0=Date.now();Date.now()-t0<30000;await sleep(100))try{if(dom.window.eval('S').ready)break}catch(e){}
   const w=dom.window;w.__deny=v=>{deny=v};w.__calls=calls;return w}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
@@ -106,4 +106,4 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     ok(await until(()=>$('#bk').hidden&&$('#mods').hidden&&$('#lic').hidden&&!$('#maqNote').hidden),'403: cartões escondidos e aviso de uma linha');
     w.close();
   }finally{killTree(srv)}
-})().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1});
+})().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo

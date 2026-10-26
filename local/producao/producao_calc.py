@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import datetime
+import datetime as _dt
 import math
 import re
 import statistics
@@ -11,24 +11,26 @@ Z95 = 1.96   # 95% de confiança
 ERRO = 0.05  # erro relativo aceito
 
 
-def _ts(t) -> float:
-    return datetime.datetime.fromisoformat(t).timestamp()
+# ---------- regra do tempo real e do TP ----------
+# Cópia idêntica em producao_calc, custos_calc e indicadores_calc (os módulos não importam um do outro);
+# tests/test_tempo_real_equiv.py confere que o código é o mesmo nos três e roda os mesmos casos.
 
-
-def _ts_ou_none(t):
+def _ts(t):
+    """Segundos desde a época. Hora sem fuso é a hora local; com fuso (ou Z), convertida. None se inválida."""
+    if not isinstance(t, str) or len(t) > 40:
+        return None
     try:
-        return _ts(t)
-    except (TypeError, ValueError):
+        return _dt.datetime.fromisoformat(t[:-1] + "+00:00" if t.endswith("Z") else t).timestamp()
+    except ValueError:
         return None
 
 
-def tempo_real(eventos: list, tarefa_id: str, agora: str | None = None) -> float:
-    """Segundos em andamento: soma de cada iniciar|retomar até o pausar|concluir seguinte.
-    Com `agora`, o intervalo ainda aberto conta até ele (para a tela ao vivo).
-    Ordena por horário e ignora `t` inválido, como as cópias de indicadores e custos."""
-    evs = [(ts, e.get("acao")) for e in eventos
-           if isinstance(e, dict) and e.get("tarefa") == tarefa_id and (ts := _ts_ou_none(e.get("t"))) is not None]
-    evs.sort(key=lambda x: x[0])   # sort estável: empate no mesmo segundo mantém a ordem gravada
+def tempo_real(eventos, tarefa, agora=None) -> float:
+    """Segundos em andamento: soma de cada iniciar|retomar até o pausar|concluir seguinte, por ordem de horário
+    (empate mantém a ordem gravada; `t` inválido fica de fora). Com `agora`, o trecho aberto conta até ele."""
+    evs = [(ts, e.get("acao")) for e in (eventos if isinstance(eventos, list) else [])
+           if isinstance(e, dict) and e.get("tarefa") == tarefa and (ts := _ts(e.get("t"))) is not None]
+    evs.sort(key=lambda x: x[0])
     total, aberto = 0.0, None
     for ts, acao in evs:
         if acao in ("iniciar", "retomar"):
@@ -37,9 +39,37 @@ def tempo_real(eventos: list, tarefa_id: str, agora: str | None = None) -> float
         elif acao in ("pausar", "concluir") and aberto is not None:
             total += max(0.0, ts - aberto)
             aberto = None
-    if aberto is not None and agora:
-        total += max(0.0, _ts(agora) - aberto)
+    fim = _ts(agora)
+    if aberto is not None and fim is not None:
+        total += max(0.0, fim - aberto)
     return total
+
+
+def tp_indice(tempos) -> dict:
+    """(produto, etapa) -> [(cronoanálise?, em, tp_s)] dos registros com TP válido, para tp_de não varrer tudo."""
+    out = {}
+    for x in tempos if isinstance(tempos, list) else []:
+        tp = x.get("tp_s") if isinstance(x, dict) else None
+        if isinstance(tp, bool) or not isinstance(tp, (int, float)) or not math.isfinite(tp) or tp <= 0:
+            continue
+        k = (x.get("produto"), x.get("etapa"))
+        if isinstance(k[0], (str, type(None))) and isinstance(k[1], str):
+            out.setdefault(k, []).append((x.get("origem") == "cronoanalise", _ts(x.get("em")), float(tp)))
+    return out
+
+
+def tp_de(indice: dict, produto, etapa, antes=None):
+    """TP (s por unidade): a cronoanálise vence; sem ela, o apontamento mais recente (empate: o último gravado).
+    `antes` (ISO): só apontamento gravado antes dele, para a tarefa não medir contra o próprio tempo. None sem TP."""
+    lim = _ts(antes)
+    melhor, chave = None, None
+    for crono, em, tp in indice.get((produto, etapa), ()):
+        if not crono and lim is not None and (em is None or em >= lim):
+            continue
+        k = (crono, -math.inf if em is None else em)
+        if chave is None or k >= chave:
+            melhor, chave = tp, k
+    return melhor
 
 
 def crono(ciclos: list, ritmo: float, tol: float) -> dict:

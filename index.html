@@ -499,8 +499,8 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <div id="prodSide"></div>
   </div></section>
   <section class="sec" data-view="import" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-import"/></svg><h2>Importar</h2><span class="cnt" id="projInfo"></span></header><div class="body">
-    <label class="drop" id="drop"><input id="file" type="file" accept=".dxf,.dwg,.svg" multiple hidden>
-      <b>Solte vários DWG / DXF / SVG</b>Os arquivos vão para o projeto selecionado, após uma revisão</label>
+    <label class="drop" id="drop"><input id="file" type="file" accept=".dxf,.dwg,.cdr,.svg" multiple hidden>
+      <b>Solte vários DWG / DXF / CDR / SVG</b>Os arquivos vão para o projeto selecionado, após uma revisão</label>
     <div class="msg" id="imsg"></div>
     <datalist id="mats"><option>Aço carbono</option><option>Inox 304</option><option>Alumínio</option><option>Galvanizado</option><option>MDF</option></datalist>
   
@@ -702,7 +702,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
           <input id="prodName" class="prod-name" maxlength="120" autocomplete="off" aria-label="Nome do produto"><span class="cnt" id="prodInfo"></span>
           <label class="f chk switch" id="prodEditBox" title="Desligado, o produto fica só para consulta"><input type="checkbox" id="prodEdit" role="switch"> Edição</label>
           <button type="button" class="pri" id="prodImport"><svg class="ic" aria-hidden="true"><use href="#i-import"/></svg>Importar peças</button></div>
-        <input id="prodFile" type="file" accept=".dxf,.dwg,.svg" multiple hidden>
+        <input id="prodFile" type="file" accept=".dxf,.dwg,.cdr,.svg" multiple hidden>
       </header>
       <div class="msg w lockmsg" id="prodLock"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span>Somente leitura. Ligue <b>Edição</b> para mudar quantidades, giro, espaço e margem, editar ou importar peças.</span></div>
       <div class="mat-chips" id="prodMats" role="group" aria-label="Filtrar por material"></div>
@@ -748,7 +748,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <div class="btns"><button type="button" id="impNo">Cancelar</button><button type="button" class="pri" id="impOk">Importar</button></div>
   </div>
 </div>
-<input id="shFile" type="file" accept=".dxf,.dwg,.svg" hidden>
+<input id="shFile" type="file" accept=".dxf,.dwg,.cdr,.svg" hidden>
 <div id="toast" class="toast" hidden role="status"></div>
 <script src="/app.js"></script>
 </body>

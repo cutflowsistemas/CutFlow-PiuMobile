@@ -70,6 +70,29 @@ class OperadorModulo(unittest.TestCase):
         self.assertNotIn("hash", json.dumps(doc))
         self.assertEqual(doc["ops"][0]["plano"], "Pedido 1")   # o chão vê o nome do planejamento só na OP
 
+    def concluir(self, tid):
+        for acao in ("iniciar", "concluir"):
+            self.oper("POST", "apontar", {"tarefa": tid, "acao": acao, "operador": self.op, "codigo": "1234", "boas": 1})
+
+    def test_chao_recebe_so_ops_abertas_e_as_tarefas_delas(self):
+        st = store.load()
+        st["plans"].append({**json.loads(json.dumps(PLAN)), "id": "pl2", "name": "Pedido 2",
+                            "cutList": [{"nn": "01", "key": "MDF · 15 mm"}, {"nn": "02", "key": "MDF · 15 mm"}]})
+        store._write(st)
+        t2 = [t for t in self.full("op/gerar", {"plan": "pl2"})["tarefas"] if t["id"] != self.tarefas[0]["id"]]
+        self.concluir(self.tarefas[0]["id"])   # OP do pl1 inteira concluída
+        self.concluir(t2[0]["id"])             # OP do pl2 segue aberta, com uma concluída
+        doc = self.oper("GET", "")
+        aberta = next(o["id"] for o in api.handle("GET", "", {}, {})["ops"] if o["plan"] == "pl2")
+        self.assertEqual([o["id"] for o in doc["ops"]], [aberta])
+        self.assertEqual(sorted(t["id"] for t in doc["tarefas"]), sorted(t["id"] for t in t2))
+        self.assertEqual(sorted(doc["tempo"]), sorted(t["id"] for t in t2))
+        self.assertIn("concluida", {t["situacao"] for t in doc["tarefas"]})
+        full = api.handle("GET", "", {}, {})   # o escritório segue com tudo
+        self.assertEqual(len(full["ops"]), 2)
+        self.assertEqual(len(full["tarefas"]), 3)
+        self.assertEqual(len(full["tempo"]), 3)
+
     def test_rotas_do_chao_funcionam(self):
         tid = self.tarefas[0]["id"]
         self.assertEqual(self.oper("GET", "fila/corte")["tarefas"][0]["id"], tid)

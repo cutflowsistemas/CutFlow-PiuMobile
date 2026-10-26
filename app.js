@@ -216,8 +216,8 @@ async function analyze(f){
   try{
     const buf=await f.arrayBuffer();row.hash=await sha256(buf);let r;
     if(ext==='svg')r=parseSVG(new TextDecoder().decode(buf));
-    else if(ext==='dxf'||ext==='dwg'){let txt;
-      if(ext==='dwg'){const res=await sfetch('/api/dwg',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:buf});if(!res.ok)throw Error(await res.text());txt=await res.text()}else txt=new TextDecoder().decode(buf);
+    else if(ext==='dxf'||ext==='dwg'||ext==='cdr'){let txt;   // DWG e CDR: o servidor converte em DXF
+      if(ext!=='dxf'){const res=await sfetch('/api/'+ext,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:buf});if(!res.ok)throw Error(await res.text());txt=await res.text()}else txt=new TextDecoder().decode(buf);
       r=parseDXF(txt,$('#unit').value)}
     else throw Error('formato não suportado');
     const c=chain(r.segs,+$('#tol').value||.05);
@@ -966,7 +966,7 @@ function renderCore(){
      <div class="tile-grid"><label class="f">Material<input value="${esc(p.mat)}" data-f="mat"${ro} list="mats" aria-label="Material de ${esc(p.name)}"></label><label class="f">Esp. (mm)<input type="number" step=".1" value="${esc(p.th)}" data-f="th"${ro} aria-label="Espessura de ${esc(p.name)}"></label></div>
      <div class="tile-opts"><label><input type="checkbox" data-f="on" ${p.on?'checked':''}${ro}> No encaixe</label><select data-f="rot"${ro} aria-label="Giro de ${esc(p.name)}">${ROT.map(([v,t])=>`<option value="${v}" ${p.rot===v?'selected':''}>${t}</option>`).join('')}</select><label><input type="checkbox" data-f="mirror" ${p.mirror?'checked':''}${ro}> Espelhar</label></div>
      <button type="button" class="tile-del" data-del-part${ro}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir peça</button></div></details>
-   </div></article>`}).join('')||`<div class="board-empty">${S.parts.length?'Nenhuma peça com esse filtro.':'<b>Nenhuma peça neste projeto.</b>Importe arquivos DXF, DWG ou SVG para começar.<button type="button" class="pri" data-go-import>Importar arquivos</button>'}</div>`;
+   </div></article>`}).join('')||`<div class="board-empty">${S.parts.length?'Nenhuma peça com esse filtro.':'<b>Nenhuma peça neste projeto.</b>Importe arquivos DXF, DWG, CDR ou SVG para começar.<button type="button" class="pri" data-go-import>Importar arquivos</button>'}</div>`;
   const fl=PV.f==='__pend'?'Sem modelo':(S.sets.find(s=>s.id===PV.f)||{}).name;
   $('#pvInfo').textContent=S.parts.length&&(PV.q||PV.f)?'Mostrando '+shown+' de '+S.parts.length+' peças'+(fl?' · '+fl:'')+(PV.q?' · busca “'+PV.q+'”':''):'';
   if(fk){const el=$(`#parts .part[data-i="${fk[0]}"] [data-f="${fk[1]}"]`);if(el&&!el.disabled)el.focus({preventScroll:true})}$('#panel').scrollTop=pst;$('.mid').scrollTop=mst;
@@ -1071,7 +1071,7 @@ $('#groups').addEventListener('click',async e=>{const mb=e.target.closest('[data
     S.store.settings.sheets=sheetModels().filter(x=>x!==m);render();return}
   openSheetEditor(k,b.hasAttribute('data-sh-edit')&&g&&g.shape?g.shape.id:null)});
 /* chapa no editor de peças em modo chapa: sem produto nem variantes; o esboço fica no modelo da chapa */
-function openSheetEditor(k,id,rings,name){const E=window.PartEditor;if(!MODS.editor||!E)return toast('O editor de peças não está disponível.','bad');
+async function openSheetEditor(k,id,rings,name){let E;try{E=await ensureEditor()}catch(e){return toast(e.message,'bad')}
   const own=S.groups[k]&&S.groups[k].shape,m=id?sheetModels().find(x=>x.id===id)||(own&&own.id===id?own:null):null,g=S.groups[k]||{w:2750,h:1840};
   const sk=!rings&&m&&m.sketch,sid=m?m.id:nid('sh');let rev=0;
   const part={...makeParts(rings||(m?[m.outline,...(m.holes||[])]:[[[0,0],[g.w,0],[g.w,g.h],[0,g.h]]]),'chapa')[0],id:1,
@@ -1872,7 +1872,7 @@ function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),
       <div class="ppart-foot"><label class="f chk" title="Permite que o encaixe use a peça espelhada"><input type="checkbox" data-pf="mirror" ${p.mirror?'checked':''}${ro}> Espelhar</label>
         ${MODS.editor?`<button type="button" data-pedit${ro} aria-label="Editar peça ${esc(p.name)}" title="Abrir no editor de peças">Editar peça</button>`:''}<button type="button" class="icon pcard-del" data-pdel${ro} aria-label="Excluir peça ${esc(p.name)}" title="Excluir peça"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`;
   $('#prodParts').innerHTML=[...groups].filter(([k])=>!PR.mat||PR.mat===k).map(([k,L])=>`<section class="pgroup"><header class="pgroup-hd"><span class="mat-dot" style="--mc:${matColor(L[0])}"></span><b>${esc(k)}</b><span>${esc(L.length)} peça(s) · ${esc(L.reduce((a,p)=>a+p.qty,0))} unidade(s)</span></header><div class="ptiles">${L.map(card).join('')}</div></section>`).join('')
-    ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import${ro}>Importar peças</button></div>';
+    ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG, CDR ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import${ro}>Importar peças</button></div>';
   const mats=[...new Set(P.map(p=>p.mat+' · '+p.th+' mm'))];
   $('#prodSide').innerHTML=`<div class="psum"><div class="psum-hd"><span class="pcard-mark" aria-hidden="true">${esc(initials(d.name))}</span><div><b>${esc(d.name)}</b><span>${esc(d.files.length)} arquivo(s) importado(s)</span></div></div>
     <dl class="psum-dl"><div><dt>Peças</dt><dd>${esc(P.length)}</dd></div><div><dt>Unidades</dt><dd>${esc(un)}</dd></div></dl>
@@ -2121,9 +2121,7 @@ function mapPdf(m,full){const images=[],blocks=[],per=pdfPer(),extra=full?detail
 function simplePdf(m){return mapPdf(m,false)}
 /* Módulos opcionais: módulo de local/<nome> registra a tela em NestLocal.views[<nome>] (definido no topo). */
 async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
-  MODS=m;if(m.editor&&!window.PartEditor&&!$('script[src="/editor/editor.js"]')){   // ES module: define window.PartEditor ao carregar
-    const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
-    const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';sc.onload=()=>{if(PR.doc)renderProduct()};document.head.appendChild(sc)}
+  MODS=m;   // o editor de peças (~770 KB) só baixa ao abrir: ensureEditor
   if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
   const loc=new Set((m.local||[]).map(x=>x.name));   // módulos de local/: cada um cria o próprio botão (.nav[data-local]) e tela
   document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});
@@ -2170,12 +2168,21 @@ async function dupProduct(){if(!PR.id)return;await prodFlush();const d=PR.doc,id
   prodIdx().push({id,name,parts:d.parts.length,units:d.parts.reduce((a,p)=>a+p.qty,0),createdAt:now});autosave();hist('product.create',{id,name,from:PR.id});
   await openProduct(id);toast('Produto duplicado.','ok')}
 
+/* Editor de peças sob demanda: css + ES module na 1ª abertura (o módulo define window.PartEditor ao carregar). */
+let EDITOR_P=null;
+function ensureEditor(){if(window.PartEditor)return Promise.resolve(window.PartEditor);
+  if(!MODS.editor)return Promise.reject(Error('O editor de peças não está disponível.'));
+  return EDITOR_P||(EDITOR_P=new Promise((ok,no)=>{
+    const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
+    const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';
+    const falhou=()=>{EDITOR_P=null;sc.remove();ln.remove();no(Error('O editor de peças não carregou. Tente de novo.'))};   // próxima abertura tenta de novo
+    sc.onload=()=>window.PartEditor?ok(window.PartEditor):falhou();sc.onerror=falhou;document.head.appendChild(sc)}))}
 /* ---------- Editor de Peças (módulo opcional editor/, docs/EDITOR-CONTRATO.md §6/§7) ----------
    O editor trabalha numa cópia e nunca chama /api: quem grava é aqui, com a rev do produto (409 = recarregar, nunca sobrescrever). */
 const PART_GEO=['rings','w','h','A','holes','pk','sketch','geo','src'];   // o que o editor recalcula; o resto da peça (id, qty, giro, material...) fica
 function withGeo(old,q){const n={};for(const[k,v]of Object.entries(old))if(!PART_GEO.includes(k))n[k]=v;
   for(const k of PART_GEO)if(q[k]!=null)n[k]=q[k];n.sig=partSig(n);return normPart(n)}
-async function openPartEditor(id){const E=window.PartEditor;if(!E){toast('O editor de peças ainda está carregando.','bad');return}
+async function openPartEditor(id){let E;try{E=await ensureEditor()}catch(e){toast(e.message,'bad');return}
   if(PR.ro){toast('Produto em edição no '+PR.ro+': o editor de peças só abre depois de Assumir edição.','bad');return}
   await prodFlush();const pid=PR.id;if(!PR.doc||!PR.doc.parts.some(p=>p.id===id))return;
   E.open({product:JSON.parse(JSON.stringify({id:pid,rev:PR.rev,...prodPayload()})),partId:id,calc:{makeParts,partSig},

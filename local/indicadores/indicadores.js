@@ -1,6 +1,6 @@
 /* Painel de indicadores: só lê GET /api/local/indicadores/painel/... e desenha.
    Nada de innerHTML com dado: textos entram por textContent e o SVG por createElementNS. */
-const IND = {per: '7', de: '', ate: '', mat: '', cli: '', data: null, timer: null, busy: false, err: ''};
+const IND = {per: '7', de: '', ate: '', mat: '', cli: '', data: null, v: '', timer: null, busy: false, err: ''};
 const IND_SVG = 'http://www.w3.org/2000/svg';
 const IND_ST = [['planejado', 'Planejado'], ['encaixado', 'Encaixado'], ['em_corte', 'Em corte'], ['cortado', 'Cortado'], ['entregue', 'Entregue']];
 const IND_STN = Object.fromEntries(IND_ST);
@@ -14,7 +14,8 @@ function indRange(){
 }
 function indUrl(){
   const [de, ate] = indRange(), seg = v => v ? encodeURIComponent(v) : '-';
-  return '/api/local/indicadores/painel/' + de + '/' + ate + (IND.mat || IND.cli ? '/' + seg(IND.mat) + '/' + seg(IND.cli) : '');
+  // v = versão do painel na tela: nada mudou, o servidor responde só {igual: true}
+  return '/api/local/indicadores/painel/' + de + '/' + ate + (IND.mat || IND.cli || IND.v ? '/' + seg(IND.mat) + '/' + seg(IND.cli) : '') + (IND.v ? '/' + IND.v : '');
 }
 
 function indEl(tag, attrs, ...kids){
@@ -218,17 +219,22 @@ function indCsv(){
 async function indLoad(){
   if(IND.busy) return;
   IND.busy = true;
+  let desenha = true;
   try{
-    IND.data = await api(indUrl());
+    const d = await api(indUrl());
+    desenha = !d.igual || !!IND.err;   // igual e sem erro na tela: não redesenha (a rolagem fica)
+    if(!d.igual) IND.data = d;
+    IND.v = d.v || '';
     IND.err = '';
   }catch(e){
     IND.err = e.message;
+    IND.v = '';
     if(e.status === 400){IND.per = '7'; IND.mat = IND.cli = ''}
     toast(e.message, 'bad');
   }finally{
     IND.busy = false;
   }
-  if(indOpen()) indRender();
+  if(desenha && indOpen()) indRender();
 }
 
 const indOpen = () => document.querySelector('main') && document.querySelector('main').dataset.view === 'indicadores';

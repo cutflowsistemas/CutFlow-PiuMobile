@@ -3,6 +3,7 @@
 //
 //   dwgconv to-dxf <entrada.dwg> <saida.dxf>
 //   dwgconv to-dwg <entrada.dxf> <saida.dwg> [AC1015|AC1018|AC1024|AC1032]   (padrão AC1018 = AutoCAD 2004)
+//   dwgconv cdr-to-dxf <entrada.cdr> <saida.dxf>   (precisa do CorelDRAW instalado; ver Cdr.cs)
 //
 // Saída 0 = ok; 1 = uso errado; 2 = falha na conversão (mensagem no stderr).
 using ACadSharp;
@@ -10,7 +11,7 @@ using ACadSharp.IO;
 
 if (args.Length < 3)
 {
-    Console.Error.WriteLine("uso: dwgconv to-dxf <in.dwg> <out.dxf> | to-dwg <in.dxf> <out.dwg> [versao]");
+    Console.Error.WriteLine("uso: dwgconv to-dxf <in.dwg> <out.dxf> | to-dwg <in.dxf> <out.dwg> [versao] | cdr-to-dxf <in.cdr> <out.dxf>");
     return 1;
 }
 try
@@ -42,6 +43,9 @@ try
             DwgWriter.Write(args[2], doc, null, (s, e) => { });
             break;
         }
+        case "cdr-to-dxf":
+            Cdr.ToDxf(args[1], args[2]);
+            break;
         default:
             Console.Error.WriteLine("comando desconhecido: " + args[0]);
             return 1;

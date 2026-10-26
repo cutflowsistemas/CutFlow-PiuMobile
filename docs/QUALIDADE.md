@@ -10,15 +10,25 @@ Comandos (raiz do projeto, Windows: `py -3`; CI: `python`):
 
 | Comando | O que faz |
 |---|---|
-| `py -3 qa.py unit` | `unittest` do núcleo (`tests/`) e de todo módulo em `local/` que tenha `api.py` |
-| `py -3 qa.py js` | `node --check` em todo `.js` do app e dos módulos; os checks jsdom de `tests/*.js` quando o `jsdom` existe |
+| `py -3 qa.py unit` | `unittest` do núcleo (`tests/`) e de todo módulo em `local/` que tenha `api.py`, um processo por arquivo de teste, em paralelo |
+| `py -3 qa.py js` | `node --check` em todo `.js` do app e dos módulos; os checks jsdom de `tests/*.js` (em paralelo) quando o `jsdom` existe |
 | `py -3 qa.py lint` | `ruff check` (`ruff.toml`) |
-| `py -3 qa.py cover` | cobertura de linhas e branches, por arquivo, e a meta do escopo crítico |
-| `py -3 qa.py mutate [arquivo]` | teste de mutação (mutmut) no escopo crítico ou num arquivo |
-| `py -3 qa.py mutate arquivo --funcoes f1,f2` | mutação só nas funções alteradas (minutos em vez de horas) |
-| `py -3 qa.py all` | lint + js + unit + cover (a mutação fica de fora por ser cara) |
+| `py -3 qa.py cover` | roda os testes com cobertura (em paralelo); linhas e branches por arquivo e a meta do escopo crítico |
+| `py -3 qa.py all` | lint + js + cover: **os testes rodam uma vez só**, já com cobertura (a mutação fica de fora) |
+| `py -3 qa.py mutate` | **mutação do código alterado**: as instruções que mudaram desde o último commit, nos arquivos do escopo crítico |
+| `py -3 qa.py mutate arquivo [--funcoes f1,f2]` | mutação de um arquivo (as funções do escopo crítico dele, ou as pedidas) |
+| `py -3 qa.py mutate --tudo` | o escopo crítico inteiro; demora: só quando pedido (ex.: antes de gerar o instalador) |
 
 Ferramentas de desenvolvimento: `requirements-dev.txt` (coverage, ruff, mutmut). Nunca vão para o instalador.
+
+Como a mutação fica rápida sem deixar de ser completa:
+- cada mutante roda **só os arquivos de teste que executam a linha dele** (a cobertura do `cover` grava qual
+  teste executou cada linha); se o `cover` estiver velho, a mutação mede antes a cobertura só dos testes do alvo;
+- mutante numa linha que **nenhum teste executa** não roda nada e conta como sobrevivente ("sem teste" no relatório);
+- **cache** (`.qa/mutacao-cache.json`): mutante de função cujo código e testes não mudaram reaproveita o resultado
+  anterior; o relatório mostra quantos vieram do cache. `--sem-cache` refaz tudo;
+- arquivos de teste que não podem rodar em paralelo ficam em `SERIAL` no `qa.py` e rodam no fim, sozinhos;
+- módulos fora do Git não têm diff: o que mudou é o que difere do cache (a primeira vez, o arquivo todo).
 
 **Escopo crítico** (meta: 80% de cobertura e de mutação; 90% nos cálculos de dinheiro e tempo):
 `licenca.py`, `assinatura.py`, `modpack.py`, `backup.py`, a autorização do operador em `server.py` e todos os

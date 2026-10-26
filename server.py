@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 PORT = 8080
 MAX_BODY = 100 * 1024 * 1024  # maior corpo de POST aceito (DWG grande cabe folgado)
+MAX_BODY_ANON = 64 * 1024     # da rede sem sessão (só o PIN entra): não lê 100 MB de quem não se identificou
 CSP = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
@@ -175,6 +176,27 @@ def _mod_dirs() -> list:
         return []
 
 
+_LM: dict = {"key": None, "t": 0.0, "mods": {}}
+LM_TTL = 2.0   # a presença de cada aba pede a lista 3× a cada 5 s (revs e tipos de trava)
+
+
+def _lm_zerar() -> None:
+    _LM["key"] = None
+
+
+def _mods_presenca() -> dict:
+    """local_modules() guardado por LM_TTL s, só para a presença (rev e tipos de trava: nada executa nem serve
+    arquivo do módulo). Rotas e arquivos usam local_modules(), que confere a pasta na hora (módulo adulterado
+    sai já). Zerado ao instalar/remover módulo, trocar a licença ou restaurar backup."""
+    key = (assinatura.compilado(), os.environ.get("NEST_LOCAL"), str(local_dir()))
+    now = time.monotonic()
+    if _LM["key"] == key and now - _LM["t"] < LM_TTL:
+        return _LM["mods"]
+    mods = local_modules()
+    _LM.update(key=key, t=now, mods=mods)
+    return mods
+
+
 def local_modules() -> dict:
     """nome -> módulo. Do código-fonte: só com NEST_LOCAL=1, sem assinatura. Compilado: só pacote
     assinado e intacto (modpack) que a licença desta máquina libera."""
@@ -210,13 +232,13 @@ def _local_files(mod, attr: str) -> list:
 
 def local_kinds() -> dict:
     """Tipo de trava -> módulo dono. Tipos do store não podem ser tomados."""
-    return {k: n for n, m in local_modules().items() for k in getattr(m, "KINDS", ())
+    return {k: n for n, m in _mods_presenca().items() for k in getattr(m, "KINDS", ())
             if isinstance(k, str) and LOCAL_NAME_RE.match(k) and k not in store.KINDS}
 
 
 def local_revs() -> dict:
     out = {}
-    for n, m in local_modules().items():
+    for n, m in _mods_presenca().items():
         f = getattr(m, "REV_FILE", None)
         if isinstance(f, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,60}\.json", f):
             out[n] = cached_rev(store.data_dir() / f)
@@ -518,11 +540,11 @@ def find_dwgconv() -> str | None:
     return None
 
 
-def _dwgconv(cmd: str, src: Path, dst: Path, *extra: str) -> None:
+def _dwgconv(cmd: str, src: Path, dst: Path, *extra: str, timeout: int = 120) -> None:
     tool = find_dwgconv()
     if not tool:
         raise RuntimeError("conversor DWG não encontrado")
-    done = subprocess.run([tool, cmd, str(src), str(dst), *extra], capture_output=True, timeout=120)
+    done = subprocess.run([tool, cmd, str(src), str(dst), *extra], capture_output=True, timeout=timeout)
     if done.returncode != 0 or not dst.is_file():
         raise RuntimeError((done.stderr or b"").decode("utf-8", errors="replace").strip() or "falha no conversor DWG")
 
@@ -614,6 +636,38 @@ def dwg_to_dxf(data: bytes, filename: str) -> str:
         shutil.rmtree(out_dir, ignore_errors=True)
 
 
+CDR_LOCK = threading.Lock()   # um arquivo por vez no CorelDRAW (a mesma instância atende todos)
+
+
+def corel_installed() -> bool:
+    """CorelDRAW registrado para automação (só informa no início; a conversão dá a mensagem certa se faltar)."""
+    try:
+        import winreg
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "CorelDRAW.Application"))
+        return True
+    except (ImportError, OSError):
+        return False
+
+
+def cdr_to_dxf(data: bytes) -> str:
+    """Lê CDR pelo CorelDRAW instalado nesta máquina (dwgconv cdr-to-dxf, automação COM); devolve DXF em mm."""
+    if not find_dwgconv():
+        raise RuntimeError("Leitura de CDR indisponível: falta o conversor do programa (dwgconv). Salve como DXF no CorelDRAW.")
+    work = Path(tempfile.mkdtemp(prefix="nest-cdr-"))
+    try:
+        (work / "peca.cdr").write_bytes(data)
+        with CDR_LOCK:
+            _dwgconv("cdr-to-dxf", work / "peca.cdr", work / "peca.dxf", timeout=180)   # o Corel demora a abrir
+        return (work / "peca.dxf").read_text(encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("O CorelDRAW não respondeu a tempo. Veja se ele abriu alguma janela de aviso, ou salve como DXF.") from exc
+    except RuntimeError as exc:
+        raise RuntimeError("Não foi possível ler este CDR (%s). A leitura usa o CorelDRAW instalado neste computador; "
+                           "sem ele, salve como DXF no CorelDRAW." % exc) from exc
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 # Backup, módulos e licença: rotas só da própria máquina (Handler._maquina), nunca de aparelho com PIN.
 MAX_CFMOD = 25 * 1024 * 1024
 BACKUP_EVERY = 300      # segundos entre as conferências do backup automático
@@ -693,6 +747,7 @@ def caches_limpar() -> None:
         SESSIONS.clear()
         _sessions_write()
     _LOCAL_MODS.clear()   # módulo pode guardar dados de data/ em memória: recarrega
+    _lm_zerar()
 
 
 def backup_restaurar(body: dict) -> dict:
@@ -780,6 +835,7 @@ def modulo_instalar(body: dict) -> dict:
             # min_app: server.py não tem número de versão do app, então não é conferido
             nome = modpack.instalar(tmp, local_dir())
             _LOCAL_MODS.pop(nome, None)
+            _lm_zerar()
     finally:
         try:
             os.unlink(tmp)
@@ -805,6 +861,7 @@ def modulo_remover(body: dict) -> dict:
         os.replace(pasta, alvo)   # nunca apaga: dá para mover de volta
         _LOCAL_MODS.pop(nome, None)
         _VERIF.pop(str(pasta), None)
+        _lm_zerar()
     return {"ok": True}
 
 
@@ -817,13 +874,14 @@ def licenca_gravar(body: dict) -> dict:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         licenca.ler(tmp)   # confere antes de trocar: arquivo ruim não derruba a licença boa
-        store._replace(Path(tmp), alvo)
+        store._replace(Path(tmp), alvo, temporario=True)
     finally:
         try:
             os.unlink(tmp)
         except OSError:
             pass
     _LIC.clear()
+    _lm_zerar()
     return licenca_info()
 
 
@@ -1166,6 +1224,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._fail(400, "Content-Length ausente ou inválido.")
         if length > MAX_BODY:
             return self._fail(413, "Arquivo grande demais.")
+        if length > MAX_BODY_ANON and self._remote() and not (NET_ON and session_ok(self.headers.get("Cookie"))):
+            return self._fail(413, "Entre com o PIN antes de enviar arquivos.")   # sem ler: o RST só atinge quem não entrou
         # o corpo é lido antes de qualquer recusa: fechar a conexão com dados por ler vira RST no Windows
         # e o cliente vê "conexão abortada" em vez da resposta
         data = self.rfile.read(length) if length else b""
@@ -1214,12 +1274,12 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._fail(400, str(exc))
                 return
-        elif path == "/api/nest":
+        elif path == "/api/cdr":
             try:
-                raw = json.dumps(engine.nest_all(json.loads(data.decode("utf-8")), POOL, WORKERS)).encode("utf-8")
-                mime = "application/json; charset=utf-8"
+                raw = cdr_to_dxf(data).encode("utf-8")
+                mime = "text/plain; charset=utf-8"
             except Exception as exc:
-                self._fail(400, "Falha no encaixe: %s" % self._why(exc, motor=True))
+                self._fail(400, str(exc))
                 return
         elif path == "/api/nest/start":
             # encaixe como tarefa: a página acompanha a prévia por /api/nest/poll/<id>
@@ -1394,6 +1454,7 @@ def main() -> None:
     print("Motor de encaixe: compilado (Rust)." if engine.find_motor() else "Motor de encaixe: Python (o compilado não foi encontrado).")
     print("DWG: conversor próprio" + (" + ODA como reserva." if find_oda() else ".") if find_dwgconv()
           else ("DWG: ODA File Converter." if find_oda() else "DWG: nenhum conversor encontrado. DXF e SVG seguem normais."))
+    print("CDR: pelo CorelDRAW instalado." if find_dwgconv() and corel_installed() else "CDR: precisa do CorelDRAW instalado (salve como DXF).")
     server.serve_forever()
 
 
