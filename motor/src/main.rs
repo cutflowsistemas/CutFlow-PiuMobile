@@ -4,7 +4,7 @@
 //! até o prazo acabar. Furos e reentrâncias ficam livres na máscara, então peças
 //! menores entram dentro das maiores.
 //!
-//! Uso: lê de stdin o mesmo JSON de /api/nest e escreve o resultado em stdout.
+//! Uso: lê de stdin o mesmo JSON de /api/nest/start e escreve o resultado em stdout.
 
 mod json;
 

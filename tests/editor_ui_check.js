@@ -687,4 +687,4 @@ function product(){
     ok(Math.abs(pt(nd).x)<1e-6&&Math.abs(pt(nd).y-y0+28)<0.5&&[0,1,3].every(i=>Math.abs(pt(S.p[i]).y-n0[i][1])<1e-6),'press direto no círculo do nó: mesmo resultado');key(d.body,'z',{ctrlKey:true})}}
   PE.close();LS.clear();
   console.log(`\n${pass} ok, ${fail} falha(s)`);
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo

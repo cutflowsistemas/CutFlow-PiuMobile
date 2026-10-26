@@ -197,7 +197,7 @@ class SessaoOperador(Base):
                      "/api/rede", "/api/nest/poll/x", "/api/local/custos", "/api/local/indicadores", "/api/local/orcamento",
                      "/local/custos/custos.js", "/editor/editor.js", "/api/local/producao/op", "/api/local/producao/entrar"):
             self.negado("GET", path)
-        for path in ("/api/store", "/api/project/p1", "/api/plan/p1", "/api/plan/p1/delete", "/api/nest", "/api/nest/start",
+        for path in ("/api/store", "/api/project/p1", "/api/plan/p1", "/api/plan/p1/delete", "/api/nest/start",
                      "/api/nest/stop/x", "/api/history", "/api/presets", "/api/eps", "/api/dxf-dwg", "/api/dwg", "/api/rede",
                      "/api/local/custos/upsert", "/api/local/indicadores", "/api/local/orcamento/x",
                      "/api/local/producao/op/gerar", "/api/local/producao/operador/salvar",

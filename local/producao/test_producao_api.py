@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -106,6 +108,92 @@ class OperadorTests(Base):
         self.assertEqual(self.status("entrar", {"operador": op, "codigo": "1234"}), 404)
         self.assertEqual(self.status("entrar", {"operador": "nao-existe", "codigo": "1234"}), 404)
         self.assertEqual(self.status("entrar", {"operador": "../x", "codigo": "1234"}), 400)
+
+    def test_bloqueio_acaba_no_segundo_exato_e_zera_a_conta(self):
+        op = self.operador()
+        for _ in range(5):
+            self.assertEqual(self.status("entrar", {"operador": op, "codigo": "0000"}), 403)
+        api._clock = lambda: 1059.9
+        self.assertEqual(self.status("entrar", {"operador": op, "codigo": "1234"}), 429)
+        api._clock = lambda: 1060.0   # bloqueado até 1000 + 60: no instante exato já entra
+        for _ in range(4):   # depois do bloqueio a conta recomeça do zero: 4 erros ainda não bloqueiam
+            self.assertEqual(self.status("entrar", {"operador": op, "codigo": "0000"}), 403)
+        self.assertEqual(api.handle("POST", "entrar", {"operador": op, "codigo": "1234"}, {})["id"], op)
+        self.assertNotIn(op, api._FAILS)   # acerto sem nada em curso: a entrada some
+
+    def test_hash_roda_sem_o_lock(self):
+        op = self.operador()
+        real, travado = api._hash, []
+
+        def conta(codigo, sal):
+            travado.append(api.LOCK.locked())
+            return real(codigo, sal)
+        api._hash = conta
+        try:
+            api.handle("POST", "entrar", {"operador": op, "codigo": "1234"}, {})
+            self.assertEqual(self.status("entrar", {"operador": op, "codigo": "0000"}), 403)
+        finally:
+            api._hash = real
+        self.assertEqual(travado, [False, False])
+        self.assertEqual(api._FAILS[op], [1, 0.0, 0])
+
+    def test_palpites_em_paralelo_nao_passam_de_5(self):
+        op = self.operador()
+        real, solta = api._hash, threading.Event()
+
+        def lento(codigo, sal):   # os 5 primeiros ficam presos dentro do hash
+            solta.wait(10)
+            return real(codigo, sal)
+        api._hash = lento
+        out = []
+
+        def palpite():
+            try:
+                api.handle("POST", "entrar", {"operador": op, "codigo": "0000"}, {})
+                out.append(200)
+            except api.ApiError as e:
+                out.append(e.status)
+        try:
+            ths = [threading.Thread(target=palpite) for _ in range(5)]
+            for t in ths:
+                t.start()
+            while api._FAILS.get(op, [0, 0, 0])[2] < 5:
+                time.sleep(0.01)
+            for _ in range(3):   # com 5 em curso, o 6º ao 8º nem calculam
+                palpite()
+            solta.set()
+            for t in ths:
+                t.join(10)
+        finally:
+            api._hash = real
+        self.assertEqual(sorted(out), [403] * 5 + [429] * 3)
+        self.assertEqual(self.status("entrar", {"operador": op, "codigo": "1234"}), 429)   # bloqueado
+
+    def test_codigo_trocado_durante_o_hash_da_409(self):
+        op = self.operador()
+        real = api._hash
+
+        def troca(codigo, sal):
+            api._hash = real
+            self.post("operador/salvar", {"row": {"id": op, "nome": "João", "codigo": "5678"}})
+            return real(codigo, sal)
+        api._hash = troca
+        try:
+            self.assertEqual(self.status("entrar", {"operador": op, "codigo": "1234"}), 409)
+        finally:
+            api._hash = real
+        self.assertEqual(api.handle("POST", "entrar", {"operador": op, "codigo": "5678"}, {})["id"], op)
+
+    def test_erro_no_hash_nao_prende_a_contagem(self):
+        op = self.operador()
+        real = api._hash
+        api._hash = lambda c, s: (_ for _ in ()).throw(RuntimeError("x"))
+        try:
+            with self.assertRaises(RuntimeError):
+                api.handle("POST", "entrar", {"operador": op, "codigo": "1234"}, {})
+        finally:
+            api._hash = real
+        self.assertEqual(api._FAILS[op], [1, 0.0, 0])   # conta como erro e libera o em_curso
 
     def test_editar_sem_codigo_mantem_o_antigo(self):
         op = self.operador()
@@ -450,6 +538,22 @@ class CalcTests(Base):
         self.assertAlmostEqual(r["tp"], 13.915)
         self.assertAlmostEqual(calc.eficiencia(13.915, 3, 50), 0.8349)
         self.assertIsNone(calc.eficiencia(13.915, 3, 0))
+
+    def test_eficiencia_sem_cronoanalise_pelo_apontamento_anterior(self):
+        ev = lambda t, tid, acao: {"t": "2026-10-20T" + t, "tarefa": tid, "operador": "o", "acao": acao, "motivo": ""}
+        tarefa = lambda tid, qtd: {"id": tid, "op": "op1", "etapa": "m", "chapa": None, "produto": "pr1", "qtd": qtd, "situacao": "concluida"}
+        ap = lambda tp, em: {"produto": "pr1", "etapa": "m", "tp_s": tp, "origem": "apontamento", "em": "2026-10-20T" + em}
+        doc = {"rev": 1, "etapas": [{"id": "m", "nome": "Montagem", "ordem": 1, "por": "produto"}], "operadores": [],
+               "ops": [{"id": "op1", "plan": "pl1", "numero": "OP-1", "situacao": "concluida"}],
+               "tarefas": [tarefa("a", 2), tarefa("b", 1)],
+               "eventos": [ev("08:00:00", "a", "iniciar"), ev("08:10:00", "a", "concluir"),
+                           ev("09:00:00", "b", "iniciar"), ev("09:10:00", "b", "concluir")],
+               "tempos": [ap(300, "08:10:00"), ap(600, "09:10:00")]}
+        tempo = api._view(doc)["tempo"]
+        self.assertIsNone(tempo["a"]["ef"])        # só havia o apontamento dela mesma
+        self.assertEqual(tempo["b"]["ef"], 0.5)    # TP 300 s da tarefa anterior × 1 ÷ 600 s
+        doc["tempos"].append(ap(150, "09:05:00"))   # gravado durante b (outra tarefa): antes da conclusão, vale
+        self.assertEqual(api._view(doc)["tempo"]["b"]["ef"], 0.25)
 
     def test_salvar_tempo_substitui_e_vira_eficiencia(self):
         self.post("etapa/salvar", {"row": {"nome": "Montagem", "ordem": 2, "por": "produto"}})

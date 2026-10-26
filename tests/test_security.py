@@ -115,6 +115,9 @@ class SecurityTests(unittest.TestCase):
         self.assertNotIn("/api/nest/poll/", text)
         self.assertNotIn("/api/presence", text)   # batida a cada 5 s por aba
 
+    def test_nest_sincrono_removido(self):
+        self.assertEqual(self.post("/api/nest", {"groups": {}}), 404)   # só /api/nest/start (fila de encaixes)
+
     def test_nest_start_bad_seconds_400(self):
         for s in ("Infinity", "NaN", "-Infinity", "0", "-1", "7201", "\"x\""):
             raw = ('{"seconds": %s, "groups": {}}' % s).encode()

@@ -44,7 +44,9 @@ const readBlob=(w,b)=>new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>
   try{
     const w=await boot(),$=s=>w.document.querySelector(s),api=(p,b)=>w.api(p,b);
     await sleep(300);
-    ok(!!$('script[type="module"][src="/editor/editor.js"]')&&!!$('link[rel="stylesheet"][href="/editor/editor.css"]'),'módulo ativo: editor.js carregado como ES module e editor.css');
+    ok(!$('script[src="/editor/editor.js"]')&&!$('link[href="/editor/editor.css"]'),'boot não baixa o editor (só ao abrir)');
+    w.ensureEditor().catch(()=>{});w.ensureEditor().catch(()=>{});   // jsdom não roda ES module: fica pendente, só confere a injeção
+    ok(w.document.querySelectorAll('script[type="module"][src="/editor/editor.js"]').length===1&&w.document.querySelectorAll('link[rel="stylesheet"][href="/editor/editor.css"]').length===1,'abrir o editor: editor.js como ES module e editor.css, uma vez só');
     ok(!!$('#partEditor')&&$('#partEditor').hidden,'contêiner do editor existe e começa oculto');
     // stub da API pública (§6): grava o que recebe; rebuildPart refaz o retângulo com a largura L
     const calls=[];
@@ -211,4 +213,4 @@ const readBlob=(w,b)=>new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>
     ok(!w2.document.querySelector('[data-pedit]')&&!w2.document.querySelector('script[src="/editor/editor.js"]'),'sem editor/editor.js: sem botão "Editar peça" e sem carregar o módulo');
     w2.close();
   }finally{killTree(srv)}
-})().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1});
+})().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo

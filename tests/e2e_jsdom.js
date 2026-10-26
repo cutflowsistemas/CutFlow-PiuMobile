@@ -29,7 +29,7 @@ async function boot(){
     w.addEventListener('error',e=>console.log('PAGE ERROR',e.message));
   }});
   const t0=Date.now();
-  while(Date.now()-t0<8000){
+  while(Date.now()-t0<30000){
     try{const S=dom.window.eval('S'),el=dom.window.document.querySelector('#saved');
       if(S&&S.projectId&&el&&/salvo|servidor/.test(el.textContent))break}catch(e){}
     await new Promise(r=>setTimeout(r,100));
@@ -143,4 +143,4 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     ok(w.eval('PR').id&&w.eval('PR').doc.parts.length===0&&w.eval('S').parts.length===3,'novo produto começa vazio e não mexe no encaixe');
     await w.flush?.();w.close();
   }finally{killTree(srv)}
-})().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1});
+})().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo

@@ -51,7 +51,36 @@ class TempoRealTests(unittest.TestCase):
         self.assertEqual(C.tempo_real([ev("10:00:00", "t", "o", "pausar")], "t"), 0)
 
 
-class AproveitamentoTests(unittest.TestCase):
+class TpTests(unittest.TestCase):
+    def test_sem_cronoanalise_usa_apontamento_anterior_a_tarefa(self):
+        prod = sample_prod()
+        # só o apontamento gravado quando t1 concluiu: t1 não mede contra o próprio tempo, t2 (11:20) usa
+        prod["tempos"] = [{"produto": None, "etapa": "corte", "tp_s": 600, "origem": "apontamento", "em": "2026-10-20T10:20:00"}]
+        p = C.producao(prod, date(2026, 10, 19), date(2026, 10, 25), datetime(2026, 10, 21, 10), "", "", set())
+        self.assertEqual(p["eficiencia_etapa"][0]["eficiencia"], 50.0)   # 600 ÷ 1200 s de t2
+        op1 = next(r for r in p["ops"] if r["numero"] == "OP-0001")
+        self.assertEqual((op1["sem_tp"], op1["previsto_s"]), (1, 600.0))
+
+
+class OrdemTests(unittest.TestCase):
+    def test_eventos_fora_de_ordem_e_t_ruim_no_meio(self):
+        args = (date(2026, 10, 19), date(2026, 10, 25), datetime(2026, 10, 21, 10), "", "", set())
+        certo = C.producao(sample_prod(), *args)
+        prod = sample_prod()
+        t1 = [e for e in prod["eventos"] if e["tarefa"] == "t1"]
+        ruim = {"t": "ontem", "tarefa": "t1", "operador": "o9", "acao": "retomar", "motivo": ""}
+        prod["eventos"] = [e for e in prod["eventos"] if e["tarefa"] != "t1"] + [t1[3], ruim, t1[1], t1[0], t1[2]]
+        prod["eventos"].append({"t": "2026-10-20T10:07:00", "tarefa": "t1", "operador": "o1", "acao": "retomar", "motivo": ""})
+        prod["eventos"].append({"t": "2026-10-20T10:08:00", "tarefa": "t1", "operador": "o1", "acao": "pausar", "motivo": "setup"})
+        p = C.producao(prod, *args)
+        # t1 ganha 1 min (10:07-10:08) do o1; o resto igual ao arquivo em ordem
+        self.assertEqual(p["ops"][0]["real_s"], certo["ops"][0]["real_s"] + 60)
+        self.assertEqual({r["nome"]: round(r["real_s"]) for r in p["eficiencia_operador"]},
+                         {k: v + (60 if k == "João" else 0) for k, v in
+                          {r["nome"]: round(r["real_s"]) for r in certo["eficiencia_operador"]}.items()})
+
+
+
     def test_chapa_desenhada_e_numeracao(self):
         doc = {"parts": [{"id": 1, "A": 100000, "product": "a", "rank": 1}, {"id": 2, "A": 50000, "product": "b", "rank": 0}],
                "groups": {"A · 3 mm": {"w": 1000, "h": 1000, "shape": {"outline": [[0, 0], [1000, 0], [1000, 1000], [0, 1000]],

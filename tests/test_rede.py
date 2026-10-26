@@ -147,6 +147,40 @@ class TunnelTests(unittest.TestCase):
         bad = dict(form, Origin="https://evil.example")
         self.assertEqual(self.req("POST", "/api/login", bad, b"pin=1")[0], 403)
 
+    def headers_only(self, headers, length):
+        """Só o cabeçalho com Content-Length grande: o servidor tem de responder sem esperar o corpo."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.putrequest("POST", "/api/history", skip_host=True)
+            for k, v in dict(headers, **{"Content-Length": str(length)}).items():
+                c.putheader(k, v)
+            c.endheaders()
+            return c.getresponse().status
+        finally:
+            c.close()
+
+    def test_corpo_grande_sem_sessao_recusado_sem_ler(self):
+        rede = {"Host": "abc-def.trycloudflare.com", "Cf-Connecting-Ip": "200.1.2.3", "Content-Type": "application/json"}
+        self.assertEqual(self.headers_only(rede, server.MAX_BODY_ANON + 1), 413)
+        self.assertEqual(self.headers_only(dict(rede, Cookie="cutflow=invalido"), server.MAX_BODY_ANON + 1), 413)
+        corpo = b'{"kind": "import", "detail": {}}' + b" " * server.MAX_BODY_ANON   # no limite exato passa
+        self.assertEqual(self.req("POST", "/api/history", {"Content-Type": "application/json"}, corpo[:server.MAX_BODY_ANON])[0], 401)
+        form = {"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://abc-def.trycloudflare.com"}
+        h = self.req("POST", "/api/login", form, ("pin=" + server.net_config()["pin"]).encode())[1]
+        cookie = h["Set-Cookie"].split(";")[0]
+        st = self.req("POST", "/api/history", {"Cookie": cookie, "Content-Type": "application/json",
+                                                "Origin": "https://abc-def.trycloudflare.com"}, corpo)[0]
+        self.assertEqual(st, 200)   # com sessão: limite normal
+        local = {"Host": "127.0.0.1:%d" % self.port, "Content-Type": "application/json"}
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:   # a própria máquina não tem sessão e segue com o limite normal
+            c.request("POST", "/api/history", body=corpo, headers=local)
+            self.assertEqual(c.getresponse().status, 200)
+        finally:
+            c.close()
+        server.NET_ON = False   # rede desligada: de fora, nada grande entra
+        self.assertEqual(self.headers_only(dict(rede, Cookie=cookie), server.MAX_BODY_ANON + 1), 413)
+
     def test_tunnel_closed_when_network_off(self):
         server.NET_ON = False
         self.assertEqual(self.req("GET", "/")[0], 421)

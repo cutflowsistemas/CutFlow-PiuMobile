@@ -87,7 +87,7 @@ def _now() -> str:
 
 # Relógio do bloqueio; os testes trocam.
 _clock = time.monotonic
-_FAILS: dict = {}   # operador -> [erros, bloqueado_ate]. shortcut: em memória, reinício zera; gravar se abusarem.
+_FAILS: dict = {}   # operador -> [erros, bloqueado_ate, em_curso]. shortcut: em memória, reinício zera; gravar se abusarem.
 
 
 def _text(v, name: str, limit: int = 80, empty: bool = False) -> str:
@@ -220,26 +220,55 @@ def _hash(codigo: str, sal: str) -> str:
     return hashlib.pbkdf2_hmac("sha256", codigo.encode(), bytes.fromhex(sal), ITER).hex()
 
 
-def _check_code(op: dict, codigo) -> None:
-    now = _clock()
-    st = _FAILS.setdefault(op["id"], [0, 0.0])
-    if st[1] > now:
-        raise ApiError(429, "Operador bloqueado por 1 minuto: muitos códigos errados.")
-    ok = isinstance(codigo, str) and CODE_RE.match(codigo) and hmac.compare_digest(_hash(codigo, op["sal"]), op["hash"])
-    if ok:
-        _FAILS.pop(op["id"], None)
-        return
-    st[0] += 1
-    if st[0] >= TENTATIVAS:
-        st[:] = [0, now + BLOQUEIO_S]
-    raise ApiError(403, "Código errado.")
+_FAILS_LOCK = threading.Lock()   # contagem de erros; o pbkdf2 roda fora do LOCK do módulo
 
 
-def _operador(doc: dict, body: dict) -> dict:
+def _check_code(op_id: str, sal: str, hsh: str, codigo) -> None:
+    """A tentativa entra na conta antes do hash (em_curso): palpites em paralelo não passam de TENTATIVAS."""
+    with _FAILS_LOCK:
+        st = _FAILS.setdefault(op_id, [0, 0.0, 0])   # [erros, bloqueado_ate, em_curso]
+        if st[1] > _clock() or st[0] + st[2] >= TENTATIVAS:
+            raise ApiError(429, "Operador bloqueado por 1 minuto: muitos códigos errados.")
+        st[2] += 1
+    ok = False
+    try:
+        ok = isinstance(codigo, str) and bool(CODE_RE.match(codigo)) and hmac.compare_digest(_hash(codigo, sal), hsh)
+    finally:
+        with _FAILS_LOCK:
+            st[2] -= 1
+            if ok:   # acerto só passa fora do bloqueio: o horário que sobrou já venceu
+                st[0], st[1] = 0, 0.0
+            else:
+                st[0] += 1
+                if st[0] >= TENTATIVAS:
+                    st[0], st[1] = 0, _clock() + BLOQUEIO_S
+            if st == [0, 0.0, 0] and _FAILS.get(op_id) is st:
+                del _FAILS[op_id]
+    if not ok:
+        raise ApiError(403, "Código errado.")
+
+
+def _op_ativo(doc: dict, body: dict) -> dict:
     op = _find(doc["operadores"], _id(body.get("operador"), "Operador"))
     if op is None or not op.get("ativo"):
         raise ApiError(404, "Operador não encontrado.")
-    _check_code(op, body.get("codigo"))
+    return op
+
+
+def _codigo_fora(body: dict) -> tuple:
+    """Confere o código sem segurar o LOCK durante o pbkdf2 (~50-100 ms). Devolve o que foi conferido."""
+    with LOCK:
+        op = _op_ativo(_load(cache=True), body)
+    conferido = (op["id"], op["sal"], op["hash"])
+    _check_code(*conferido, body.get("codigo"))
+    return conferido
+
+
+def _operador(doc: dict, body: dict, conferido: tuple) -> dict:
+    """Sob o LOCK, depois de _codigo_fora: o operador segue ativo e com o mesmo código."""
+    op = _op_ativo(doc, body)
+    if (op["id"], op["sal"], op["hash"]) != conferido:
+        raise ApiError(409, "O código do operador mudou. Tente de novo.")
     return op
 
 
@@ -402,7 +431,7 @@ PASSO = {"iniciar": ("fila",), "pausar": ("andamento",), "retomar": ("pausada",)
 DEPOIS = {"iniciar": "andamento", "pausar": "pausada", "retomar": "andamento", "concluir": "concluida"}
 
 
-def _apontar(doc: dict, body: dict) -> None:
+def _apontar(doc: dict, body: dict, conferido: tuple) -> None:
     tarefa = _find(doc["tarefas"], _id(body.get("tarefa"), "Tarefa"))
     if tarefa is None:
         raise ApiError(404, "Tarefa não encontrada.")
@@ -418,7 +447,7 @@ def _apontar(doc: dict, body: dict) -> None:
         boas = _int(body.get("boas"), "Quantidade boa", 0, 1000000)
         refugo = _int(body.get("refugo", 0), "Refugo", 0, 1000000)
     _check_rev(doc, body, tarefa)
-    op = _operador(doc, body)
+    op = _operador(doc, body, conferido)
     if tarefa["situacao"] not in PASSO[acao]:
         raise ApiError(409, "A tarefa está %s." % tarefa["situacao"])
     _cap(doc, "eventos")
@@ -475,19 +504,27 @@ def _salvar_tempo(doc: dict, body: dict) -> None:
 # ---------- leitura ----------
 
 def _view(doc: dict, operador: bool = False) -> dict:
-    """operador=True: vista do tablet do chão, sem planejamentos nem cronoanálise e só operadores ativos (nome e id)."""
+    """operador=True: vista do tablet do chão, sem planejamentos nem cronoanálise e só operadores ativos (nome e id).
+    O chão só recebe as OPs não concluídas e as tarefas delas (as concluídas da OP entram: % e tempo do bloco)."""
     agora = _now()
     por_tarefa: dict = {}
     for e in doc["eventos"]:
         por_tarefa.setdefault(e.get("tarefa"), []).append(e)
-    tp = {(x.get("produto"), x.get("etapa")): x.get("tp_s") for x in doc["tempos"] if x.get("origem") == "cronoanalise"}
+    tps = calc.tp_indice(doc["tempos"])
+    ops_doc, tarefas = doc["ops"], doc["tarefas"]
+    if operador:
+        ops_doc = [o for o in ops_doc if o.get("situacao") != "concluida"]
+        ativas = {o.get("id") for o in ops_doc}
+        tarefas = [t for t in tarefas if t.get("op") in ativas]
     tempo = {}
-    for t in doc["tarefas"]:
+    for t in tarefas:
         ev = por_tarefa.get(t["id"], [])
         fechado = calc.tempo_real(ev, t["id"])
         vivo = calc.tempo_real(ev, t["id"], agora)
-        ef = calc.eficiencia(tp.get((t.get("produto"), t.get("etapa"))), t.get("qtd") or 1, fechado) \
-            if t["situacao"] == "concluida" else None
+        ef = None
+        if t["situacao"] == "concluida":   # TP gravado antes da conclusão: o apontamento da própria tarefa não conta
+            fim = next((e.get("t") for e in reversed(ev) if e.get("acao") == "concluir"), None)
+            ef = calc.eficiencia(calc.tp_de(tps, t.get("produto"), t.get("etapa"), fim), t.get("qtd") or 1, fechado)
         tempo[t["id"]] = {"s": round(fechado), "aberto": round(vivo - fechado), "ef": None if ef is None else round(ef, 3)}
     st = store.load()
     usadas = {o.get("plan") for o in doc["ops"]} | set(_arquivo(doc).get("planos") or [])
@@ -496,14 +533,19 @@ def _view(doc: dict, operador: bool = False) -> dict:
     # nome do planejamento só na resposta (não grava): OP antiga ganha o nome, planejamento apagado fica ""
     nomes_plano = {p["id"]: str(p.get("name") or "")[:120] for p in st.get("plans") or []
                    if isinstance(p, dict) and isinstance(p.get("id"), str)}
-    ops = [dict(o, plano=nomes_plano.get(o.get("plan"), "")) for o in doc["ops"]]
+    ops = []
+    for o in ops_doc:
+        row = dict(o, plano=nomes_plano.get(o.get("plan"), ""))
+        if o.get("situacao") != "concluida":
+            row["enc"] = _enc(o.get("plan"))   # um stat por OP aberta (as que o chão desenha)
+        ops.append(row)
     if operador:
         return {
             "rev": doc["rev"],
             "etapas": doc["etapas"],
             "operadores": [{"id": o["id"], "nome": o["nome"], "ativo": True} for o in doc["operadores"] if o.get("ativo", True)],
             "ops": ops,
-            "tarefas": doc["tarefas"],
+            "tarefas": tarefas,
             "eventos": doc["eventos"][-100:],
             "tempos": [],   # cronoanálise fica no escritório; lista vazia para a tela não quebrar
             "tempo": tempo,
@@ -543,7 +585,8 @@ def _view(doc: dict, operador: bool = False) -> dict:
 
 
 def _chapa(doc: dict, tarefa_id: str) -> dict:
-    """Desenho da chapa de uma tarefa "por chapa", com a anterior e a próxima da mesma OP e etapa. Só lê."""
+    """Pedido do desenho da chapa de uma tarefa "por chapa", com a anterior e a próxima da mesma OP e etapa.
+    Roda sob o LOCK e só olha o producao.json; o encaixe é lido e desenhado em _desenho, fora da trava."""
     t = _find(doc["tarefas"], tarefa_id)
     if t is None:
         raise ApiError(404, "Tarefa não encontrada.")
@@ -554,30 +597,66 @@ def _chapa(doc: dict, tarefa_id: str) -> dict:
     nn, key = t.get("chapa"), t.get("key")
     if op is None or not isinstance(nn, str) or not isinstance(key, str):
         raise ApiError(404, "Chapa da tarefa não encontrada.")
-    sem = ApiError(404, "Encaixe dessa chapa não encontrado. Salve o encaixe no Planejamento.")
-    try:
-        nest_doc = store.load_project(op.get("plan"), "plan")   # check_id valida o id antes de montar o caminho
-    except (OSError, ValueError):
-        raise sem
-    try:
-        nomes = {p["id"]: str(p.get("name") or "")[:200] for p in store.load().get("products") or []
-                 if isinstance(p, dict) and isinstance(p.get("id"), str)}
-    except (OSError, ValueError):
-        nomes = {}   # sem nomes do cadastro: usa o começo do nome da peça
-    try:
-        out = calc.chapa(nest_doc, nn, key, nomes, MAX_PECAS_CHAPA, MAX_PONTOS_CHAPA)
-    except calc.GrandeDemais:
-        raise ApiError(413, "Encaixe grande demais para o tablet.")
-    except (TypeError, KeyError, IndexError, AttributeError, ValueError):
-        raise sem   # arquivo do planejamento com forma inesperada
-    if out is None:
-        raise sem
     irmas = sorted((x for x in doc["tarefas"] if x.get("op") == t["op"] and x.get("etapa") == t["etapa"]
                     and isinstance(x.get("chapa"), str)), key=lambda x: (len(x["chapa"]), x["chapa"]))
     i = irmas.index(t)
-    out["seq"] = {"atual": i + 1, "total": len(irmas), "anterior": irmas[i - 1]["id"] if i > 0 else None,
-                  "proxima": irmas[i + 1]["id"] if i + 1 < len(irmas) else None}
-    return out
+    seq = {"atual": i + 1, "total": len(irmas), "anterior": irmas[i - 1]["id"] if i > 0 else None,
+           "proxima": irmas[i + 1]["id"] if i + 1 < len(irmas) else None}
+    return {"plan": op.get("plan"), "nn": nn, "key": key, "seq": seq}
+
+
+_CH: dict = {}   # desenho por (encaixe, cadastro, chapa, tetos): o tablet pede a mesma miniatura muitas vezes
+CH_MAX = 256
+
+
+def _sig(path: Path):
+    try:
+        st = path.stat()
+        return (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _enc(plan) -> int:
+    """mtime (ms) do arquivo do encaixe: o tablet joga fora a miniatura guardada quando ele muda.
+    Em ms porque o número do JS só é exato até 2^53 (o mtime em ns passa disso)."""
+    if not isinstance(plan, str) or not ID_RE.match(plan):
+        return 0
+    s = _sig(store.data_dir() / ("plan_%s.json" % plan))
+    return s[1] // 1_000_000 if s else 0
+
+
+def _desenho(ped: dict) -> dict:
+    """Lê o encaixe e o cadastro e desenha a chapa, com cache pela data dos dois arquivos. Sem o LOCK do módulo."""
+    sem = ApiError(404, "Encaixe dessa chapa não encontrado. Salve o encaixe no Planejamento.")
+    plan = ped["plan"]
+    if not isinstance(plan, str) or not ID_RE.match(plan):
+        raise sem
+    ck = (_sig(store.data_dir() / ("plan_%s.json" % plan)), _sig(store.data_dir() / "store.json"),
+          ped["nn"], ped["key"], MAX_PECAS_CHAPA, MAX_PONTOS_CHAPA)
+    out = _CH.get(ck)
+    if out is None:
+        try:
+            nest_doc = store.load_project(plan, "plan")   # check_id valida o id antes de montar o caminho
+        except (OSError, ValueError):
+            raise sem
+        try:
+            nomes = {p["id"]: str(p.get("name") or "")[:200] for p in store.load().get("products") or []
+                     if isinstance(p, dict) and isinstance(p.get("id"), str)}
+        except (OSError, ValueError):
+            nomes = {}   # sem nomes do cadastro: usa o começo do nome da peça
+        try:
+            out = calc.chapa(nest_doc, ped["nn"], ped["key"], nomes, MAX_PECAS_CHAPA, MAX_PONTOS_CHAPA)
+        except calc.GrandeDemais:
+            raise ApiError(413, "Encaixe grande demais para o tablet.")
+        except (TypeError, KeyError, IndexError, AttributeError, ValueError):
+            raise sem   # arquivo do planejamento com forma inesperada
+        if out is None:
+            raise sem
+        if len(_CH) >= CH_MAX:
+            _CH.clear()
+        _CH[ck] = out
+    return dict(out, seq=ped["seq"])
 
 
 # Contrato com o server.py do núcleo (módulo local genérico).
@@ -595,6 +674,11 @@ def handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
     if operador and not (method == "GET" and (rest == "" or rest.startswith(("fila/", "chapa/")))
                          or method == "POST" and rest in ("entrar", "apontar")):
         raise ApiError(403, "Aparelho do chão de fábrica: só apontamento.")
+    conferido = _codigo_fora(body) if method == "POST" and rest in ("entrar", "apontar") else None
+    if method == "GET" and rest.startswith("chapa/"):
+        with LOCK:
+            ped = _chapa(_load(cache=True), _id(rest[len("chapa/"):], "Tarefa"))
+        return _desenho(ped)   # ler o encaixe e desenhar não segura os apontamentos
     with LOCK:
         doc = _load(cache=method == "GET")
         if method == "GET":
@@ -606,13 +690,11 @@ def handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
                     raise ApiError(404, "Etapa não encontrada.")
                 return {"rev": doc["rev"], "tarefas": [t for t in doc["tarefas"]
                                                        if t.get("etapa") == etapa and t["situacao"] != "concluida"]}
-            if rest.startswith("chapa/"):
-                return _chapa(doc, _id(rest[len("chapa/"):], "Tarefa"))
             raise ApiError(404, "Caminho da produção desconhecido.")
         if method != "POST":
             raise ApiError(404, "Caminho da produção desconhecido.")
         if rest == "entrar":   # confere o código; não grava nada
-            op = _operador(doc, body)
+            op = _operador(doc, body, conferido)
             return {"id": op["id"], "nome": op["nome"]}
         if rest == "crono/calcular":
             return calc.crono(*_crono_args(body))
@@ -636,7 +718,7 @@ def handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
             _check_rev(doc, body, next((o for o in doc["ops"] if o.get("plan") == plan_id), None))
             _gerar(doc, plan_id)
         elif rest == "apontar":
-            _apontar(doc, body)
+            _apontar(doc, body, conferido)
         elif rest == "tempo/salvar":
             _check_rev(doc, body, None)
             _salvar_tempo(doc, body)

@@ -35,19 +35,21 @@ CRITICO = {
     "modpack.py": (["tests/test_modpack.py"], None),
     "backup.py": (["tests/test_backup.py"], None),
     "server.py": (["tests/test_operador.py", "tests/test_rede.py", "tests/test_security.py", "tests/test_store.py",
+                   "tests/test_local_modules.py",
                    "local/custos/test_custos_gate.py"],
                   ["_pin_ok", "_pin_novo", "net_config", "net_save", "sessions_load", "check_pin", "session_ok",
                    "_sess", "_operador_ok", "_auth_ok", "end_headers", "_static", "_local_static", "backup_loop",
                    "log_message"]),
     "store.py": (["tests/test_store.py"], ["_append_many", "read_history"]),
     "engine.py": (["tests/test_engine_queue.py"], ["_pump"]),
-    "local/producao/producao_calc.py": (["local/producao/test_producao_chapa.py", "local/producao/test_producao_api.py"], None),
+    "local/producao/producao_calc.py": (["local/producao/test_producao_chapa.py", "local/producao/test_producao_api.py",
+                                         "tests/test_tempo_real_equiv.py"], None),
     "local/producao/api.py": (["local/producao/test_producao_api.py", "local/producao/test_producao_chapa.py",
                                "local/producao/test_producao_operador.py"], None),
-    "local/custos/custos_calc.py": (["local/custos/test_custos_calc.py"], None),
+    "local/custos/custos_calc.py": (["local/custos/test_custos_calc.py", "tests/test_tempo_real_equiv.py"], None),
     "local/custos/api.py": (["local/custos/test_custos_gate.py"], None),
-    "local/indicadores/indicadores_calc.py": (["local/indicadores/test_indicadores_calc.py"], None),
-    "local/indicadores/api.py": (["local/indicadores/test_indicadores_gate.py"], None),
+    "local/indicadores/indicadores_calc.py": (["local/indicadores/test_indicadores_calc.py", "tests/test_tempo_real_equiv.py"], None),
+    "local/indicadores/api.py": (["local/indicadores/test_indicadores_gate.py", "local/indicadores/test_indicadores_api.py"], None),
 }
 # alvos de módulos que só existem nesta máquina (fora do Git): local/qa_local.json, no mesmo formato
 _extra = ROOT / "local" / "qa_local.json"
@@ -101,12 +103,17 @@ def cmd_js(_a) -> int:
     tem_jsdom = subprocess.call([node, "-e", "require.resolve('jsdom')"], cwd=ROOT,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     checks = ["tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
-                                           "tests/editor_e2e.js"] if tem_jsdom else [])
+                                           "tests/editor_e2e.js", "tests/producao_check.js"] if tem_jsdom else [])
     if not tem_jsdom:
         print("js: jsdom não encontrado (NODE_PATH); checks de tela pulados")
     for c in checks:
-        p = subprocess.run([node, c], cwd=ROOT, env={**os.environ, "PYTHON": PY}, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+        try:   # check travado vira falha; sem limite, o qa.py esperava para sempre
+            p = subprocess.run([node, c], cwd=ROOT, env={**os.environ, "PYTHON": PY}, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=JS_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            print("%s: FALHOU (passou de %d s)" % (c, JS_TIMEOUT))
+            erro += 1
+            continue
         falhas = [ln for ln in (p.stdout + p.stderr).splitlines() if ln.startswith("FAIL")]
         ok = p.returncode == 0 and not falhas
         print("%s: %s" % (c, "OK" if ok else "FALHOU (%d) %s" % (p.returncode, " | ".join(falhas[:5]))))
@@ -183,6 +190,7 @@ def _testa(copia: Path, testes) -> tuple:
 
 
 MUT_TIMEOUT = 600
+JS_TIMEOUT = 900   # por check de tela (jsdom)
 
 
 def cmd_mutate(a) -> int:

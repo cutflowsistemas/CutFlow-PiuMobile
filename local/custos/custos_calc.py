@@ -6,7 +6,7 @@ ou do TP da cronoanálise; sem nenhum dos dois, a etapa fica "sem tempo".
 
 from __future__ import annotations
 
-import datetime
+import datetime as _dt
 import math
 
 SEM_PRODUTO = ""
@@ -82,35 +82,65 @@ def sheet_area(group: dict) -> float:
     return max(0.0, fnum(group.get("w"))) * max(0.0, fnum(group.get("h")))
 
 
-def _iso(t):
+# ---------- regra do tempo real e do TP ----------
+# Cópia idêntica em producao_calc, custos_calc e indicadores_calc (os módulos não importam um do outro);
+# tests/test_tempo_real_equiv.py confere que o código é o mesmo nos três e roda os mesmos casos.
+
+def _ts(t):
+    """Segundos desde a época. Hora sem fuso é a hora local; com fuso (ou Z), convertida. None se inválida."""
     if not isinstance(t, str) or len(t) > 40:
         return None
     try:
-        d = datetime.datetime.fromisoformat(t[:-1] + "+00:00" if t.endswith("Z") else t)
+        return _dt.datetime.fromisoformat(t[:-1] + "+00:00" if t.endswith("Z") else t).timestamp()
     except ValueError:
         return None
-    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
 
 
-def tempo_real(eventos, tarefa: str) -> float:
-    """Segundos em andamento: soma dos intervalos entre iniciar|retomar e o pausar|concluir seguinte.
-    Cópia da regra de producao_calc.tempo_real (contrato entre módulos). Intervalo ainda aberto não conta.
-    shortcut: regra duplicada em producao, indicadores e custos; unificar se a regra mudar."""
-    total = 0.0
-    start = None
-    evs = [e for e in (eventos if isinstance(eventos, list) else [])
-           if isinstance(e, dict) and e.get("tarefa") == tarefa and _iso(e.get("t")) is not None]
-    evs.sort(key=lambda e: _iso(e["t"]))
-    for e in evs:
-        t = _iso(e["t"])
-        acao = e.get("acao")
+def tempo_real(eventos, tarefa, agora=None) -> float:
+    """Segundos em andamento: soma de cada iniciar|retomar até o pausar|concluir seguinte, por ordem de horário
+    (empate mantém a ordem gravada; `t` inválido fica de fora). Com `agora`, o trecho aberto conta até ele."""
+    evs = [(ts, e.get("acao")) for e in (eventos if isinstance(eventos, list) else [])
+           if isinstance(e, dict) and e.get("tarefa") == tarefa and (ts := _ts(e.get("t"))) is not None]
+    evs.sort(key=lambda x: x[0])
+    total, aberto = 0.0, None
+    for ts, acao in evs:
         if acao in ("iniciar", "retomar"):
-            if start is None:
-                start = t
-        elif acao in ("pausar", "concluir") and start is not None:
-            total += max(0.0, (t - start).total_seconds())
-            start = None
+            if aberto is None:
+                aberto = ts
+        elif acao in ("pausar", "concluir") and aberto is not None:
+            total += max(0.0, ts - aberto)
+            aberto = None
+    fim = _ts(agora)
+    if aberto is not None and fim is not None:
+        total += max(0.0, fim - aberto)
     return total
+
+
+def tp_indice(tempos) -> dict:
+    """(produto, etapa) -> [(cronoanálise?, em, tp_s)] dos registros com TP válido, para tp_de não varrer tudo."""
+    out = {}
+    for x in tempos if isinstance(tempos, list) else []:
+        tp = x.get("tp_s") if isinstance(x, dict) else None
+        if isinstance(tp, bool) or not isinstance(tp, (int, float)) or not math.isfinite(tp) or tp <= 0:
+            continue
+        k = (x.get("produto"), x.get("etapa"))
+        if isinstance(k[0], (str, type(None))) and isinstance(k[1], str):
+            out.setdefault(k, []).append((x.get("origem") == "cronoanalise", _ts(x.get("em")), float(tp)))
+    return out
+
+
+def tp_de(indice: dict, produto, etapa, antes=None):
+    """TP (s por unidade): a cronoanálise vence; sem ela, o apontamento mais recente (empate: o último gravado).
+    `antes` (ISO): só apontamento gravado antes dele, para a tarefa não medir contra o próprio tempo. None sem TP."""
+    lim = _ts(antes)
+    melhor, chave = None, None
+    for crono, em, tp in indice.get((produto, etapa), ()):
+        if not crono and lim is not None and (em is None or em >= lim):
+            continue
+        k = (crono, -math.inf if em is None else em)
+        if chave is None or k >= chave:
+            melhor, chave = tp, k
+    return melhor
 
 
 def sheet_order(res: dict, parts: dict) -> list:
@@ -242,6 +272,7 @@ def calcular(plan: dict, doc: dict, cad: dict, prod, nomes: dict) -> dict:
         eventos = prod.get("eventos") if isinstance(prod.get("eventos"), list) else []
         tempos = [t for t in _lista(prod, "tempos") if isinstance(t, dict)]
 
+    tps = tp_indice(tempos)
     ev_tarefa = {}   # eventos agrupados uma vez: tempo_real por tarefa não varre todos os eventos
     for ev in eventos:
         if isinstance(ev, dict) and hkey(ev.get("tarefa")) is not None:
@@ -270,9 +301,9 @@ def calcular(plan: dict, doc: dict, cad: dict, prod, nomes: dict) -> dict:
         origem = "real" if seg > 0 else None
         if origem is None:
             for p, n in qtd.items():
-                tp = [x for x in tempos if x.get("produto") == p and x.get("etapa") == eid and fnum(x.get("tp_s")) > 0]
-                if tp:
-                    s = fnum(tp[-1].get("tp_s")) * n   # o último gravado vale
+                un = tp_de(tps, p, eid)   # cronoanálise vence; sem ela, o apontamento mais recente
+                if un:
+                    s = un * n
                     alloc[p] = alloc.get(p, 0.0) + s
                     seg += s
             origem = "tp" if seg > 0 else "sem_tempo"

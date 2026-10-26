@@ -1071,7 +1071,7 @@ $('#groups').addEventListener('click',async e=>{const mb=e.target.closest('[data
     S.store.settings.sheets=sheetModels().filter(x=>x!==m);render();return}
   openSheetEditor(k,b.hasAttribute('data-sh-edit')&&g&&g.shape?g.shape.id:null)});
 /* chapa no editor de peças em modo chapa: sem produto nem variantes; o esboço fica no modelo da chapa */
-function openSheetEditor(k,id,rings,name){const E=window.PartEditor;if(!MODS.editor||!E)return toast('O editor de peças não está disponível.','bad');
+async function openSheetEditor(k,id,rings,name){let E;try{E=await ensureEditor()}catch(e){return toast(e.message,'bad')}
   const own=S.groups[k]&&S.groups[k].shape,m=id?sheetModels().find(x=>x.id===id)||(own&&own.id===id?own:null):null,g=S.groups[k]||{w:2750,h:1840};
   const sk=!rings&&m&&m.sketch,sid=m?m.id:nid('sh');let rev=0;
   const part={...makeParts(rings||(m?[m.outline,...(m.holes||[])]:[[[0,0],[g.w,0],[g.w,g.h],[0,g.h]]]),'chapa')[0],id:1,
@@ -2121,9 +2121,7 @@ function mapPdf(m,full){const images=[],blocks=[],per=pdfPer(),extra=full?detail
 function simplePdf(m){return mapPdf(m,false)}
 /* Módulos opcionais: módulo de local/<nome> registra a tela em NestLocal.views[<nome>] (definido no topo). */
 async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
-  MODS=m;if(m.editor&&!window.PartEditor&&!$('script[src="/editor/editor.js"]')){   // ES module: define window.PartEditor ao carregar
-    const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
-    const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';sc.onload=()=>{if(PR.doc)renderProduct()};document.head.appendChild(sc)}
+  MODS=m;   // o editor de peças (~770 KB) só baixa ao abrir: ensureEditor
   if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
   const loc=new Set((m.local||[]).map(x=>x.name));   // módulos de local/: cada um cria o próprio botão (.nav[data-local]) e tela
   document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});
@@ -2170,12 +2168,21 @@ async function dupProduct(){if(!PR.id)return;await prodFlush();const d=PR.doc,id
   prodIdx().push({id,name,parts:d.parts.length,units:d.parts.reduce((a,p)=>a+p.qty,0),createdAt:now});autosave();hist('product.create',{id,name,from:PR.id});
   await openProduct(id);toast('Produto duplicado.','ok')}
 
+/* Editor de peças sob demanda: css + ES module na 1ª abertura (o módulo define window.PartEditor ao carregar). */
+let EDITOR_P=null;
+function ensureEditor(){if(window.PartEditor)return Promise.resolve(window.PartEditor);
+  if(!MODS.editor)return Promise.reject(Error('O editor de peças não está disponível.'));
+  return EDITOR_P||(EDITOR_P=new Promise((ok,no)=>{
+    const ln=document.createElement('link');ln.rel='stylesheet';ln.href='/editor/editor.css';document.head.appendChild(ln);
+    const sc=document.createElement('script');sc.type='module';sc.src='/editor/editor.js';
+    const falhou=()=>{EDITOR_P=null;sc.remove();ln.remove();no(Error('O editor de peças não carregou. Tente de novo.'))};   // próxima abertura tenta de novo
+    sc.onload=()=>window.PartEditor?ok(window.PartEditor):falhou();sc.onerror=falhou;document.head.appendChild(sc)}))}
 /* ---------- Editor de Peças (módulo opcional editor/, docs/EDITOR-CONTRATO.md §6/§7) ----------
    O editor trabalha numa cópia e nunca chama /api: quem grava é aqui, com a rev do produto (409 = recarregar, nunca sobrescrever). */
 const PART_GEO=['rings','w','h','A','holes','pk','sketch','geo','src'];   // o que o editor recalcula; o resto da peça (id, qty, giro, material...) fica
 function withGeo(old,q){const n={};for(const[k,v]of Object.entries(old))if(!PART_GEO.includes(k))n[k]=v;
   for(const k of PART_GEO)if(q[k]!=null)n[k]=q[k];n.sig=partSig(n);return normPart(n)}
-async function openPartEditor(id){const E=window.PartEditor;if(!E){toast('O editor de peças ainda está carregando.','bad');return}
+async function openPartEditor(id){let E;try{E=await ensureEditor()}catch(e){toast(e.message,'bad');return}
   if(PR.ro){toast('Produto em edição no '+PR.ro+': o editor de peças só abre depois de Assumir edição.','bad');return}
   await prodFlush();const pid=PR.id;if(!PR.doc||!PR.doc.parts.some(p=>p.id===id))return;
   E.open({product:JSON.parse(JSON.stringify({id:pid,rev:PR.rev,...prodPayload()})),partId:id,calc:{makeParts,partSig},

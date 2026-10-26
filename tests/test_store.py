@@ -177,6 +177,71 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(list(self.d.glob("*.tmp")))
         self.assertEqual(store.load()["models"], [{"id": "z"}])
 
+    def test_atomic_write_renomeia_sem_copiar(self):
+        p = self.d / "x.json"
+        store.atomic_write(p, '{"v": 1}')
+        self.assertFalse(p.with_name("x.json.bak").exists())   # primeira gravação: nada a guardar
+        with mock.patch("store.os.fsync", wraps=os.fsync) as fs:
+            store.atomic_write(p, '{"v": 2}')
+        self.assertEqual(fs.call_count, 1)   # só o temporário; o .bak é o arquivo antigo renomeado
+        self.assertEqual(json.loads(p.read_text("utf-8")), {"v": 2})
+        self.assertEqual(json.loads(p.with_name("x.json.bak").read_text("utf-8")), {"v": 1})
+        self.assertFalse(list(self.d.glob("*.tmp")))
+
+    def test_queda_entre_os_dois_renomes(self):
+        p = self.d / "x.json"
+        store.atomic_write(p, '{"v": 1}')
+        store.atomic_write(p, '{"v": 2}')
+        real = os.replace
+
+        def cai(src, dst):   # o 1º renome passa, o 2º (tmp -> principal) não
+            if str(src).endswith(".tmp"):
+                raise PermissionError(5, "Acesso negado")
+            real(src, dst)
+        with mock.patch("store.os.replace", cai), mock.patch("store.time.sleep"):
+            with self.assertRaises(PermissionError):
+                store.atomic_write(p, '{"v": 3}')
+        self.assertFalse(p.exists())
+        self.assertFalse(list(self.d.glob("*.tmp")))
+        self.assertEqual(store._read_safe(p), {"v": 2})   # vale o .bak...
+        self.assertFalse(p.exists())                       # ...sem gravar (não pisa no .tmp de um escritor)
+        self.assertFalse(list(self.d.glob("*.corrompido-*")))
+        store.atomic_write(p, '{"v": 4}')                  # a próxima gravação recria o principal
+        self.assertEqual(store._read_safe(p), {"v": 4})
+        self.assertEqual(json.loads(p.with_name("x.json.bak").read_text("utf-8")), {"v": 2})
+
+    def test_primeiro_renome_falha_principal_intacto(self):
+        p = self.d / "x.json"
+        store.atomic_write(p, '{"v": 1}')
+        with mock.patch("store.os.replace", side_effect=PermissionError(5, "Acesso negado")), mock.patch("store.time.sleep"):
+            with self.assertRaises(PermissionError):
+                store.atomic_write(p, '{"v": 2}')
+        self.assertEqual(json.loads(p.read_text("utf-8")), {"v": 1})   # dado nunca apagado pela limpeza
+        self.assertFalse(list(self.d.glob("*.tmp")))
+
+    def test_replace_de_arquivo_de_dados_nao_apaga_origem(self):
+        p = self.d / "x.json"
+        p.write_text("1", encoding="utf-8")
+        with mock.patch("store.os.replace", side_effect=PermissionError(5, "Acesso negado")), mock.patch("store.time.sleep"):
+            with self.assertRaises(PermissionError):
+                store._replace(p, self.d / "y.json")
+        self.assertTrue(p.exists())   # delete_project e backup movem arquivos de dados com _replace
+
+    def test_write_file_falhou_apaga_o_tmp(self):
+        p = self.d / "x.json"
+        with mock.patch("store.os.replace", side_effect=PermissionError(5, "Acesso negado")), mock.patch("store.time.sleep"):
+            with self.assertRaises(PermissionError):
+                store._write_file(p, b"1")
+        self.assertFalse(list(self.d.glob("*.tmp")))
+
+    def test_corrompido_some_durante_a_leitura(self):
+        p = self.d / "x.json"
+        store.atomic_write(p, '{"v": 1}')
+        store.atomic_write(p, '{"v": 2}')
+        p.write_text("{quebrado", encoding="utf-8")
+        with mock.patch.object(Path, "rename", side_effect=FileNotFoundError):
+            self.assertEqual(store._read_safe(p), {"v": 1})
+
     def test_delete_project_keeps_file_aside(self):
         store.save_project("pA", {"parts": [{"id": 1}], "files": []})
         name = store.delete_project("pA")
