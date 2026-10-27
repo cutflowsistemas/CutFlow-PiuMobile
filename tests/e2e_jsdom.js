@@ -6,7 +6,7 @@ const PY=process.env.PYTHON||(process.platform==='win32'?'py':'python3');
 let PORT=0;
 // porta livre escolhida pelo próprio servidor (porta 0); ele imprime a porta na 1a linha
 function startServer(){return new Promise((res,rej)=>{
-  const code=`import sys;sys.path.insert(0,${JSON.stringify(REPO)});import server;from http.server import ThreadingHTTPServer;s=ThreadingHTTPServer(('127.0.0.1',0),server.Handler);print(s.server_address[1],flush=True);s.serve_forever()`;
+  const code=`import sys;sys.path.insert(0,${JSON.stringify(REPO)});import server;from http.server import ThreadingHTTPServer;ThreadingHTTPServer.request_queue_size=64;s=ThreadingHTTPServer(('127.0.0.1',0),server.Handler);print(s.server_address[1],flush=True);s.serve_forever()`;
   const p=spawn(PY,[...(PY==='py'?['-3']:[]),'-c',code],{env:{...process.env,NEST_DATA:data}});
   let out='';p.stderr.on('data',d=>{if(process.env.E2E_VERBOSE)process.stderr.write(d)});
   p.stdout.on('data',d=>{out+=d;const m=/^(\d+)\s/.exec(out);if(m&&!PORT){PORT=+m[1];res(p)}});
@@ -237,6 +237,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
        'sugestão pelos textos: cada peça no preset da sua coluna');
      ok(de(0,3000)==='skip'&&de(1500,3000)==='skip'&&de(3200,3000)==='skip'&&a0.filter(x=>x==='skip').length===4,'caixinha em volta de cada título fica fora');
      ok(svgS.querySelectorAll('#sepWorld path').length===12&&$('#sepTxt').children.length===5&&/12 peça/.test($('#sepFile').textContent),'desenho com todas as peças (a moldura com furo é uma) e os textos');
+     ok([...svgS.querySelectorAll('#sepWorld path'),...$('#sepTxt').children].every(e=>e.namespaceURI==='http://www.w3.org/2000/svg')&&[...$('#sepTxt').children].every(e=>e.localName==='text'),'peças e textos são elementos SVG (path e text)');
      ok($('#sepPresets').querySelectorAll('.sep-mat').length===3&&/Compensado[\s\S]*Duratex[\s\S]*MDF/.test($('#sepPresets').textContent),'presets agrupados por material');
      // arrastar: seleciona só as peças inteiras dentro; tecla 1 = primeiro do painel (Compensado 15)
      arrasta([1300,800],[2500,1790]);
