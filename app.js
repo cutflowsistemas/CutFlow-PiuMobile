@@ -1921,15 +1921,27 @@ function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 m
   $('#patPrev').textContent=safeName('01-'+sheetTag(k)+'-'+planLabel())+'.eps'}
 
 /* ---------- início ---------- */
-/* Aparelho do chão de fábrica (entrou com o PIN do chão): só a produção. O servidor recusa o resto (403); aqui a tela nem pede.
-   /api/eu ausente ou com erro: segue o programa inteiro, como antes. */
+/* Aparelho do chão de fábrica (entrou com o PIN do chão): só a produção e a tela de operador das demandas, trocadas
+   por duas abas no topo. Cada tela tem o próprio login (operador da produção; setor e pessoa das demandas).
+   O servidor recusa o resto (403); aqui a tela nem pede. /api/eu ausente ou com erro: segue o programa inteiro, como antes. */
+const OPER_TELAS=[['producao','🏭 Chão de fábrica'],['demandas','📋 Demandas']];
 let OPER=false;
+function operTabs(telas){
+  const nav=document.createElement('nav');nav.className='oper-tabs';nav.setAttribute('aria-label','Telas deste aparelho');
+  const marca=v=>nav.querySelectorAll('button').forEach(b=>{const on=b.dataset.view===v;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+  for(const[v,rotulo]of telas){const b=document.createElement('button');b.type='button';b.dataset.view=v;b.textContent=rotulo;
+    if(v==='demandas'){b.dataset.local='demandas';const n=document.createElement('b');n.className='dm-navbadge';n.hidden=true;b.append(n)}   // o módulo atualiza o contador
+    b.onclick=()=>{showView(v);marca(v)};nav.append(b)}
+  appEl.insertBefore(nav,mainEl);appEl.classList.add('oper-com-abas');return marca}
 (async()=>{
   const eu=await api('/api/eu').catch(()=>null);
   if(eu&&eu.papel==='operador'){OPER=true;document.documentElement.dataset.papel='operador';
     await loadModules();
-    for(let i=0;i<150&&!NestLocal.views.producao;i++)await new Promise(r=>setTimeout(r,100));   // o script do módulo registra a tela ao carregar
-    if(NestLocal.views.producao)showView('producao');else toast('A produção não está disponível neste aparelho.','bad');
+    for(let i=0;i<150&&!OPER_TELAS.every(([v])=>NestLocal.views[v]);i++)await new Promise(r=>setTimeout(r,100));   // o script do módulo registra a tela ao carregar
+    const telas=OPER_TELAS.filter(([v])=>NestLocal.views[v]);
+    if(!telas.length){toast('A produção não está disponível neste aparelho.','bad');return}
+    showView(telas[0][0]);
+    if(telas.length>1)operTabs(telas)(telas[0][0]);
     return}
   try{
     absorb(await api('/api/store'));sent.models=JSON.stringify(S.sets);uniqueColors();

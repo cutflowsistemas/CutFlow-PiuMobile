@@ -1,4 +1,5 @@
-"""PIN do chão de fábrica: a sessão "operador" só alcança o apontamento da produção; o resto é 403 no servidor.
+"""PIN do chão de fábrica: a sessão "operador" só alcança o apontamento da produção e a tela de operador das
+demandas; o resto (inclusive as rotas de ADM das demandas) é 403 no servidor.
 
 O túnel (Host *.trycloudflare.com + Cf-Connecting-Ip) faz o pedido contar como remoto. Os módulos são stubs
 num NEST_LOCAL_DIR temporário: o teste é da trava do servidor, não da produção (essa tem o próprio teste).
@@ -53,7 +54,7 @@ class Base(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix="nest-oper-"))
         self.data, mods = tmp / "data", tmp / "local"
         self.data.mkdir()
-        for n in ("producao", "custos", "indicadores", "orcamento"):
+        for n in ("producao", "custos", "indicadores", "orcamento", "demandas"):
             (mods / n).mkdir(parents=True)
             (mods / n / "api.py").write_text(STUB.format(n=n), encoding="utf-8")
             (mods / n / ("%s.js" % n)).write_text("// %s\n" % n, encoding="utf-8")
@@ -176,7 +177,7 @@ class SessaoOperador(Base):
         self.assertEqual((st, raw), (403, b"" if method == "HEAD" else NEGADO), (method, path))
 
     def test_alcanca_so_o_apontamento(self):
-        for path in ("/", "/index.html", "/app.js", "/local/producao/producao.js", "/?x=1"):
+        for path in ("/", "/index.html", "/app.js", "/local/producao/producao.js", "/local/demandas/demandas.js", "/?x=1"):
             st, _, raw = self.req("GET", path, headers=self.h)
             self.assertEqual(st, 200, path)
         self.assertNotIn(b'name="pin"', self.req("GET", "/", headers=self.h)[2])   # o app, não a página de PIN
@@ -184,10 +185,14 @@ class SessaoOperador(Base):
         self.assertEqual(self.eu(self.h), "operador")
         st, _, raw = self.req("GET", "/api/modules", headers=self.h)
         mods = json.loads(raw)
-        self.assertEqual(([m["name"] for m in mods["local"]], mods["editor"]), (["producao"], False))
+        self.assertEqual((sorted(m["name"] for m in mods["local"]), mods["editor"]), (["demandas", "producao"], False))
         for method, path in (("GET", "/api/local/producao"), ("GET", "/api/local/producao/fila/corte"),
                              ("GET", "/api/local/producao/chapa/t123"), ("POST", "/api/local/producao/entrar"),
-                             ("POST", "/api/local/producao/apontar")):
+                             ("POST", "/api/local/producao/apontar"), ("GET", "/api/local/demandas")) + tuple(
+                ("POST", "/api/local/demandas/" + r) for r in (
+                    "entrar", "sair", "vista", "demanda/criar", "demanda/aceitar", "demanda/pausar", "demanda/retomar",
+                    "demanda/concluir", "demanda/cancelar", "demanda/reatribuir", "demanda/cobrar", "demanda/comentar",
+                    "anexo/enviar", "anexo/ler", "anexo/apagar", "nota/lida", "nota/todas")):
             st, _, raw = self.req(method, path, {} if method == "POST" else None, self.h)
             self.assertEqual(st, 200, (path, raw))
             self.assertEqual(json.loads(raw)["papel"], "operador")   # ctx["papel"] chega ao módulo
@@ -195,14 +200,20 @@ class SessaoOperador(Base):
     def test_resto_responde_403(self):
         for path in ("/api/store", "/api/project/p1", "/api/plan/p1", "/api/product/p1", "/api/history", "/api/presets",
                      "/api/rede", "/api/nest/poll/x", "/api/local/custos", "/api/local/indicadores", "/api/local/orcamento",
-                     "/local/custos/custos.js", "/editor/editor.js", "/api/local/producao/op", "/api/local/producao/entrar"):
+                     "/local/custos/custos.js", "/editor/editor.js", "/api/local/producao/op", "/api/local/producao/entrar",
+                     "/api/local/demandas/anexo/a0123456789abcdef", "/api/local/demandas/vista", "/local/custos/x.js"):
             self.negado("GET", path)
         for path in ("/api/store", "/api/project/p1", "/api/plan/p1", "/api/plan/p1/delete", "/api/nest/start",
                      "/api/nest/stop/x", "/api/history", "/api/presets", "/api/eps", "/api/dxf-dwg", "/api/dwg", "/api/cdr", "/api/rede",
                      "/api/local/custos/upsert", "/api/local/indicadores", "/api/local/orcamento/x",
                      "/api/local/producao/op/gerar", "/api/local/producao/operador/salvar",
                      "/api/local/producao/etapa/salvar", "/api/local/producao/etapa/apagar",
-                     "/api/local/producao/tempo/salvar", "/api/local/producao/crono/calcular", "/api/local/producao"):
+                     "/api/local/producao/tempo/salvar", "/api/local/producao/crono/calcular", "/api/local/producao",
+                     "/api/local/demandas", "/api/local/demandas/setor/salvar", "/api/local/demandas/setor/ativar",
+                     "/api/local/demandas/setor/apagar", "/api/local/demandas/pessoa/salvar",
+                     "/api/local/demandas/pessoa/ativar", "/api/local/demandas/pessoa/apagar",
+                     "/api/local/demandas/demanda/prioridade", "/api/local/demandas/demanda/estender",
+                     "/api/local/demandas/crono", "/api/local/demandas/historico"):
             self.negado("POST", path, {})
         for method, path in server.ADMIN:
             self.negado(method, path, {} if method == "POST" else None)
@@ -211,19 +222,44 @@ class SessaoOperador(Base):
     def test_caminhos_tortos_nao_furam(self):
         for path in ("/api/local/producao/../custos", "/api/local/producao/fila/../../custos", "/api/local/producao/fila/a/b",
                      "/api/local/producao/chapa/x%2F..%2Fy", "/api/local/producao/", "//api/store", "/API/STORE",
-                     "/api/eu/", "/api/store?/api/eu", "/local/producao/../custos/custos.js", "/local/producao/.x"):
+                     "/api/eu/", "/api/store?/api/eu", "/local/producao/../custos/custos.js", "/local/producao/.x",
+                     "/api/local/demandas/../producao/op", "/api/local/demandas/", "/local/demandas/../custos/custos.js"):
             self.negado("GET", path)
-        for path in ("/api/local/producao/apontar/", "/api/local/producao/entrar/../op/gerar", "/api/presence/"):
+        for path in ("/api/local/producao/apontar/", "/api/local/producao/entrar/../op/gerar", "/api/presence/",
+                     "/api/local/demandas/entrar/", "/api/local/demandas/entrar/../setor/salvar",
+                     "/api/local/demandas/demanda/criar/x", "/api/local/demandas/demanda/"):
             self.negado("POST", path, {})
         st, _, _ = self.req("GET", "/local/producao/api.py", headers=self.h)   # passa a lista, mas o STATIC barra
         self.assertEqual(st, 404)
 
+    def test_negado_para_no_403(self):
+        """Uma resposta só e a conexão fechada: uma checagem que mandasse o 403 e deixasse seguir escreveria outra."""
+        import socket
+        for method, path in (("GET", "/api/store"), ("POST", "/api/local/demandas/setor/salvar")):
+            s = socket.create_connection(("127.0.0.1", self.port), timeout=30)
+            try:
+                h = {"Host": "127.0.0.1:%d" % self.port, **self.h, **({"Content-Length": "2"} if method == "POST" else {})}
+                s.sendall(("%s %s HTTP/1.1\r\n%s\r\n" % (method, path, "".join("%s: %s\r\n" % kv for kv in h.items()))).encode()
+                          + (b"{}" if method == "POST" else b""))
+                raw = b""
+                while True:
+                    part = s.recv(65536)
+                    if not part:
+                        break
+                    raw += part
+            finally:
+                s.close()
+            self.assertEqual(raw.count(b"HTTP/1."), 1, path)
+            self.assertIn(b" 403 ", raw.split(b"\r\n", 1)[0])
+
     def test_presence_nao_segura_edicao(self):
         (self.data / "producao.json").write_text('{"rev": 7}', encoding="utf-8")
+        (self.data / "demandas.json").write_text('{"rev": 4}', encoding="utf-8")
+        (self.data / "custos.json").write_text('{"rev": 9}', encoding="utf-8")
         body = {"tab": TAB, "hold": {"kind": "project", "id": "p1"}, "take": True, "watch": {"kind": "project", "id": "p1"}}
         st, _, raw = self.req("POST", "/api/presence", body, self.h)
         self.assertEqual(st, 200, raw)
-        self.assertEqual(json.loads(raw), {"local": {"producao": 7}})   # nada de rev do store nem travas
+        self.assertEqual(json.loads(raw), {"local": {"producao": 7, "demandas": 4}})   # nada de rev do store, travas nem custos
         self.assertEqual(server.LEASES, {})
         self.assertEqual(self.req("POST", "/api/presence", {"tab": "x"}, self.h)[0], 400)   # aba ainda é conferida
 
@@ -232,7 +268,7 @@ class SessaoOperador(Base):
         for h in (full, {}):
             self.assertEqual(self.req("GET", "/api/store", headers=h)[0], 200)
             st, _, raw = self.req("GET", "/api/modules", headers=h)
-            self.assertEqual(len(json.loads(raw)["local"]), 4)
+            self.assertEqual(len(json.loads(raw)["local"]), 5)
             st, _, raw = self.req("GET", "/api/local/custos", headers=h)
             self.assertEqual(st, 200)
         body = {"tab": TAB, "hold": {"kind": "project", "id": "p1"}, "take": False, "watch": None}

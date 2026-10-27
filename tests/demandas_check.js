@@ -18,17 +18,48 @@ function startServer(){return new Promise((res,rej)=>{
 function killTree(p){if(!p||p.exitCode!==null)return;if(process.platform==='win32')spawnSync('taskkill',['/T','/F','/PID',String(p.pid)]);else p.kill('SIGKILL')}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
-async function boot(){
+// papel: finge o /api/eu de um aparelho da rede (a trava do servidor tem teste próprio em tests/test_operador.py)
+async function boot(papel){
   const dom=await JSDOM.fromURL('http://127.0.0.1:'+PORT+'/',{runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,beforeParse(w){
-    w.fetch=(u,o)=>fetch(new URL(u,'http://127.0.0.1:'+PORT).href,o);   // jsdom não tem fetch: o do Node, com a origem do servidor
+    w.fetch=(u,o)=>papel&&u==='/api/eu'?Promise.resolve(new Response(JSON.stringify({papel}),{headers:{'Content-Type':'application/json'}}))
+      :fetch(new URL(u,'http://127.0.0.1:'+PORT).href,o);   // jsdom não tem fetch: o do Node, com a origem do servidor
     w.matchMedia=w.matchMedia||(q=>({matches:false,media:q,onchange:null,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){},dispatchEvent(){return false}}));
     w.Element.prototype.scrollIntoView=w.Element.prototype.scrollIntoView||function(){};
     Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});
     w.addEventListener('error',e=>console.log('PAGE ERROR',e.message));
   }});
   const w=dom.window;
-  for(let t0=Date.now();Date.now()-t0<30000;await sleep(100))try{if(w.eval('S').ready&&w.NestLocal.views.demandas&&w.document.getElementById('dmboard'))break}catch(e){}
+  for(let t0=Date.now();Date.now()-t0<30000;await sleep(100))try{if((papel||w.eval('S').ready)&&w.NestLocal.views.demandas&&w.document.getElementById('dmboard'))break}catch(e){}
   return w;
+}
+// Tablet do chão (PIN do chão): Produção e Demandas em duas abas, sem menu, sem as outras telas, sem Administrador,
+// cada tela com o próprio login (a pessoa das Demandas continua entrada ao trocar de aba).
+async function tabletChao(){
+  const w=await boot('operador'),d=w.document,$=s=>d.querySelector(s),$$=s=>[...d.querySelectorAll(s)];
+  const until=async(f,ms=8000)=>{for(const t0=Date.now();Date.now()-t0<ms;await sleep(50))try{if(f())return true}catch(e){}return false};
+  const vis=s=>{const e=$(s);return !!e&&w.getComputedStyle(e).display!=='none'};
+  const aba=v=>$('.oper-tabs button[data-view="'+v+'"]');
+  ok(await until(()=>d.documentElement.dataset.papel==='operador'&&$('main').dataset.view==='producao'&&$('.oper-tabs')),'tablet do chão abre no Chão de fábrica com as abas');
+  ok($$('.oper-tabs button').map(b=>b.dataset.view).join()==='producao,demandas'&&aba('producao').classList.contains('on'),'duas abas: Chão de fábrica e Demandas');
+  ok(!vis('.rail')&&!vis('.top')&&!vis('#planboard')&&!vis('#prodboard')&&vis('#prdboard')&&!vis('#dmboard'),'sem menu nem outras telas; só a Produção');
+  aba('demandas').click();
+  ok(await until(()=>$('main').dataset.view==='demandas'&&vis('#dmboard')&&!vis('#prdboard')&&aba('demandas').classList.contains('on')),'aba Demandas troca a tela');
+  ok(await until(()=>!$('#dm-login').hidden&&$('#dm-login .dm-lgcard')),'Demandas abre em "Quem é você?"');
+  const semAdm=()=>!$('[data-act=lgk][data-v=adm]')&&!/Administrador/.test($('#dm-login').textContent);
+  ok(semAdm(),'sem a opção Administrador'+(semAdm()?'':' (ainda aparece: '+$('#dm-login').textContent.slice(0,120)+')'));
+  // login próprio das Demandas: setor, nome e código (Carlos foi criado no roteiro do ADM)
+  ok(await until(()=>$('[data-act=lgs][data-v=CNC]')),'a lista de setores chega na tela de entrada');
+  $('[data-act=lgs][data-v=CNC]').click();await until(()=>$('.dm-lguser'));
+  $$('.dm-lguser').find(b=>b.textContent.includes('Carlos')).click();
+  const cod=$('#dm-lg-code');cod.value='1234';cod.dispatchEvent(new w.Event('input',{bubbles:true}));$('.dm-lgbtn').click();
+  ok(await until(()=>$('#dm-login').hidden&&/Olá, Carlos/.test($('#dmboard').textContent)),'pessoa das Demandas entra com o código dela');
+  aba('producao').click();
+  ok(await until(()=>$('main').dataset.view==='producao'&&vis('#prdboard')&&!vis('#dmboard')),'volta para o Chão de fábrica');
+  ok(!/Carlos/.test($('#prdboard').textContent),'a Produção não herda o login das Demandas');
+  aba('demandas').click();
+  ok(await until(()=>$('main').dataset.view==='demandas'&&/Olá, Carlos/.test($('#dmboard').textContent)),'de volta nas Demandas, Carlos continua entrado');
+  ok(!w.eval('S').ready,'nada do resto do programa foi carregado (store)');
+  w.close();
 }
 (async()=>{
   const srv=await startServer();
@@ -51,7 +82,8 @@ async function boot(){
     w.showView('demandas');
     ok(await until(()=>!$('#dm-login').hidden&&$('#dm-login .dm-lgcard')),'abre em "Quem é você?"');
     ok(w.getComputedStyle($('#dmboard')).display==='flex','#dmboard aparece na tela Demandas');
-    // ADM (computador principal: papel maquina)
+    // ADM (computador principal: papel maquina); a opção só aparece depois que o /api/eu responde
+    ok(await until(()=>$('[data-act=lgk][data-v=adm]')),'computador principal tem a opção Administrador');
     click('[data-act=lgk][data-v=adm]');click('.dm-lgbtn');
     ok(await until(()=>$('#dm-login').hidden&&$('.dm-tab[data-v=painel]')),'Administrador entra como Escritório '+toast());
     // setores
@@ -121,6 +153,9 @@ async function boot(){
     const st0=probe.map(e=>{const c=w.getComputedStyle(e);return [c.display,c.backgroundColor,c.color,c.fontFamily,c.padding].join('|')});
     par.insertBefore(link,nx);
     ok(probe.length>=3&&st0.join()===st1.join(),'estilos do CutFlow iguais com e sem demandas.css ('+probe.length+' elementos)');
-  }finally{killTree(srv);fs.rmSync(data,{recursive:true,force:true})}
+    w.close();
+    await tabletChao();
+  }finally{killTree(srv);   // no Windows o servidor recém-morto ainda pode segurar arquivos: tenta de novo e não reprova por isso
+    try{fs.rmSync(data,{recursive:true,force:true,maxRetries:10,retryDelay:200})}catch(e){console.log('aviso: pasta temporária ficou em '+data)}}
   console.log(process.exitCode?'houve falhas':'tudo certo');
 })().catch(e=>{console.log('FAIL '+e.stack);process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo
