@@ -4,6 +4,8 @@ Arquivo `.cfbak` = b"CFBK1" + sal(16) + nonce(12) + AES-GCM(zip), chave = scrypt
 O cabeçalho inteiro entra como dado associado do GCM: trocar qualquer byte invalida o arquivo.
 O zip leva os `*.json` e `*.jsonl` do topo de `data/` (o mesmo conjunto de `store.snapshot()`),
 menos `backup.json`: a senha guardada ali só abre nesta máquina e restaurar não deve mudar o destino.
+Leva também os anexos das Demandas (`data/demandas-anexos/<id>.jpg|png|pdf`) sob `demandas-anexos/`;
+backup antigo, sem eles, restaura igual (e deixa a pasta de anexos vazia, como faz com os .json que não tem).
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import time
 import zipfile
@@ -38,6 +41,9 @@ MAX_BYTES = 512 * 1024 * 1024  # teto do .cfbak e da soma descompactada (zip-bom
 MAX_ENTRIES = 10000
 CONFIG = "backup.json"
 NAME_RE = re.compile(r"^(?!(?:CON|PRN|AUX|NUL|COM\d|LPT\d)\.)[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}\.(json|jsonl)$", re.I)  # CON.json etc. são dispositivos no Windows
+ANEXOS = "demandas-anexos"
+ANEXO_RE = re.compile(r"^a[0-9a-f]{16}\.(jpg|png|pdf)$")   # o mesmo nome fechado de local/demandas/demandas_store.py
+MAGICO = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n", "pdf": b"%PDF-"}
 FILE_RE = re.compile(r"^cutflow-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})\.cfbak$")
 DEFAULTS = {"auto": False, "intervalo_h": 24, "manter": 14, "destino": "", "senha": ""}
 BAD = "Senha errada ou arquivo danificado."
@@ -77,11 +83,27 @@ def _data_files() -> list:
                   if p.is_file() and p.name != CONFIG and NAME_RE.match(p.name))
 
 
+def _anexo_files() -> list:
+    pasta = store.data_dir() / ANEXOS
+    if not pasta.is_dir():
+        return []
+    return sorted(p for p in pasta.iterdir() if p.is_file() and ANEXO_RE.fullmatch(p.name))
+
+
+def _anexo_ok(name: str, data: bytes) -> bool:
+    """Nome `demandas-anexos/<id>.<ext>` (sem subpasta nem ..) e bytes iniciais do tipo da extensão."""
+    pasta, _, arq = name.partition("/")
+    m = ANEXO_RE.fullmatch(arq) if pasta == ANEXOS else None
+    return m is not None and data.startswith(MAGICO[m.group(1)])
+
+
 def criar(destino: Path, senha: str) -> Path:
     """Grava `cutflow-AAAA-MM-DD-HHMMSS.cfbak` em `destino` e devolve o caminho."""
     _check_senha(senha)  # recusa senha vazia antes de ler qualquer coisa
     with store.LOCK:  # cópia consistente: nenhuma gravação no meio da leitura
         files = {p.name: p.read_bytes() for p in _data_files()}
+        # anexo nunca é reescrito (nome inédito a cada envio): ler sem o LOCK das Demandas não pega meio arquivo
+        files.update({"%s/%s" % (ANEXOS, p.name): p.read_bytes() for p in _anexo_files()})
     if sum(len(b) for b in files.values()) > MAX_BYTES:   # restaurar recusaria: melhor falhar já, com aviso
         raise ValueError("Dados grandes demais para um backup (mais de %d MB)." % (MAX_BYTES // 2**20))
     buf = io.BytesIO()
@@ -122,7 +144,8 @@ def podar(destino: Path, manter: int) -> list:
 
 
 def _read_backup(arquivo: Path, senha: str) -> dict:
-    """Descriptografa e valida tudo; devolve {nome: texto}. Nada em data/ é tocado aqui."""
+    """Descriptografa e valida tudo; devolve {nome: texto}, anexo como {"demandas-anexos/<arq>": bytes}.
+    Nada em data/ é tocado aqui."""
     arquivo = Path(arquivo)
     if arquivo.stat().st_size > MAX_BYTES + HEADER_LEN + 16:
         raise ValueError("Arquivo de backup grande demais.")
@@ -137,6 +160,12 @@ def _read_backup(arquivo: Path, senha: str) -> dict:
             out = {}
             for info in infos:
                 name = info.filename
+                if name.startswith(ANEXOS + "/") and name not in out:
+                    data = zf.read(info)   # o tamanho lido é limitado por file_size
+                    if not _anexo_ok(name, data):
+                        raise ValueError("Backup com anexo inválido: %r" % name[:80])
+                    out[name] = data
+                    continue
                 if not NAME_RE.match(name) or name in out:
                     raise ValueError("Backup com nome de arquivo inválido: %r" % name[:80])
                 text = zf.read(info).decode("utf-8")  # o tamanho lido é limitado por file_size
@@ -160,14 +189,22 @@ def restaurar(arquivo: Path, senha: str) -> Path:
             n += 1
             antes = root / "backups" / ("%s-%d" % (stamp, n))
         antes.mkdir(parents=True)
+        anexos = root / ANEXOS
+        if anexos.exists():   # a pasta inteira e antes dos .json: se o Windows segurar um anexo, nada mudou ainda
+            store._replace(anexos, antes / ANEXOS)
         for p in _data_files():
             for f in (p, p.with_name(p.name + ".bak")):
                 if f.exists():
                     store._replace(f, antes / f.name)
         try:
             for name, text in files.items():
-                store.atomic_write(root / name, text)
+                if isinstance(text, bytes):   # anexo
+                    anexos.mkdir(exist_ok=True)
+                    store._write_file(root / name, text)
+                else:
+                    store.atomic_write(root / name, text)
         except BaseException:   # falhou no meio: tira o que entrou e devolve o que estava em `antes`
+            shutil.rmtree(anexos, ignore_errors=True)
             for p in _data_files():
                 for f in (p, p.with_name(p.name + ".bak")):
                     if f.exists():

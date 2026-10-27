@@ -68,7 +68,7 @@ button{font:inherit;font-weight:600;padding:11px;border:0;border-radius:10px;bac
 # STATIC = arquivos que podem sair da pasta; PAGE = os que a página carrega; KINDS = tipos extras de trava;
 # REV_FILE = JSON em data/ cujo "rev" o /api/presence repassa para as outras abas.
 LOCAL_NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
-LOCAL_FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(js|css)$")
+LOCAL_FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(js|css|woff2)$")   # woff2: fonte própria (a CSP barra fonte de fora)
 _LOCAL_MODS: dict = {}   # nome -> ((caminho, mtime), módulo)
 MOD_RESERVED = modpack.RESERVADOS   # subpastas de local_dir() que não são módulo
 _VERIF: dict = {}        # pasta -> (carimbo dos arquivos, manifest | None, erro)
@@ -248,7 +248,8 @@ def local_revs() -> dict:
 # Editor de Peças (pasta editor/): opcional, fica fora do instalador. Só estes arquivos saem da pasta.
 EDITOR_FILES = ("/editor/editor.js", "/editor/editor.css", "/editor/sketch.js", "/editor/esboco.js", "/editor/esboco_bg.wasm")
 # tipo fixo: o registro do Windows às vezes diz text/plain para .js, e módulo ES com nosniff exige tipo de script
-STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".wasm": "application/wasm"}
+STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".wasm": "application/wasm",
+                ".woff2": "font/woff2"}
 
 
 def editor_available() -> bool:
