@@ -24,7 +24,7 @@ import assinatura
 MANIFEST = "manifest.json"
 SIG = "manifest.sig"
 NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")   # igual ao LOCAL_NAME_RE do server.py
-FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(py|js|css|json)$")   # sem "/", "\\", ".." nem ":" (zip slip)
+FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(py|js|css|json|woff2)$")   # sem "/", "\\", ".." nem ":" (zip slip)
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 RESERVADOS = {"pendentes", "removidos"}   # subpastas de <modulos>, não podem virar nome de módulo
 WIN_DEV = {"CON", "PRN", "AUX", "NUL", *("COM%d" % i for i in range(10)), *("LPT%d" % i for i in range(10))}
