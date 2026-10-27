@@ -398,13 +398,20 @@ TUNNEL_HOST = re.compile(r"^[a-z0-9-]+\.trycloudflare\.com$")
 
 # Sessão do PIN do chão de fábrica: lista fechada, todo o resto é 403 (HEAD conta como GET).
 # Nada do editor de peças: o /api/modules do operador já diz editor=False.
+# Duas telas: o apontamento da produção e a tela de operador das demandas. As rotas de ADM das demandas (setor/,
+# pessoa/, prioridade, estender, crono, historico, GET anexo/<id>) ficam de fora; o api.py recusa de novo.
+OPERADOR_MODULOS = ("producao", "demandas")
 OPERADOR_ROTAS = frozenset({
     ("GET", "/"), ("GET", "/index.html"), ("GET", "/app.js"),
     ("GET", "/api/eu"), ("GET", "/api/modules"), ("POST", "/api/presence"),
     ("GET", "/api/local/producao"), ("POST", "/api/local/producao/entrar"), ("POST", "/api/local/producao/apontar"),
+    ("GET", "/api/local/demandas"),
 })
-OPERADOR_RE = re.compile(r"GET /api/local/producao/(fila|chapa)/[A-Za-z0-9_-]{1,40}|GET /local/producao/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,59}")
-OPERADOR_MSG = "Aparelho do chão de fábrica: só apontamento."
+OPERADOR_RE = re.compile(r"GET /api/local/producao/(fila|chapa)/[A-Za-z0-9_-]{1,40}"
+                         r"|GET /local/(producao|demandas)/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,59}"
+                         r"|POST /api/local/demandas/(entrar|sair|vista|demanda/(criar|aceitar|pausar|retomar|concluir"
+                         r"|cancelar|reatribuir|cobrar|comentar)|anexo/(enviar|ler|apagar)|nota/(lida|todas))")
+OPERADOR_MSG = "Aparelho do chão de fábrica: só apontamento e demandas."
 
 
 # Presença e trava de edição (vários aparelhos): um edita o projeto/produto, os outros só veem.
@@ -1123,7 +1130,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._admin(path, b"")
         if path == "/api/modules":
             local = [{"name": n, "page": ["/local/%s/%s" % (n, f) for f in _local_files(m, "PAGE") if f in _local_files(m, "STATIC")]}
-                     for n, m in local_modules().items() if self.papel != "operador" or n == "producao"]
+                     for n, m in local_modules().items() if self.papel != "operador" or n in OPERADOR_MODULOS]
             return self._json({"editor": editor_available() and self.papel != "operador", "local": local})
         if path.startswith("/api/local/"):
             return self._local_api("GET", path, b"")
@@ -1306,8 +1313,8 @@ class Handler(SimpleHTTPRequestHandler):
                 tab = body.get("tab")
                 if not isinstance(tab, str) or not TAB_RE.match(tab):
                     raise ValueError("Aba inválida.")
-                if self.papel == "operador":   # o tablet do chão não segura edição nem vê travas: só a rev da produção
-                    return self._json({"local": {n: r for n, r in local_revs().items() if n == "producao"}})
+                if self.papel == "operador":   # o tablet do chão não segura edição nem vê travas: só as revs das telas dele
+                    return self._json({"local": {n: r for n, r in local_revs().items() if n in OPERADOR_MODULOS}})
                 hold, watch = doc_key(body.get("hold")), doc_key(body.get("watch"))
             except (ValueError, AttributeError, UnicodeError) as exc:
                 return self._fail(400, str(exc) or "Pedido inválido.")

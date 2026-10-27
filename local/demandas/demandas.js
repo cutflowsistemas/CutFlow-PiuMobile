@@ -24,7 +24,7 @@ const SUB_OP = 'Receba, execute e acompanhe as solicitações do seu setor.';
 
 /* ---------- estado (só memória da página: o tk nunca vai para storage) ---------- */
 const D = {
-  booted: false, srv: null, pub: null, v: null, at: 0, tk: null, eu: null, role: null, imp: null,
+  booted: false, srv: null, euPronto: false, pub: null, v: null, at: 0, tk: null, eu: null, role: null, imp: null,
   tab: 'painel', opTab: 'recv', opF: 'mine', view: 'board', mapSort: 'crit', q: '', fSt: '', fSec: '', fPrio: '', fType: '',
   hq: '', hSt: '', hFrom: '', hTo: '', hArq: '', arq: null, period: 7, crono: null, cronoP: 0,
   admSub: 'sectors', uq: '', uSec: '', uSt: '', open: null, notif: false, mod: null, form: null, sform: null, uform: null,
@@ -217,8 +217,8 @@ function renderBell(){
   if(!root) return;
   const n = unread(), b = $('dm-badge');
   b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
-  const nb = document.querySelector('.nav[data-local="demandas"] .dm-navbadge');
-  if(nb){nb.hidden = !n; nb.textContent = n > 99 ? '99+' : String(n)}
+  // contador no botão do rail e na aba "Demandas" do tablet do chão (app.js)
+  for(const nb of document.querySelectorAll('[data-local="demandas"] .dm-navbadge')){nb.hidden = !n; nb.textContent = n > 99 ? '99+' : String(n)}
 }
 function ringBell(){const bt = $('dm-bell'); if(!bt) return; bt.classList.remove('dm-ring'); void bt.offsetWidth; bt.classList.add('dm-ring')}
 function showAlert(n){
@@ -254,8 +254,10 @@ function become(role, eu, tk){
   Object.assign(D, {role, eu: eu || null, tk: tk || null, imp: null, v: null, seen: null, feedSeen: null, arq: null, crono: null, cronoP: 0, open: null, notif: false, lastKey: ''});
   if(root){$('dm-alerts').textContent = ''; closePanels()}
 }
+// aparelho restrito (PIN do chão ou das Demandas): só operador; o servidor recusa o resto de qualquer jeito
+const restrito = () => !!D.srv && D.srv !== 'maquina' && D.srv !== 'completo';
 function whoBody(){
-  const L = D.lg, admOk = D.srv !== 'operador';
+  const L = D.lg, admOk = D.euPronto && !restrito();   // até o /api/eu responder, nada de Administrador na tela
   if(!admOk) L.k = 'op';
   const op = L.k === 'op', secs = activeSectors().filter(s => peopleOf(s.id).length);
   if(op && L.sec && !secs.some(s => s.id === L.sec)) L.sec = '';
@@ -282,7 +284,7 @@ async function doLogin(){
   const L = D.lg;
   L.err = '';
   if(L.k === 'adm'){
-    if(D.srv === 'operador') return;
+    if(restrito()) return;
     let r = null;
     try{r = await window.api('/api/local/demandas')}catch(e){L.err = errMsg(e)}
     if(r && (r.papel !== 'adm' || !Array.isArray(r.demandas))) L.err = 'Este aparelho não tem acesso de administrador.';
@@ -1199,6 +1201,7 @@ function onKey(e){
 async function boot(){
   D.booted = true;
   try{const eu = await window.api('/api/eu'); D.srv = eu && eu.papel || null}catch(_){D.srv = null}
+  D.euPronto = true;
   await loadPub();
   render();
 }

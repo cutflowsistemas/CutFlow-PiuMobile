@@ -121,11 +121,24 @@ class DemandasGateTests(unittest.TestCase):
         v = self.get(API, self.sessao("completo"))
         self.assertEqual(v["papel"], "adm")
 
-    def test_tablet_do_chao_barrado(self):
+    def test_tablet_do_chao_so_opera(self):
+        self.ok("setor/salvar", {"modo": "novo", "id": "CNC", "nome": "Corte CNC", "icone": "⚙️", "cor": "#3B82F6", "rev": 0})
+        self.ok("pessoa/salvar", {"modo": "novo", "nome": "Carlos", "setor": "CNC", "codigo": "1234", "rev": 0})
         h = self.sessao("operador")
-        self.assertEqual(self.req("GET", API, h)[0], 403)
-        self.assertEqual(self.post("entrar", {"pessoa": "p0", "codigo": "1234"}, h)[0], 403)
-        self.assertEqual(self.req("GET", "/local/demandas/demandas.js", h)[0], 403)
+        self.assertEqual(self.req("GET", "/local/demandas/demandas.js", h)[0], 200)
+        pub = self.get(API, h)   # tela "quem é você?": só o necessário para escolher, sem demandas nem notas
+        self.assertEqual(sorted(pub), ["pessoas", "setores"])
+        self.assertNotIn("sal", json.dumps(pub))
+        self.assertEqual(self.post("setor/salvar", {"modo": "novo", "id": "MAR", "nome": "Marcenaria", "icone": "🪚",
+                                                    "cor": "#7A4419", "rev": 0}, h)[0], 403)   # a lista do servidor barra
+        self.assertEqual(self.post("vista", {}, h)[0], 403)   # sem tk o módulo recusa: aqui não existe Escritório
+        st, _, raw = self.post("entrar", {"pessoa": "p0", "codigo": "1234"}, h)
+        self.assertEqual(st, 200, raw)
+        tk = json.loads(raw)["tk"]
+        v = self.ok("demanda/criar", {"tk": tk, "titulo": "Afiar a fresa 6 mm", "tipo": "man", "motivo": "Outro", "prio": "norm",
+                                      "est": 30, "para": {"s": "CNC", "p": None}, "desc": ""}, h)
+        self.assertEqual((v["papel"], len(v["demandas"])), ("pessoa", 1))
+        self.assertEqual(self.post("crono", {"tk": tk, "dias": 7}, h)[0], 403)
 
     def test_corpo_ruim(self):
         self.assertEqual(self.req("POST", API + "/vista", {"Content-Type": "application/json"}, b"{x")[0], 400)

@@ -170,6 +170,7 @@ class Contrato(Base):
         self.assertEqual([s["id"] for s in pub["setores"]], ["PCP", "CNC", "ESP"])
         self.assertEqual([p["nome"] for p in pub["pessoas"]], ["Helena", "Carlos", "Fernanda"])
         self.assertEqual(set(pub["pessoas"][0]), {"id", "nome", "setor", "mat", "ativo", "_rv"})
+        self.assertEqual(self.erro(self.get, ctx={"papel": "desconhecido"}), 403)   # perfil estranho fecha
 
     def test_sem_sal_nem_hash(self):
         raw = self.disco()["pessoas"][0]
