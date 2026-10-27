@@ -130,8 +130,12 @@ class PacoteTest(Base):
             m["name"] = nome
             self.recusa(self.refazer(self.pacote(), manifest=m), "Nome de módulo")
 
+    def test_fonte_woff2_entra_no_pacote(self):
+        (self.src / "fonte.woff2").write_bytes(b"wOF2\x00\x01")
+        self.assertIn("fonte.woff2", modpack.verificar_pacote(self.pacote())["files"])
+
     def test_tipo_nao_permitido_e_dispositivo(self):
-        for nome in ("run.exe", "con.js", "manifest.json"):
+        for nome in ("run.exe", "con.js", "manifest.json", "fonte.ttf"):
             m = modpack.verificar_pacote(self.pacote())
             m["files"][nome] = modpack._sha(b"x")
             self.recusa(self.refazer(self.pacote(), extra={nome: b"x"}, manifest=m), "não permitido")

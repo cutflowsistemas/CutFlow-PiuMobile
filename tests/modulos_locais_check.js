@@ -5,10 +5,11 @@ const {JSDOM}=require('jsdom'),{spawn,spawnSync}=require('child_process'),fs=req
 const REPO=path.resolve(__dirname,'..');
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'nest-mods-'));
 const PY=process.env.PYTHON||(process.platform==='win32'?'py':'python3');
-const MODS=['producao','custos','indicadores'];
+const MODS=['producao','custos','indicadores','demandas'];
 let PORT=0;
+// fila de conexões 64 (padrão 5): com a máquina ocupada a página pede vários arquivos de uma vez e o Windows recusava
 function startServer(){return new Promise((res,rej)=>{
-  const code=`import sys;sys.path.insert(0,${JSON.stringify(REPO)});import server;from http.server import ThreadingHTTPServer;s=ThreadingHTTPServer(('127.0.0.1',0),server.Handler);print(s.server_address[1],flush=True);s.serve_forever()`;
+  const code=`import sys;sys.path.insert(0,${JSON.stringify(REPO)});import server;from http.server import ThreadingHTTPServer;ThreadingHTTPServer.request_queue_size=64;s=ThreadingHTTPServer(('127.0.0.1',0),server.Handler);print(s.server_address[1],flush=True);s.serve_forever()`;
   const p=spawn(PY,[...(PY==='py'?['-3']:[]),'-c',code],{env:{...process.env,NEST_DATA:data,NEST_LOCAL:'1',NEST_LOCAL_DIR:path.join(REPO,'local')}});
   let out='';p.stderr.on('data',d=>{if(process.env.E2E_VERBOSE)process.stderr.write(d)});
   p.stdout.on('data',d=>{out+=d;const m=/^(\d+)\s/.exec(out);if(m&&!PORT){PORT=+m[1];res(p)}});

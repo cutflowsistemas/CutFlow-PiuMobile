@@ -23,7 +23,7 @@ import server
 from http.server import ThreadingHTTPServer
 
 STUB = """
-STATIC = ("demo.js", "demo.css", "extra.js")
+STATIC = ("demo.js", "demo.css", "extra.js", "demo.woff2", "demo.ttf")
 PAGE = ("demo.css", "demo.js", "fora.js")
 KINDS = ("ticket", "project")
 REV_FILE = "demo.json"
@@ -69,7 +69,7 @@ class LocalModuleTests(unittest.TestCase):
         demo = self.mods / "demo"
         demo.mkdir()
         (demo / "api.py").write_text(STUB, encoding="utf-8")
-        for name in ("demo.js", "demo.css", "seed.json", "segredo.js"):
+        for name in ("demo.js", "demo.css", "seed.json", "segredo.js", "demo.woff2", "demo.ttf"):
             (demo / name).write_text("/* %s */" % name, encoding="utf-8")
         server._LOCAL_MODS.clear()
         server.LEASES.clear()
@@ -172,6 +172,9 @@ class LocalModuleTests(unittest.TestCase):
         self.assertEqual((st, raw), (200, b"/* demo.js */"))
         self.assertTrue(h["Content-Type"].startswith("text/javascript"))
         self.assertEqual(self.req("HEAD", "/local/demo/demo.css")[0], 200)
+        st, h, raw = self.req("GET", "/local/demo/demo.woff2")   # fonte do módulo: tipo fixo
+        self.assertEqual((st, h["Content-Type"], raw), (200, "font/woff2", b"/* demo.woff2 */"))
+        self.assertEqual(self.req("GET", "/local/demo/demo.ttf")[0], 404)   # no STATIC, mas tipo fora da lista
         for path in ("/local/demo/api.py", "/local/demo/seed.json", "/local/demo/segredo.js", "/local/demo/extra.js",
                      "/local/demo/../demo/demo.js", "/local/demo/sub/demo.js", "/local/outro/demo.js", "/server.py"):
             self.assertEqual(self.req("GET", path)[0], 404, path)
@@ -230,7 +233,7 @@ class LocalModuleTests(unittest.TestCase):
     def test_gitignore_e_instalador(self):
         gi = (ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertRegex(gi, r"(?m)^local/\*$")   # tudo fora; só os independentes entram por exceção
-        self.assertEqual(sorted(re.findall(r"(?m)^!local/([a-z0-9_-]+)/$", gi)), ["custos", "indicadores", "producao"])
+        self.assertEqual(sorted(re.findall(r"(?m)^!local/([a-z0-9_-]+)/$", gi)), ["custos", "demandas", "indicadores", "producao"])
         build = (ROOT / "installer" / "build.ps1").read_text(encoding="utf-8")
         listed = build.split("foreach ($f in ", 1)[1].split(")", 1)[0]
         self.assertNotIn("local", listed)

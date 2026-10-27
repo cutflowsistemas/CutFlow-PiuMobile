@@ -58,6 +58,9 @@ CRITICO = {
     "local/custos/api.py": (["local/custos/test_custos_gate.py"], None),
     "local/indicadores/indicadores_calc.py": (["local/indicadores/test_indicadores_calc.py", "tests/test_tempo_real_equiv.py"], None),
     "local/indicadores/api.py": (["local/indicadores/test_indicadores_gate.py", "local/indicadores/test_indicadores_api.py"], None),
+    "local/demandas/demandas_store.py": (["local/demandas/test_demandas_store.py"], None),
+    "local/demandas/demandas_calc.py": (["local/demandas/test_demandas_calc.py"], None),
+    "local/demandas/api.py": (["local/demandas/test_demandas_api.py", "local/demandas/test_demandas_gate.py"], None),
 }
 # alvos de módulos que só existem nesta máquina (fora do Git): local/qa_local.json, no mesmo formato
 _extra = ROOT / "local" / "qa_local.json"
@@ -175,7 +178,8 @@ def _js() -> tuple:
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     checks = ["tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
                                            "tests/editor_e2e.js", "tests/producao_check.js",
-                                           "tests/modulos_locais_check.js"] if tem_jsdom else [])
+                                           "tests/modulos_locais_check.js",
+                                           "tests/demandas_check.js"] if tem_jsdom else [])
     if not tem_jsdom:
         linhas.append("js: jsdom não encontrado (NODE_PATH); checks de tela pulados")
 

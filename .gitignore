@@ -7,6 +7,7 @@ local/*
 !local/producao/
 !local/custos/
 !local/indicadores/
+!local/demandas/
 
 __pycache__/
 *.pyc

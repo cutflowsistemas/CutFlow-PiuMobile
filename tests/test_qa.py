@@ -298,7 +298,7 @@ class Execucao(unittest.TestCase):
         self.assertIn("tests/e2e_jsdom.js: FALHOU (passou de %d s)" % qa.JS_TIMEOUT, linhas)
         self.assertIn("tests/editor_e2e.js: FALHOU (0) FAIL b", linhas)
         self.assertIn("tests/backup_ui_check.js: OK", linhas)
-        for c in ("editor_ui_check", "producao_check", "modulos_locais_check"):
+        for c in ("editor_ui_check", "producao_check", "modulos_locais_check", "demandas_check"):
             self.assertIn("tests/%s.js: OK" % c, linhas)
         with mock.patch.object(qa.shutil, "which", return_value="node"), \
                 mock.patch.object(qa.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")), \
