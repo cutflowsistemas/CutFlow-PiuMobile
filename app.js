@@ -1173,8 +1173,10 @@ function sheetSVG(sh,g,plain,si,rem){
    Depois da última peça, no sentido do encaixe, a chapa é cortada a `espaço` mm da peça mais avançada (corte reto).
    Em L, um degrau aproveita também a faixa livre acima das últimas peças. Sobra menor que a mínima não é cortada.
    As contas são feitas no "quadro do encaixe" (X avança no sentido do preenchimento a partir do canto de início)
-   e voltam para a chapa real. shortcut: em chapa desenhada a linha atravessa a caixa da chapa, não para no contorno. */
-const remCfg=()=>{const r=S.store.settings.remnant||{};return{mode:r.mode==='reto'||r.mode==='L'?r.mode:'',min:+r.min>0?+r.min:300}};
+   e voltam para a chapa real. shortcut: em chapa desenhada a linha atravessa a caixa da chapa, não para no contorno.
+   Contorno (perfil): a linha desce em degraus a `espaço` mm das peças; a sobra informada é o maior retângulo livre.
+   shortcut: os degraus seguem a caixa de cada peça, não o contorno real (peça curva deixa folga); offset real se pedirem. */
+const remCfg=()=>{const r=S.store.settings.remnant||{};return{mode:['reto','L','perfil'].includes(r.mode)?r.mode:'',min:+r.min>0?+r.min:300}};
 function remnantOf(key,sh){const c=remCfg(),g=S.groups[key];if(!c.mode||!sh||!sh.placed.length||!S.snap||!g)return null;
   const o=S.snap.opt,gap=+usedOf(key).gap||0,sx=o.start==='br'||o.start==='tr',sy=o.start==='tl'||o.start==='tr',rows=o.dir==='row';
   const FW=rows?g.h:g.w,FH=rows?g.w:g.h;
@@ -1182,7 +1184,25 @@ function remnantOf(key,sh){const c=remCfg(),g=S.groups[key];if(!c.mode||!sh||!sh
   const back=([X,Y])=>rows?[sx?g.w-Y:Y,sy?g.h-X:X]:[sx?g.w-X:X,sy?g.h-Y:Y];
   const B=sh.placed.map(q=>{const a=toF(q.x,q.y),b=toF(q.x+q.w,q.y+q.h);return[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]});
   const xA=Math.max(...B.map(b=>b[2]))+gap,aOk=FW-xA>=c.min&&FH>=c.min,xEnd=aOk?xA:FW;
-  const dims=(w,h)=>rows?{w:h,h:w}:{w,h},parts=[],cut=[],rF=[];
+  const dims=(w,h)=>rows?{w:h,h:w}:{w,h},parts=[],cut=[],rF=[],descarte={cut:[],parts:[],text:'sobra menor que '+c.min+' mm: descarte'};
+  const fin=labF=>{const txt=parts.map(p=>Math.round(p.w)+' × '+Math.round(p.h)+' mm').join(' + ');
+    const rects=rF.map(([a,b,c,d])=>{const p=back([a,b]),q=back([c,d]);return[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])]});
+    return{cut:cut.map(l=>l.map(back)),parts,rects,text:'sobra '+txt,lab:back(labF)}};
+  if(c.mode==='perfil'){
+    // faixas de Y de cada peça (com o espaço) e, em cada trecho entre elas, o X mais avançado
+    const ys=[...new Set([0,FH,...B.flatMap(b=>[b[1]-gap,b[3]+gap])].map(y=>Math.max(0,Math.min(FH,y))))].sort((a,b)=>a-b),iv=[];
+    for(let i=0;i+1<ys.length;i++){const m=(ys[i]+ys[i+1])/2,x=Math.min(FW,Math.max(0,...B.filter(b=>b[1]-gap<m&&b[3]+gap>m).map(b=>b[2]+gap)));
+      const l=iv[iv.length-1];if(l&&l.x===x)l.y1=ys[i+1];else iv.push({y0:ys[i],y1:ys[i+1],x})}
+    const pts=iv.flatMap(v=>[[v.x,v.y0],[v.x,v.y1]]),edge=x=>x<=0||x>=FW;let run=[];
+    for(let i=0;i+1<pts.length;i++){const a=pts[i],b=pts[i+1];
+      if(a[0]===b[0]&&edge(a[0])){if(run.length>1)cut.push(run);run=[];continue}   // em cima da borda da chapa não se corta
+      if(!run.length)run.push(a);run.push(b)}
+    if(run.length>1)cut.push(run);
+    let top=null;
+    for(let i=0;i<iv.length;i++){let mx=0;for(let j=i;j<iv.length;j++){mx=Math.max(mx,iv[j].x);const w=FW-mx,h=iv[j].y1-iv[i].y0;
+      if(w>=c.min&&h>=c.min&&(!top||w*h>top.w*top.h))top={x:mx,y0:iv[i].y0,y1:iv[j].y1,w,h}}}
+    if(!cut.length||!top)return descarte;
+    parts.push(dims(top.w,top.h));rF.push([top.x,top.y0,FW,top.y1]);return fin([(top.x+FW)/2,(top.y0+top.y1)/2])}
   let best=null;
   if(c.mode==='L')for(const xB of[0,...B.map(b=>b[2]+gap)]){if(xEnd-xB<c.min)continue;
     // peças a menos de `espaço` do corte vertical (ou além dele) ficam abaixo do degrau
@@ -1191,12 +1211,9 @@ function remnantOf(key,sh){const c=remCfg(),g=S.groups[key];if(!c.mode||!sh||!sh
   if(best){cut.push(aOk?[[best.xB,FH],[best.xB,best.yB],[xA,best.yB],[xA,0]]:[[best.xB,FH],[best.xB,best.yB],[FW,best.yB]]);
     if(aOk){parts.push(dims(FW-xA,FH));rF.push([xA,0,FW,FH])}parts.push(dims(xEnd-best.xB,FH-best.yB));rF.push([best.xB,best.yB,xEnd,FH])}
   else if(aOk){cut.push([[xA,0],[xA,FH]]);parts.push(dims(FW-xA,FH));rF.push([xA,0,FW,FH])}
-  if(!cut.length)return{cut:[],parts:[],text:'sobra menor que '+c.min+' mm: descarte'};
-  const lines=cut.map(l=>l.map(back)),txt=parts.map(p=>Math.round(p.w)+' × '+Math.round(p.h)+' mm').join(' + ');
+  if(!cut.length)return descarte;
   // posição do rótulo: meio da sobra principal
-  const lab=back(aOk?[(xA+FW)/2,FH/2]:[(best.xB+FW)/2,(best.yB+FH)/2]);
-  const rects=rF.map(([a,b,c,d])=>{const p=back([a,b]),q=back([c,d]);return[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])]});
-  return{cut:lines,parts,rects,text:'sobra '+txt,lab}}
+  return fin(aOk?[(xA+FW)/2,FH/2]:[(best.xB+FW)/2,(best.yB+FH)/2])}
 function remSVG(rem,plain){if(!rem||!rem.cut.length)return'';
   return rem.cut.map(l=>`<polyline points="${l.map(p=>p[0].toFixed(1)+','+(-p[1]).toFixed(1)).join(' ')}" fill="none" stroke="${plain?'#d00':'#ff6b6b'}" stroke-width="${plain?.5:2}" ${plain?'':'stroke-dasharray="10 6"'} vector-effect="non-scaling-stroke"/>`).join('')+
     (plain?'':`<text x="${rem.lab[0].toFixed(1)}" y="${(-rem.lab[1]).toFixed(1)}" text-anchor="middle" fill="#ff8b8b" font-size="${Math.max(10,Math.min(60,(rem.parts[0]?Math.min(rem.parts[0].w,rem.parts[0].h):100)/8))}">${esc(rem.text)}</text>`)}
@@ -1246,7 +1263,7 @@ function shapeBodies(g){if(!g.shape)return[];const far=1000,mk=rings=>{const pts
 /* ---------- encaixe manual ----------
    Com "Ajuste manual" ligado: clicar pega a peça (ela segue o cursor), clicar de novo solta; arrastar também move.
    Na mão a peça gira e espelha, fica vermelha onde invade outra peça, o espaço ou a margem, e já aparece encostada
-   na vizinha a exatamente o espaço, se estiver perto (ímã, Alt desliga). Clicar na bandeja guarda a peça; da
+   na vizinha a exatamente o espaço, se estiver perto (ímã, Alt desliga); onde não cabe, pula para a posição livre mais próxima. Clicar na bandeja guarda a peça; da
    bandeja, clicar numa peça a pega. Delete tira da chapa, Ctrl+Z / Ctrl+Y desfazem e refazem.
    As contas são as mesmas da compactação do motor. */
 const MAN={sel:null,undo:[],redo:[],carry:null,step:90};   // step: giro do R (graus); carry: peça na mão
@@ -1300,6 +1317,20 @@ function travel(sh,g,q,skip,u,lim){const A=bodyOf(q);
 function magnet(sh,g,q,skip){const lim=SNAP_MM+1,near=t=>t<SNAP_MM;   // travel volta lim quando nada encosta até lá
   for(const ax of[0,1]){const lo=travel(sh,g,q,skip,ax?[0,-1]:[-1,0],lim),hi=travel(sh,g,q,skip,ax?[0,1]:[1,0],lim);
     const d=near(lo)&&(lo<=hi||!near(hi))?-lo:near(hi)?hi:0;if(ax)q.y+=d;else q.x+=d}}
+/* onde não cabe, a peça pula para a posição livre mais próxima do cursor (até o maior lado dela + SNAP_MM):
+   encostada, a `espaço` mm, na caixa de uma vizinha ou na margem. false = nada livre por perto (fica no cursor).
+   shortcut: candidatas pelas caixas; reentrância de peça curva fica com Alt + ímã fino, busca em anel se pedirem. */
+function nearestFit(sh,g,q,skip){const x0=q.x,y0=q.y;magnet(sh,g,q,skip);if(fitsAt(sh,g,q,skip))return true;
+  const A=bodyOf({...q,x:x0,y:y0}),ox=A.bb[0]-x0,oy=A.bb[1]-y0,w=A.bb[2]-A.bb[0],h=A.bb[3]-A.bb[1],R=Math.max(w,h)+SNAP_MM;
+  const xs=[x0,A.mar-ox,g.w-A.mar-w-ox],ys=[y0,A.mar-oy,g.h-A.mar-h-oy];
+  sh.placed.forEach((o,i)=>{if(i===skip)return;const B=bodyOf(o);
+    if(B.bb[0]>A.bb[2]+R||B.bb[2]<A.bb[0]-R||B.bb[1]>A.bb[3]+R||B.bb[3]<A.bb[1]-R)return;const n=needOf(A,B);
+    xs.push(B.bb[2]+n-ox,B.bb[0]-n-w-ox);ys.push(B.bb[3]+n-oy,B.bb[1]-n-h-oy)});
+  const C=[];for(const x of xs)for(const y of ys){const d=Math.hypot(x-x0,y-y0);if(d<=R)C.push([d,x,y])}
+  C.sort((a,b)=>a[0]-b[0]);
+  for(const[,x,y]of C){q.x=x;q.y=y;if(!fitsAt(sh,g,q,skip))continue;
+    magnet(sh,g,q,skip);if(!fitsAt(sh,g,q,skip)){q.x=x;q.y=y}return true}
+  q.x=x0;q.y=y0;return false}
 /* folga medida de novo depois de mexer à mão */
 function remeasure(key){const gr=S.res[key],g=S.groups[key];let gmin=Infinity,mmin=Infinity,ok=true;
   const O=shapeBodies(g);
@@ -1320,7 +1351,7 @@ function manInfo(gr){const q=manTarget();if(!q)return'<span class="man-none">Nen
   return `<b title="${esc(q.it.name)}">${esc(q.it.name)}</b><span>${esc(a)}°${q.mi?' · espelhada':''}${q.fix?' · fixa':''}${MAN.carry?' · na mão':''}</span>`}
 function manualBar(gr){if(!S.snap)return'';const c=MAN.carry,q=S.manual&&manTarget();
   const tray=(gr.fail||[]).map((it,i)=>`<button type="button" class="tray-it${c&&c.src==='tray'&&c.from.i===i?' on':''}" data-tray="${i}" title="${esc(it.name)}"${S.manual?'':' disabled'}><svg viewBox="-2 ${esc(-it.h-2)} ${esc(it.w+4)} ${esc(it.h+4)}" aria-hidden="true"><path d="${path(it.rings)}" fill="${partColor(it)}" fill-rule="evenodd"/></svg><span>${esc(it.name)}</span></button>`).join('');
-  const hint=!S.manual?'':c?'<b>Clique</b> para soltar · <kbd>R</kbd> <kbd>Shift</kbd>+<kbd>R</kbd> ou <kbd>Shift</kbd>+roda giram · <kbd>M</kbd> espelha · <kbd>Esc</kbd> devolve · <kbd>Del</kbd> ou clique na bandeja guarda · <kbd>Alt</kbd> sem ímã'
+  const hint=!S.manual?'':c?'<b>Clique</b> para soltar · <kbd>R</kbd> <kbd>Shift</kbd>+<kbd>R</kbd> ou <kbd>Shift</kbd>+roda giram · <kbd>M</kbd> espelha · <kbd>Esc</kbd> devolve · <kbd>Del</kbd> ou clique na bandeja guarda · encaixa na posição livre mais próxima · <kbd>Alt</kbd> solta livre'
     :'<b>Clique</b> numa peça para pegar e clique de novo para soltar (arrastar também funciona) · <kbd>R</kbd> gira · <kbd>M</kbd> espelha · <kbd>F</kbd> fixa · <kbd>Del</kbd> tira';
   const fixed=q&&q.fix,dis=b=>b?' disabled':'';
   const bar=`<div class="manbar"><label class="man-sw"><input type="checkbox" role="switch" id="manOn" ${S.manual?'checked':''}><span>Ajuste manual</span></label>
@@ -1385,7 +1416,7 @@ function carryCancel(){MAN.carry=null;renderCore()}
 function carryCompute(){const c=MAN.carry,l=c&&c.last;if(!l)return null;const svg=$(`#stage svg[data-si="${l.si}"]`),sh=S.res[c.key].sheets[l.si];if(!svg||!sh)return null;
   const p=svgPoint(svg,l.cx,l.cy);if(!p)return null;const g=S.groups[c.key],skip=c.src==='sheet'&&l.si===c.from.si?c.from.pi:-1;
   const q={it:c.it,rings:c.rings,w:c.w,h:c.h,x:p[0]-c.ox,y:p[1]-c.oy,a:c.a,mi:c.mi,...(c.fix?{fix:1}:{}),...(c.blk?{blk:c.blk}:{})};
-  if(!l.alt)magnet(sh,g,q,skip);return{svg,si:l.si,q,ok:fitsAt(sh,g,q,skip)}}
+  if(!l.alt)nearestFit(sh,g,q,skip);return{svg,si:l.si,q,ok:fitsAt(sh,g,q,skip)}}
 function carryDraw(){const r=carryCompute();if(!r)return;
   document.querySelectorAll('#stage path.carry').forEach(x=>{if(x.parentNode!==r.svg)x.remove()});
   let el=r.svg.querySelector('path.carry');if(!el){el=document.createElementNS('http://www.w3.org/2000/svg','path');r.svg.appendChild(el)}

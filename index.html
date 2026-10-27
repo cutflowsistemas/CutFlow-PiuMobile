@@ -626,7 +626,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
       <label class="f chk"><input type="checkbox" id="epsFrame"> EPS com contorno da chapa</label>
       <div class="row">
         <label class="f">Chapas por arquivo<select id="xMode"><option value="each" selected>1 por arquivo</option><option value="one">Todas em um arquivo</option></select></label>
-        <label class="f">Corte da sobra<select id="remMode"><option value="">Não seccionar</option><option value="reto">Corte reto</option><option value="L">Corte em L (degrau)</option></select></label>
+        <label class="f">Corte da sobra<select id="remMode"><option value="">Não seccionar</option><option value="reto">Corte reto</option><option value="L">Corte em L (degrau)</option><option value="perfil">Contorno das peças (degraus)</option></select></label>
       </div>
       <label class="f">Sobra mínima (mm)<input id="remMin" type="number" min="1" step="10" value="300"></label>
       <p class="msg">“Todas em um arquivo” empilha as chapas com 200 mm entre elas. A sobra sai na camada CORTE_SOBRA. Sobra menor que a mínima não é cortada.</p>

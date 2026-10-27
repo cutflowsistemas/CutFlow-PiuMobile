@@ -80,6 +80,24 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     ok(/pendentes de classificação/.test(askText),'aviso de peças sem modelo na revisão antes de exportar');
     $('[data-x=eps][data-xm=each]').click();await sleep(1500);
     ok(new Set(w.__dl).size===w.__dl.length/2,'exportar de novo gera os mesmos nomes (a ordem de corte não muda)');
+    // sobra pelo contorno das peças: degraus a `espaço` mm, maior retângulo livre
+    {const Sx=w.eval('S'),k=Sx.tab,gg=Sx.groups[k],o=Sx.snap.opt,keep={rem:Sx.store.settings.remnant,start:o.start,dir:o.dir};
+      ok(!!$('#remMode option[value="perfil"]'),'opção "Contorno das peças" no corte da sobra');
+      Sx.store.settings.remnant={mode:'perfil',min:50};o.start='bl';o.dir='col';
+      const gr0=()=>Sx.res[k].sheets[0],G=+w.eval('usedOf')(k).gap||0,fake={placed:[{x:50,y:50,w:100,h:200},{x:160,y:50,w:100,h:100}]},rr=w.remnantOf(k,fake);
+      const want=[[0,50-G],[260+G,50-G],[260+G,150+G],[150+G,150+G],[150+G,250+G],[0,250+G]];
+      ok(rr&&rr.cut.length===1&&JSON.stringify(rr.cut[0].map(p=>p.map(v=>+v.toFixed(6))))===JSON.stringify(want.map(p=>p.map(v=>+v.toFixed(6)))),'degraus seguem as peças a '+G+' mm: '+JSON.stringify(rr&&rr.cut));
+      const hit=(r,b)=>r[0]<b.x+b.w&&r[2]>b.x&&r[1]<b.y+b.h&&r[3]>b.y;
+      ok(rr.rects.length===1&&!fake.placed.some(b=>hit(rr.rects[0],b))&&/^sobra \d+ × \d+ mm$/.test(rr.text),'retângulo da sobra livre de peças: '+rr.text);
+      const real=w.remnantOf(k,gr0());
+      ok(real&&(real.cut.length?real.cut.every(l=>l.every((p,i)=>(!i||p[0]===l[i-1][0]||p[1]===l[i-1][1])&&p[0]>=0&&p[0]<=gg.w&&p[1]>=0&&p[1]<=gg.h&&
+        !gr0().placed.some(b=>p[0]>b.x-G+0.01&&p[0]<b.x+b.w+G-0.01&&p[1]>b.y-G+0.01&&p[1]<b.y+b.h+G-0.01))):/descarte/.test(real.text)),'no encaixe real: só degraus, dentro da chapa e a '+G+' mm das peças');
+      // faixa de uma peça começando dentro do espaço de outra: a linha não pode encostar
+      const f2={placed:[{x:10,y:100,w:100,h:100},{x:10,y:10,w:30,h:G+84}]},r2=w.remnantOf(k,f2);
+      ok(r2.cut.length&&r2.cut.every(l=>l.every((p,i)=>!i||!f2.placed.some(b=>{const xa=Math.min(p[0],l[i-1][0]),xb=Math.max(p[0],l[i-1][0]),ya=Math.min(p[1],l[i-1][1]),yb=Math.max(p[1],l[i-1][1]);
+        return xb>b.x-G+0.01&&xa<b.x+b.w+G-0.01&&yb>b.y-G+0.01&&ya<b.y+b.h+G-0.01}))),'degraus com faixas intercaladas: nenhum trecho a menos de '+G+' mm: '+JSON.stringify(r2.cut));
+      Sx.store.settings.remnant={mode:'perfil',min:1e6};ok(/descarte/.test(w.remnantOf(k,fake).text),'sobra menor que a mínima: descarte');
+      Sx.store.settings.remnant=keep.rem;o.start=keep.start;o.dir=keep.dir}
     // ajuste manual: clicar pega a peça, ela gira na mão, clicar de novo solta
     w.svgPoint=(svg,x,y)=>[x,y];   // jsdom não tem layout: coordenada da tela = mm da chapa
     const ev=(el,type,x,y,o={})=>el.dispatchEvent(new w.MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,...o}));
@@ -97,10 +115,25 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     const c=MAN.carry,tx=g.w-c.w-60,ty=g.h-c.h-60;
     ev(sv(),'pointermove',tx+c.ox,ty+c.oy);await sleep(60);
     ok(!!$('#stage path.carry')&&!$('#stage path.carry').classList.contains('bad'),'peça na mão desenhada no cursor, verde onde cabe');
-    ev(sv(),'pointermove',-200,-200);await sleep(60);
-    ok($('#stage path.carry').classList.contains('bad'),'vermelha onde invade a margem');
-    const u0=MAN.undo.length;ev(sv(),'pointerdown',-200,-200);ev(sv(),'pointerup',-200,-200);
+    ev(sv(),'pointermove',-5000,-5000);await sleep(60);
+    ok($('#stage path.carry').classList.contains('bad'),'vermelha longe de qualquer lugar livre');
+    {const r=w.carryCompute();ok(r&&Math.abs(r.q.x-(-5000-c.ox))<0.01&&Math.abs(r.q.y-(-5000-c.oy))<0.01,'sem lugar livre perto: a prévia fica no cursor')}
+    const u0=MAN.undo.length;ev(sv(),'pointerdown',-5000,-5000);ev(sv(),'pointerup',-5000,-5000);
     ok(!!MAN.carry&&MAN.undo.length===u0,'clicar onde não cabe: continua na mão, nada gravado');
+    // em cima da vizinha: com Alt fica vermelha; sem Alt pula para a posição livre mais próxima
+    {const P=gr().sheets[0].placed,nb={...P[0],x:1000,y:600};P.push(nb);   // vizinha provisória (o encaixe do teste tem 1 peça por chapa)
+      const cx=nb.x+nb.w/2-c.w/2+c.ox,cy=nb.y+nb.h/2-c.h/2+c.oy;
+      ev(sv(),'pointermove',cx,cy,{altKey:true});await sleep(60);
+      ok($('#stage path.carry').classList.contains('bad'),'com Alt, em cima da vizinha: vermelha (sem ímã)');
+      ev(sv(),'pointermove',cx,cy);await sleep(60);const r=w.carryCompute();
+      ok(r&&r.ok&&!$('#stage path.carry').classList.contains('bad')&&Math.hypot(r.q.x-(cx-c.ox),r.q.y-(cy-c.oy))<=Math.max(c.w,c.h)+12.01,
+        'em cima da vizinha: pula para a posição livre mais próxima ('+(r&&r.q.x.toFixed(1))+','+(r&&r.q.y.toFixed(1))+')');
+      const fx={placed:[{...nb,x:500,y:500}]},pq={...gr().sheets[0].placed[0],x:500+nb.w-5,y:500};
+      w.nearestFit(fx,g,pq,-1);const need=w.eval("needOf")(w.bodyOf(pq),w.bodyOf(fx.placed[0]));
+      const ob=w.bodyOf(fx.placed[0]),pb=w.bodyOf(pq);
+      ok(Math.abs(pq.y-500)<0.01&&Math.abs(pb.bb[0]-(ob.bb[2]+need))<0.05,'vai para o encosto mais próximo (direita, mesma linha): bb '+pb.bb[0].toFixed(2)+' vs '+(ob.bb[2]+need).toFixed(2));
+      {const tq={...pq,x:3,y:4};ok(w.nearestFit({placed:[]},{w:5,h:5},tq,-1)===false&&tq.x===3&&tq.y===4,'chapa menor que a peça: não cabe e a peça fica onde estava')}
+      ok(w.fitsAt(fx,g,pq,-1)&&Math.abs(w.bodyGap(w.bodyOf(pq),w.bodyOf(fx.placed[0]),need+1)-need)<0.05,'peça sobreposta encosta a exatamente '+need+' mm da vizinha');P.pop()}
     ev(sv(),'pointerdown',tx+c.ox,ty+c.oy);ev(sv(),'pointerup',tx+c.ox,ty+c.oy);
     const q1=gr().sheets[0].placed[0];
     ok(!MAN.carry&&Math.abs(q1.x-tx)<0.01&&Math.abs(q1.y-ty)<0.01&&MAN.undo.length===u0+1,'segundo clique solta no lugar: '+q1.x.toFixed(1)+','+q1.y.toFixed(1));
