@@ -174,7 +174,8 @@ def _js() -> tuple:
     tem_jsdom = subprocess.call([node, "-e", "require.resolve('jsdom')"], cwd=ROOT,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     checks = ["tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
-                                           "tests/editor_e2e.js", "tests/producao_check.js"] if tem_jsdom else [])
+                                           "tests/editor_e2e.js", "tests/producao_check.js",
+                                           "tests/modulos_locais_check.js"] if tem_jsdom else [])
     if not tem_jsdom:
         linhas.append("js: jsdom não encontrado (NODE_PATH); checks de tela pulados")
 

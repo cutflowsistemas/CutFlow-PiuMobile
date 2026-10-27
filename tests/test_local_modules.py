@@ -84,7 +84,8 @@ class LocalModuleTests(unittest.TestCase):
         server.LEASES.clear()
 
     def req(self, method, path, headers=None, body=None):
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        # 30 s: no qa.py all este arquivo roda junto com os checks jsdom (cada um com servidor) e passava de 10 s
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         try:
             c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
             c.putheader("Host", "127.0.0.1:%d" % self.port)

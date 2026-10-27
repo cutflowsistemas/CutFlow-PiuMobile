@@ -362,16 +362,16 @@ function sepGrupos(r){const ps=loadPresets(),G=new Map();
     if(!G.has(k))G.set(k,{mat,th,matSrc:p?'seleção':r.matSrc,thSrc:p?'seleção':r.thSrc,parts:[]});G.get(k).parts.push(q)});
   return[...G.values()]}
 let SEP=null;
-const SVGNS='http://www.w3.org/2000/svg';
+const SEP_NS='http://www.w3.org/2000/svg';
 function sepOpen(i){const r=IMP.rows[i],ps=sepPresets();
   SEP={i,r,ps,asg:r.asg.slice(),sel:new Set(),q:'',pan:false,V:{k:1,x:0,y:0},lim:[1e-3,1e3],box:boxOf(r.parts.map(partBox))};
   $('#sepFile').textContent=r.name+' · '+r.parts.length+' peça(s)';
   const w=$('#sepWorld');w.replaceChildren();
-  r.parts.forEach((q,k)=>{const[ox,oy]=q.at||[0,0],e=document.createElementNS(SVGNS,'path');
+  r.parts.forEach((q,k)=>{const[ox,oy]=q.at||[0,0],e=document.createElementNS(SEP_NS,'path');
     e.setAttribute('d',q.rings.map(g=>'M'+g.map(p=>(p[0]+ox).toFixed(2)+' '+(p[1]+oy).toFixed(2)).join('L')+'Z').join(''));
     e.setAttribute('fill-rule','evenodd');e.setAttribute('vector-effect','non-scaling-stroke');e.dataset.i=k;w.appendChild(e)});
   const t=$('#sepTxt');t.replaceChildren();
-  for(const x of r.texts){const e=document.createElementNS(SVGNS,'text');e.textContent=x.t;t.appendChild(e)}
+  for(const x of r.texts){const e=document.createElementNS(SEP_NS,'text');e.textContent=x.t;t.appendChild(e)}
   $('#sepQ').value='';sepTool(false);showModal('sepModal','#sepOk');SEP.solto=false;sepFit(SEP.box,true);sepPaint()}
 /* tamanho do desenho na tela: offsetWidth não sofre a escala da animação de abertura do modal */
 function sepSize(){const s=$('#sepSvg');return[s.clientWidth||800,s.clientHeight||500]}

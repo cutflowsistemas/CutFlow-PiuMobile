@@ -204,6 +204,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
        'sugestão pelos textos: cada peça no preset da sua coluna');
      ok(de(0,3000)==='skip'&&de(1500,3000)==='skip'&&de(3200,3000)==='skip'&&a0.filter(x=>x==='skip').length===4,'caixinha em volta de cada título fica fora');
      ok(svgS.querySelectorAll('#sepWorld path').length===12&&$('#sepTxt').children.length===5&&/12 peça/.test($('#sepFile').textContent),'desenho com todas as peças (a moldura com furo é uma) e os textos');
+     ok([...svgS.querySelectorAll('#sepWorld path'),...$('#sepTxt').children].every(e=>e.namespaceURI==='http://www.w3.org/2000/svg')&&[...$('#sepTxt').children].every(e=>e.localName==='text'),'peças e textos são elementos SVG (path e text)');
      ok($('#sepPresets').querySelectorAll('.sep-mat').length===3&&/Compensado[\s\S]*Duratex[\s\S]*MDF/.test($('#sepPresets').textContent),'presets agrupados por material');
      // arrastar: seleciona só as peças inteiras dentro; tecla 1 = primeiro do painel (Compensado 15)
      arrasta([1300,800],[2500,1790]);
