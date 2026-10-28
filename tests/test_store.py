@@ -265,6 +265,26 @@ class StoreTests(unittest.TestCase):
             store.load_project("x1", "../store")
         self.assertIn("products", store.load())
 
+    def test_product_code_saved_trimmed_and_optional(self):
+        doc = {"name": "Mesa", "parts": [{"id": 1}]}
+        store.save_project("c1", dict(doc, code="  MES-0042 "), "product")
+        self.assertEqual(store.load_project("c1", "product")["code"], "MES-0042")
+        store.save_project("c2", dict(doc, code=""), "product")
+        self.assertEqual(store.load_project("c2", "product")["code"], "")
+        store.save_project("c3", dict(doc, code="x" * 40), "product")   # no limite
+        self.assertEqual(store.load_project("c3", "product")["code"], "x" * 40)
+        store.save_project("c4", doc, "product")
+        self.assertNotIn("code", store.load_project("c4", "product"))   # produto antigo: sem código, sem campo
+        self.assertEqual(store.CODE_MAX, 40)
+
+    def test_product_code_rejected(self):
+        for bad, frag in ((42, "Código do produto inválido"), (None, "Código do produto inválido"),
+                          ("x" * 41, "até 40 caracteres"), ("A\nB", "Código do produto inválido")):
+            with self.subTest(code=bad), self.assertRaises(ValueError) as cm:
+                store.save_project("c9", {"name": "Mesa", "parts": [], "code": bad}, "product")
+            self.assertIn(frag, str(cm.exception))
+            self.assertFalse((self.d / "product_c9.json").exists(), "recusa não pode gravar nada")
+
     def test_snapshot_daily_and_prunes(self):
         store.save({"models": [{"id": "m"}]}, 0)
         store.log("import", {"n": 1})

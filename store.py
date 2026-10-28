@@ -752,9 +752,14 @@ def validate_origin(o) -> dict:
     return {"base": check_id(o.get("base")), "variant": _text(o.get("variant"), "Origem da variante", 40), "baseRev": rev}
 
 
+CODE_MAX = 40
+
+
 def clean_product(payload: dict) -> dict:
     """Produto com sketch/geo das peças e params/variants/origin conferidos. Produto antigo (sem nada disso) passa igual."""
     out = dict(payload)
+    if "code" in out:   # código de referência, opcional
+        out["code"] = _text(out["code"], "Código do produto", CODE_MAX, empty=True).strip()
     for key in ("params", "variants", "origin"):
         if out.get(key) is None:
             out.pop(key, None)

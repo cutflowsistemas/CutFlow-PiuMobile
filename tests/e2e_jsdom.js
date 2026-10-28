@@ -174,6 +174,33 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     // produto novo: base separada da área de encaixe
     await w.eval('newProduct')();await sleep(600);
     ok(w.eval('PR').id&&w.eval('PR').doc.parts.length===0&&w.eval('S').parts.length===3,'novo produto começa vazio e não mexe no encaixe');
+    // código do produto: opcional, vai para o arquivo e o índice, busca acha, repetido só avisa, cópia nasce sem código
+    {const W=s=>w.eval(s),typ=(el,v)=>{el.value=v;el.dispatchEvent(new w.Event('input',{bubbles:true}));el.dispatchEvent(new w.Event('change',{bubbles:true}))};
+     const id1=W('PR').id;ok($('#prodCode').value===''&&!$('#prodCode').readOnly&&$('#prodCodeDup').hidden,'produto novo: código vazio e editável, sem aviso');
+     ok($('#prodSide .pcode').hidden,'sem código: resumo sem etiqueta');
+     typ($('#prodCode'),'  MES-0042 ');ok(!$('#prodSide .pcode').hidden&&$('#prodSide .pcode').textContent==='MES-0042','resumo mostra o código enquanto digita');await W('prodFlush')();
+     const f1=JSON.parse(fs.readFileSync(path.join(data,'product_'+id1+'.json'),'utf8'));
+     ok(W('PR').doc.code==='MES-0042'&&f1.code==='MES-0042'&&W('prodIdx')().find(x=>x.id===id1).code==='MES-0042'&&$('#prodCode').value==='MES-0042','código sem espaços no produto, no arquivo e no índice');
+     $('#prodEdit').checked=false;$('#prodEdit').dispatchEvent(new w.Event('change'));
+     ok($('#prodCode').readOnly,'com Edição desligada o código fica só leitura');
+     typ($('#prodCode'),'OUTRO');ok(W('PR').doc.code==='MES-0042','só leitura: digitar não muda o código');
+     await W('dupProduct')();await sleep(300);const id2=W('PR').id;
+     ok(id2!==id1&&W('PR').doc.code===''&&W('prodIdx')().find(x=>x.id===id2).code==='','cópia do produto nasce sem código');
+     W('PR').edit=true;W('renderProduct')();typ($('#prodCode'),'mes-0042');
+     ok(!$('#prodCodeDup').hidden&&/Código já usado em/.test($('#prodCodeDup').textContent),'código repetido (sem diferenciar maiúsculas) mostra aviso');
+     await W('prodFlush')();ok(JSON.parse(fs.readFileSync(path.join(data,'product_'+id2+'.json'),'utf8')).code==='mes-0042','repetido só avisa: grava mesmo assim');
+     typ($('#prodCode'),'');ok($('#prodCodeDup').hidden,'código vazio nunca é repetido');await W('prodFlush')();
+     await W('openProduct')(null);$('#prodFilter').value='mes-00';$('#prodFilter').dispatchEvent(new w.Event('input'));
+     const cards=[...w.document.querySelectorAll('#prodList [data-prod]')];
+     ok(cards.length===1&&cards[0].dataset.prod===id1&&cards[0].querySelector('.pcode').textContent==='MES-0042','busca pelo código acha o produto e o card mostra o código');
+     $('#prodFilter').value='';$('#prodFilter').dispatchEvent(new w.Event('input'));
+     await W('openProduct')(id1);ok($('#prodCode').value==='MES-0042'&&$('#prodSide .pcode').textContent==='MES-0042','reabrir mantém o código (campo e resumo)');
+     $('#prodEdit').checked=true;$('#prodEdit').dispatchEvent(new w.Event('change'))}   // os testes de importação abaixo editam este produto
+    // visualizador do encaixe só em Encaixar: Exportar, Presets e Sistema mostram só o painel e não recolhem
+    {const sv=w.eval('showView'),m=$('main');
+     for(const v of['export','presets','sistema']){sv(v);sv(v,true);ok(m.dataset.view===v&&!m.classList.contains('nopanel'),v+': clicar de novo no menu não esconde o painel')}
+     ok(!$('#xClose')&&!/ev-export|ev-presets|ev-sistema/.test(w.document.documentElement.innerHTML),'sem botão de fechar painel nem avisos do visualizador por tela');
+     sv('encaixe');sv('encaixe',true);ok(m.classList.contains('nopanel'),'encaixe: o painel continua recolhível');sv('encaixe',true);sv('produtos')}
     // CDR: o navegador manda para /api/cdr e lê o DXF de volta (aqui, a saída real do conversor para tests/fixtures/amostra.cdr)
     {const cdrDxf=fs.readFileSync(path.join(__dirname,'fixtures','amostra_cdr.dxf'),'utf8'),real=w.fetch,sent=[];
      w.fetch=(u,o)=>{if(u==='/api/cdr'){sent.push(o);return Promise.resolve(new Response(cdrDxf))}return real(u,o)};

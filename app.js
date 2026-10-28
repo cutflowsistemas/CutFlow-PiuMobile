@@ -1138,7 +1138,7 @@ function renderCore(){
   $('#pdfDl').disabled=!S.pdf;$('#modalDl').disabled=!S.pdf;
   const sv=S.savedNest,old=savedNestStale();$('#nestSave').disabled=!ready;$('#nestOpen').disabled=!sv||old;
   $('#nestInfo').className='msg'+(old?' w':'');$('#nestInfo').textContent=sv?'Encaixe salvo em '+whenLabel(sv.savedAt)+' · '+sv.sheets+' chapa(s).'+(old?' As peças ou chapas mudaram desde então: ele não pode mais ser aberto.':''):'Nenhum encaixe salvo neste projeto.';
-  if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else if(NEST.busy)stage.innerHTML='<div class="empty"><b>Calculando o encaixe…</b>As chapas aparecem aqui quando o cálculo terminar.</div>';else stage.innerHTML='<div class="empty"><span class="ev ev-encaixe"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</span><span class="ev ev-export"><b>Nada para exportar ainda.</b>Encaixe as peças para liberar os arquivos de corte.</span><span class="ev ev-presets"><b>Presets de encaixe.</b>Cada preset guarda a chapa, o espaço entre peças e a margem de um material.</span><span class="ev ev-sistema"><b>Sistema.</b>Backup, módulos, licença e acesso pela rede deste computador.</span></div>';return}
+  if(!R){$('#kpi').textContent=S.parts.length?'pronto para encaixar':'sem peças';const stage=$('#stage');stage.classList.remove('sheets-in');stage.dataset.sheetSig='';stage.dataset.sheetDone='';if(!S.parts.length)stage.innerHTML='<div class="empty"><b>Importe um arquivo para começar.</b>Cada contorno fechado vira uma peça; furos internos são reconhecidos.</div>';else if(NEST.busy)stage.innerHTML='<div class="empty"><b>Calculando o encaixe…</b>As chapas aparecem aqui quando o cálculo terminar.</div>';else stage.innerHTML='<div class="empty"><b>Peças prontas para encaixar.</b>Ajuste material, espessura e quantidade e clique em Encaixar.</div>';return}
   const gr=R[S.tab],g=S.groups[S.tab];let tot=0,ar=0,ns=0;Object.keys(R).forEach(k=>{ns+=R[k].sheets.length;const gg=S.groups[k];ar+=R[k].sheets.length*sheetArea(gg);tot+=used(R[k])});
   /* folga medida pelo motor do servidor depois da compactação (o motor do navegador não mede) */
   const fol=gr.gapMin!=null?` · folga medida <b>${esc(nfmt(gr.gapMin,2))} mm</b>`+(gr.marMin!=null?` · margem <b>${esc(nfmt(gr.marMin,2))} mm</b>`:''):'';
@@ -1959,6 +1959,7 @@ function operTabs(telas){
 /* ---------- interface: navegação, painel e zoom (só aparência; não toca em dados nem no encaixe) ---------- */
 const mainEl=$('main'),appEl=$('#app');
 function kickView(){mainEl.classList.remove('view-in');void mainEl.offsetWidth;mainEl.classList.add('view-in');clearTimeout(mainEl._vin);mainEl._vin=setTimeout(()=>mainEl.classList.remove('view-in'),280)}
+const SO_PAINEL=['export','presets','sistema'];   // telas sem visualizador: o painel é a tela, não recolhe
 function showView(v,toggle){
   const changed=mainEl.dataset.view!==v;
   const bd=v==='produtos'?$('#prodboard'):v==='pecas'?$('#board'):null;
@@ -1970,7 +1971,7 @@ function showView(v,toggle){
   if(v==='sistema'){loadNet();loadMaq()}
   if(NestLocal.views[v])NestLocal.views[v].open();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
-  mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same);
+  mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same&&!SO_PAINEL.includes(v));
   $('#go').classList.toggle('pri',v==='encaixe'||v==='export');
   const open=!mainEl.classList.contains('nopanel');
   document.querySelectorAll('.sec[data-view]').forEach(el=>{el.hidden=el.dataset.view!==v});
@@ -1986,7 +1987,6 @@ $('.rail').addEventListener('click',e=>{const b=e.target.closest('.nav[data-view
   showView(b.dataset.view,!back)});   // voltando para a lista: não recolhe o painel
 $('#go').addEventListener('click',()=>{if(['pecas','produtos','planejamento'].includes(mainEl.dataset.view))showView('encaixe')},true);
 $('#panelToggle').onclick=()=>showView(mainEl.dataset.view,true);
-$('#xClose').onclick=()=>showView(mainEl.dataset.view,true);
 $('#railToggle').onclick=()=>{const wide=$('.rail').offsetWidth>100;appEl.classList.toggle('rail-min',wide);appEl.classList.toggle('rail-max',!wide);
   $('#railToggle').querySelector('span').textContent=wide?'Expandir menu':'Recolher menu'};
 const ZOOMS=[1,1.5,2,3,4,6,8];let zf=1;
@@ -2017,9 +2017,13 @@ const initials=t=>String(t||'?').trim().split(/[\s_-]+/).filter(Boolean).map(w=>
 // marcas iguais na mesma lista ganham ·2, ·3… na ordem de criação (ex.: PLANEJAMENTO-3 e a cópia)
 const marks=names=>{const n={};return names.map(t=>{const m=initials(t);n[m]=(n[m]||0)+1;return n[m]>1?m+'·'+n[m]:m})};
 /* params/variants/origin: Editor de Peças (docs/EDITOR-CONTRATO.md §3); ausentes = produto antigo, o JSON os omite */
-const prodPayload=()=>({name:PR.doc.name,uid:PR.doc.uid,files:PR.doc.files,parts:PR.doc.parts,createdAt:PR.doc.createdAt,params:PR.doc.params,variants:PR.doc.variants,origin:PR.doc.origin});
+const prodPayload=()=>({name:PR.doc.name,code:PR.doc.code,uid:PR.doc.uid,files:PR.doc.files,parts:PR.doc.parts,createdAt:PR.doc.createdAt,params:PR.doc.params,variants:PR.doc.variants,origin:PR.doc.origin});
 function prodSyncIdx(){const ix=prodIdx().find(x=>x.id===PR.id);if(!ix)return;const P=PR.doc.parts;
-  Object.assign(ix,{name:PR.doc.name,parts:P.length,units:P.reduce((a,p)=>a+p.qty,0),updatedAt:new Date().toISOString()});autosave()}
+  Object.assign(ix,{name:PR.doc.name,code:PR.doc.code,parts:P.length,units:P.reduce((a,p)=>a+p.qty,0),updatedAt:new Date().toISOString()});autosave()}
+/* Código é opcional; repetido em outro produto só avisa (sem diferenciar maiúsculas). */
+const codeDup=(code,id)=>{const k=String(code||'').trim().toLowerCase();return k?prodIdx().find(x=>x.id!==id&&String(x.code||'').trim().toLowerCase()===k)||null:null};
+function prodCodeWarn(){const o=PR.doc&&codeDup(PR.doc.code,PR.id),el=$('#prodCodeDup');el.hidden=!o;el.textContent=o?'Código já usado em “'+o.name+'”.':'';
+  const tag=$('#prodSide .pcode');if(tag&&PR.doc){tag.textContent=PR.doc.code;tag.hidden=!PR.doc.code}}
 async function prodSave(){if(!PR.id||PR.ro)return;const id=PR.id,body=JSON.stringify(prodPayload());if(body===PR.sent)return;
   const r=await api('/api/product/'+id,{...prodPayload(),rev:PR.rev}).catch(e=>{if(e.status===409&&/^Em edição/.test(e.message)&&id===PR.id)roLost('product:'+id,e.message);throw e});
   if(id!==PR.id)return;PR.rev=r.rev;PR.sent=body}
@@ -2030,20 +2034,20 @@ async function openProduct(id){await prodFlush();
   if(!id){PR.id=null;PR.doc=null;PR.ro=null;renderProducts();roUI();beat();return}
   const d=await api('/api/product/'+id),moved=id!==PR.id;if(moved)PR.ro=null;
   PR.id=id;PR.mat=moved?'':PR.mat;PR.edit=false;PR.stale=false;PR.rev=Number.isInteger(d.rev)?d.rev:0;
-  PR.doc={name:String(d.name||(prodIdx().find(x=>x.id===id)||{}).name||'Produto'),uid:Math.max(0,num(d.uid,0)),files:Array.isArray(d.files)?d.files:[],createdAt:d.createdAt||'',
+  PR.doc={name:String(d.name||(prodIdx().find(x=>x.id===id)||{}).name||'Produto'),code:String(d.code||'').trim().slice(0,40),uid:Math.max(0,num(d.uid,0)),files:Array.isArray(d.files)?d.files:[],createdAt:d.createdAt||'',
     params:Array.isArray(d.params)?d.params:undefined,variants:Array.isArray(d.variants)?d.variants:undefined,origin:d.origin&&typeof d.origin==='object'?d.origin:undefined,
     parts:(Array.isArray(d.parts)?d.parts:[]).map(p=>({...normPart(p),mirror:!!p.mirror,rot:PROD_ROT.some(r=>r[0]===p.rot)?p.rot:'auto',gap:p.gap==null?null:Math.max(0,num(p.gap,0)),mar:p.mar==null?null:Math.max(0,num(p.mar,0))}))};
   PR.sent=JSON.stringify(prodPayload());renderProducts();if(moved){roUI();beat()}}
 function renderProducts(){const home=!PR.id;$('#prodHome').hidden=!home;$('#prodDetail').hidden=home;
   const L=prodIdx(),dt=v=>{const d=new Date(v);return isNaN(d)?'':d.toLocaleDateString('pt-BR')};
   $('#prodCount').textContent=L.length?L.length+' no total':'';
-  if(home){const q=($('#prodFilter').value||'').trim().toLowerCase(),ord=L.filter(p=>!q||String(p.name).toLowerCase().includes(q)).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+  if(home){const q=($('#prodFilter').value||'').trim().toLowerCase(),ord=L.filter(p=>!q||[p.name,p.code].join(' ').toLowerCase().includes(q)).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
     const mk=marks(ord.map(p=>p.name).reverse()).reverse();$('#prodList').innerHTML=ord.map((p,k)=>`<article class="pcard" style="--i:${k}">
       <button type="button" class="pcard-open" data-prod="${esc(p.id)}" aria-label="Abrir produto ${esc(p.name)}"><span class="pcard-mark" aria-hidden="true">${esc(mk[k])}</span>
-        <span class="pcard-txt"><b>${esc(p.name)}</b><span>${esc(p.parts||0)} peça(s) · ${esc(p.units||0)} unidade(s)</span></span></button>
+        <span class="pcard-txt">${p.code?`<span class="pcode">${esc(p.code)}</span>`:''}<b>${esc(p.name)}</b><span>${esc(p.parts||0)} peça(s) · ${esc(p.units||0)} unidade(s)</span></span></button>
       <div class="pcard-meta">${p.createdAt?`<span>Criado em ${esc(dt(p.createdAt))}</span>`:''}</div>
       <div class="pcard-foot"><span class="pcard-hint">Abrir →</span><button type="button" class="icon pcard-del" data-del-prod="${esc(p.id)}" aria-label="Excluir produto ${esc(p.name)}" title="Excluir produto"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></div></article>`).join('')
-      ||`<div class="board-empty">${L.length?'Nenhum produto com esse nome.<button type="button" class="ghost" data-clear-q="prodFilter">Limpar busca</button>':'<b>Nenhum produto ainda.</b>Crie o primeiro e importe as peças dele.<button type="button" class="pri" data-new-prod>Novo produto</button>'}</div>`;
+      ||`<div class="board-empty">${L.length?'Nenhum produto com esse nome ou código.<button type="button" class="ghost" data-clear-q="prodFilter">Limpar busca</button>':'<b>Nenhum produto ainda.</b>Crie o primeiro e importe as peças dele.<button type="button" class="pri" data-new-prod>Novo produto</button>'}</div>`;
     const old=S.store.projects.filter(p=>p.id!==MESA);$('#oldProj').hidden=!old.length;
     $('#oldList').innerHTML=old.map(p=>`<div class="plan-item"><span class="pcard-mark" aria-hidden="true">${esc(initials(p.code))}</span><span><b>${esc(p.code)} · ${esc(p.product)}</b><small>${p.createdAt?'Criado em '+esc(dt(p.createdAt)):''}</small></span><button type="button" data-old="${esc(p.id)}">Importar como produto</button></div>`).join('');
     const tot=k=>L.reduce((a,p)=>a+(+p[k]||0),0);
@@ -2051,6 +2055,7 @@ function renderProducts(){const home=!PR.id;$('#prodHome').hidden=!home;$('#prod
   renderProduct()}
 function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),ro=PR.edit?'':' disabled';
   if(document.activeElement!==$('#prodName'))$('#prodName').value=d.name;
+  if(document.activeElement!==$('#prodCode'))$('#prodCode').value=d.code;$('#prodCode').readOnly=!PR.edit;
   $('#prodEdit').checked=PR.edit;$('#prodEdit').disabled=!!PR.ro;$('#prodLock').hidden=PR.edit;$('#prodName').readOnly=!PR.edit;$('#prodImport').disabled=!PR.edit;$('#prodDetail').classList.toggle('locked',!PR.edit);
   $('#prodInfo').textContent=P.length+' peça(s) · '+un+' unidade(s)';
   // visualização por material: filtro no topo e um bloco por material · espessura (os dados não mudam)
@@ -2070,11 +2075,12 @@ function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),
   $('#prodParts').innerHTML=[...groups].filter(([k])=>!PR.mat||PR.mat===k).map(([k,L])=>`<section class="pgroup"><header class="pgroup-hd"><span class="mat-dot" style="--mc:${matColor(L[0])}"></span><b>${esc(k)}</b><span>${esc(L.length)} peça(s) · ${esc(L.reduce((a,p)=>a+p.qty,0))} unidade(s)</span></header><div class="ptiles">${L.map(card).join('')}</div></section>`).join('')
     ||'<div class="board-empty"><b>Produto sem peças.</b>Importe os desenhos (DXF, DWG, CDR ou SVG) das peças deste produto.<button type="button" class="pri" data-prod-import${ro}>Importar peças</button></div>';
   const mats=[...new Set(P.map(p=>p.mat+' · '+p.th+' mm'))];
-  $('#prodSide').innerHTML=`<div class="psum"><div class="psum-hd"><span class="pcard-mark" aria-hidden="true">${esc(initials(d.name))}</span><div><b>${esc(d.name)}</b><span>${esc(d.files.length)} arquivo(s) importado(s)</span></div></div>
+  $('#prodSide').innerHTML=`<div class="psum"><div class="psum-hd"><span class="pcard-mark" aria-hidden="true">${esc(initials(d.name))}</span><div><span class="pcode"${d.code?'':' hidden'}>${esc(d.code)}</span><b>${esc(d.name)}</b><span>${esc(d.files.length)} arquivo(s) importado(s)</span></div></div>
     <dl class="psum-dl"><div><dt>Peças</dt><dd>${esc(P.length)}</dd></div><div><dt>Unidades</dt><dd>${esc(un)}</dd></div></dl>
     ${mats.length?`<div class="psum-links"><b>Materiais</b>${mats.map(m=>`<span class="tag inf">${esc(m)}</span>`).join('')}</div>`:''}
     <button type="button" data-prod-dup>Duplicar produto</button>
-    <button type="button" class="psum-del" data-del-prod="${esc(PR.id)}"${ro}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir produto</button></div>`}
+    <button type="button" class="psum-del" data-del-prod="${esc(PR.id)}"${ro}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Excluir produto</button></div>`;
+  prodCodeWarn()}
 function prodCommit(use,partial){const d=PR.doc,done=[];
   for(const r of use){const fid=nid('f'),stem=r.name.replace(/\.\w+$/,''),before=d.parts.length,grupos=sepGrupos(r);
     for(const{mat,th,parts}of grupos)for(const p of parts){const sig=partSig(p);
@@ -2094,8 +2100,8 @@ async function startProdImport(files){files=[...files];if(!files.length||!PR.id|
 async function newProduct(){await prodFlush();
   let n=1,name='Novo produto';while(prodIdx().some(p=>p.name===name))name='Novo produto '+(++n);
   const id=nid('pr'),now=new Date().toISOString();
-  try{await api('/api/product/'+id,{name,uid:0,files:[],parts:[],createdAt:now})}catch(e){toast(e.message,'bad');return}
-  prodIdx().push({id,name,parts:0,units:0,createdAt:now});autosave();hist('product.create',{id,name});
+  try{await api('/api/product/'+id,{name,code:'',uid:0,files:[],parts:[],createdAt:now})}catch(e){toast(e.message,'bad');return}
+  prodIdx().push({id,name,code:'',parts:0,units:0,createdAt:now});autosave();hist('product.create',{id,name});
   await openProduct(id);PR.edit=true;renderProduct();const el=$('#prodName');el.focus();el.select()}
 async function deleteProduct(id){const p=prodIdx().find(x=>x.id===id);if(!p)return;
   if(!await ask('Excluir o produto “'+p.name+'” ('+(p.parts||0)+' peça(s))?\n\nEle sai da base. O arquivo fica guardado na pasta data/ marcado como excluído e pode ser recuperado depois.','Excluir produto',true))return;
@@ -2110,6 +2116,8 @@ $('#prodEdit').onchange=e=>{PR.edit=e.target.checked;renderProduct()};
 $('#prodFile').onchange=e=>{const fl=[...e.target.files];e.target.value='';startProdImport(fl).catch(x=>toast(x.message,'bad'))};
 $('#prodName').addEventListener('input',e=>{if(!PR.doc||!PR.edit)return;PR.doc.name=e.target.value.slice(0,120);prodChanged();$('#prodSide b').textContent=PR.doc.name});
 $('#prodName').addEventListener('change',e=>{if(PR.doc&&!PR.doc.name.trim()){PR.doc.name='Produto sem nome';e.target.value=PR.doc.name;prodChanged()}});
+$('#prodCode').addEventListener('input',e=>{if(!PR.doc||!PR.edit)return;PR.doc.code=e.target.value.trim().slice(0,40);prodChanged();prodCodeWarn()});
+$('#prodCode').addEventListener('change',e=>{if(PR.doc)e.target.value=PR.doc.code});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-clear-q]');if(!b)return;const i=$('#'+b.dataset.clearQ);i.value='';i.dispatchEvent(new Event('input',{bubbles:true}));i.focus()});
 $('#prodboard').addEventListener('click',e=>{
   const o=e.target.closest('[data-prod]');if(o){openProduct(o.dataset.prod).catch(x=>toast(x.message,'bad'));return}
@@ -2158,13 +2166,13 @@ function renderPlan(){const pl=curPlan();$('#planHome').hidden=!!pl;$('#planDeta
   const L=planItems(pl),P=prodIdx(),q=($('#planFilter').value||'').trim().toLowerCase();
   if(document.activeElement!==$('#planName'))$('#planName').value=pl.name;
   document.querySelectorAll('[data-plf]').forEach(el=>{if(document.activeElement!==el)el.value=el.dataset.plf==='status'?planStatus(pl):(pl[el.dataset.plf]||'')});
-  $('#planCat').innerHTML=P.filter(p=>!q||String(p.name).toLowerCase().includes(q)).sort((a,b)=>String(a.name).localeCompare(String(b.name),'pt-BR')).map(p=>{const inPlan=L.some(r=>r.id===p.id);
-    return `<div class="plan-item${inPlan?' in':''}"><span class="pcard-mark" aria-hidden="true">${esc(initials(p.name))}</span><span><b>${esc(p.name)}</b><small>${esc(p.parts||0)} peça(s) · ${esc(p.units||0)} unidade(s) por produto</small></span>
+  $('#planCat').innerHTML=P.filter(p=>!q||[p.name,p.code].join(' ').toLowerCase().includes(q)).sort((a,b)=>String(a.name).localeCompare(String(b.name),'pt-BR')).map(p=>{const inPlan=L.some(r=>r.id===p.id);
+    return `<div class="plan-item${inPlan?' in':''}"><span class="pcard-mark" aria-hidden="true">${esc(initials(p.name))}</span><span>${p.code?`<span class="pcode">${esc(p.code)}</span>`:''}<b>${esc(p.name)}</b><small>${esc(p.parts||0)} peça(s) · ${esc(p.units||0)} unidade(s) por produto</small></span>
       <button type="button" data-plan-add="${esc(p.id)}" ${inPlan?'disabled':''}>${inPlan?'Adicionado':'Adicionar'}</button></div>`}).join('')
-    ||`<div class="msg">${P.length?'Nenhum produto com esse nome.':'Nenhum produto na base. Crie em Produtos.'}</div>`;
+    ||`<div class="msg">${P.length?'Nenhum produto com esse nome ou código.':'Nenhum produto na base. Crie em Produtos.'}</div>`;
   $('#planSeq').checked=pl.seq!==false;$('#planNear').checked=pl.near!==false;
   $('#planRows').innerHTML=L.map((r,k)=>{const p=P.find(x=>x.id===r.id);return `<div class="plan-item plan-row" data-plan-row="${esc(r.id)}"><span class="plan-ord"><button type="button" data-plan-mv="-1" ${k?'':'disabled'} aria-label="Subir ${esc(p.name)}">▲</button><b>${k+1}</b><button type="button" data-plan-mv="1" ${k<L.length-1?'':'disabled'} aria-label="Descer ${esc(p.name)}">▼</button></span><span class="pcard-mark" aria-hidden="true" style="background:${esc(r.color)};color:#04121c">${esc(initials(p.name))}</span>
-      <span><b>${esc(p.name)}</b><small>${esc((p.units||0)*r.qty)} peça(s) no encaixe</small></span>
+      <span>${p.code?`<span class="pcode">${esc(p.code)}</span>`:''}<b>${esc(p.name)}</b><small>${esc((p.units||0)*r.qty)} peça(s) no encaixe</small></span>
       <input type="color" value="${esc(r.color)}" data-plan-color aria-label="Cor de ${esc(p.name)}" title="Cor das peças deste produto no encaixe">
       <label class="f"><input type="number" min="1" step="1" value="${esc(r.qty)}" data-plan-qty aria-label="Quantidade de ${esc(p.name)}"></label>
       <button type="button" class="icon pcard-del" data-plan-del aria-label="Tirar ${esc(p.name)} do planejamento" title="Tirar do planejamento"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
@@ -2335,8 +2343,9 @@ async function oldToProduct(pid){const p=S.store.projects.find(x=>x.id===pid);if
   if(!await ask('Criar o produto “'+name+'” com as '+parts.length+' peça(s) do projeto antigo?\n\nO projeto continua guardado em data/.','Importar',false))return;
   await prodFlush();const id=nid('pr'),now=new Date().toISOString();let uid=0;
   const P=parts.map(q=>({rings:q.rings,w:q.w,h:q.h,A:q.A,holes:q.holes,...(q.pk?{pk:q.pk}:{}),id:++uid,sig:q.sig,qty:q.qty,mirror:!!q.mirror,rot:PROD_ROT.some(r=>r[0]===q.rot)?q.rot:'auto',gap:null,mar:null,mat:q.mat,th:q.th,name:q.name,fileId:q.fileId||''}));
-  try{await api('/api/product/'+id,{name,uid,files:d.files||[],parts:P,createdAt:now})}catch(e){toast(e.message,'bad');return}
-  prodIdx().push({id,name,parts:P.length,units:P.reduce((a,q)=>a+q.qty,0),createdAt:now});autosave();hist('product.from_project',{id,project:pid,name});
+  const code=String(p.code||'').trim().slice(0,40);
+  try{await api('/api/product/'+id,{name,code,uid,files:d.files||[],parts:P,createdAt:now})}catch(e){toast(e.message,'bad');return}
+  prodIdx().push({id,name,code,parts:P.length,units:P.reduce((a,q)=>a+q.qty,0),createdAt:now});autosave();hist('product.from_project',{id,project:pid,name});
   await openProduct(id);toast('Produto '+name+' criado a partir do projeto antigo.','ok')}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-old]');if(b)oldToProduct(b.dataset.old).catch(x=>toast(x.message,'bad'))});
 
@@ -2361,8 +2370,8 @@ document.addEventListener('click',e=>{const sf=e.target.closest('[data-stf]');if
     plans().push(p);PL.id=p.id;hist('plan.create',{id:p.id,name:p.name,from:pl.id});planSave();toast('Planejamento duplicado. Ajuste nome, OP e entrega.','ok');return}
   if(e.target.closest('[data-prod-dup]'))dupProduct().catch(x=>toast(x.message,'bad'))});
 async function dupProduct(){if(!PR.id)return;await prodFlush();const d=PR.doc,id=nid('pr'),now=new Date().toISOString(),name=(d.name+' (cópia)').slice(0,120);
-  try{await api('/api/product/'+id,{name,uid:d.uid,files:d.files,parts:d.parts,params:d.params,createdAt:now})}catch(e){toast(e.message,'bad');return}
-  prodIdx().push({id,name,parts:d.parts.length,units:d.parts.reduce((a,p)=>a+p.qty,0),createdAt:now});autosave();hist('product.create',{id,name,from:PR.id});
+  try{await api('/api/product/'+id,{name,code:'',uid:d.uid,files:d.files,parts:d.parts,params:d.params,createdAt:now})}catch(e){toast(e.message,'bad');return}   // a cópia nasce sem código: não repete o do original
+  prodIdx().push({id,name,code:'',parts:d.parts.length,units:d.parts.reduce((a,p)=>a+p.qty,0),createdAt:now});autosave();hist('product.create',{id,name,from:PR.id});
   await openProduct(id);toast('Produto duplicado.','ok')}
 
 /* Editor de peças sob demanda: css + ES module na 1ª abertura (o módulo define window.PartEditor ao carregar). */
@@ -2454,7 +2463,7 @@ async function genVariants(pid,list){
   const baseRev=PR.rev+(JSON.stringify(nextV)!==JSON.stringify(prevV)?1:0),done=[];
   try{
     for(const{r,parts,params}of built){const d=docs.get(r.id);
-      const w=await api('/api/product/'+r.product,{name:r.name,uid:base.uid,files:base.files,parts,params,origin:{base:pid,variant:r.id,baseRev},createdAt:d&&d.createdAt||now,rev:d?d.rev:0});
+      const w=await api('/api/product/'+r.product,{name:r.name,code:d&&d.code||'',uid:base.uid,files:base.files,parts,params,origin:{base:pid,variant:r.id,baseRev},createdAt:d&&d.createdAt||now,rev:d?d.rev:0});
       done.push({id:r.product,d,rev:w.rev})}
     base.variants=nextV;await prodSave()}
   catch(e){base.variants=prevV;
