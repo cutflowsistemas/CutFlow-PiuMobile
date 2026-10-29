@@ -2214,8 +2214,9 @@ function newPlan(){let n=plans().length+1,name='PLANEJAMENTO-'+n;while(plans().s
   const p={id:nid('pl'),name,createdAt:new Date().toISOString(),items:[]};plans().push(p);PL.id=p.id;hist('plan.create',{id:p.id,name});planSave();
   const el=$('#planName');el.focus();el.select()}
 async function deletePlan(id){const p=plans().find(x=>x.id===id);if(!p)return;
-  if(!await ask('Excluir o planejamento “'+p.name+'” ('+planItems(p).length+' produto(s))?\n\nOs produtos continuam na base; só o planejamento sai.','Excluir planejamento',true))return;
-  S.store.plans=plans().filter(x=>x!==p);if(PL.id===id)PL.id=null;hist('plan.delete',{id,name:p.name});planSave();toast('Planejamento '+p.name+' excluído.','ok')}
+  const mesa=curProj(),noEncaixe=!!mesa&&mesa.plan===id,n=noEncaixe?S.parts.filter(q=>!q.guest).length:0;
+  if(!await ask('Excluir o planejamento “'+p.name+'” ('+planItems(p).length+' produto(s))?\n\nOs produtos continuam na base; só o planejamento sai.'+(noEncaixe?'\n\nEle está na área de encaixe: as '+n+' peça(s) e o encaixe calculado também saem.':''),'Excluir planejamento',true))return;
+  S.store.plans=plans().filter(x=>x!==p);if(PL.id===id)PL.id=null;hist('plan.delete',{id,name:p.name});if(noEncaixe)clearNest();planSave();toast('Planejamento '+p.name+' excluído.','ok')}
 $('#planNew').onclick=newPlan;
 $('#planSearch').addEventListener('input',renderPlan);
 $('#planFilter').addEventListener('input',renderPlan);
@@ -2500,12 +2501,22 @@ const STALE_MSG='Peças alteradas desde o encaixe — reencaixar';
 function geoOf(p){const r=L=>(Array.isArray(L)?L:[]).map(q=>[+(+q[0]).toFixed(3),+(+q[1]).toFixed(3)]),s=JSON.stringify([(p.rings||[]).map(r),(p.pk||[]).map(k=>[r(k.r),k.d,k.k])]);
   let a=0x811c9dc5,b=0x01000193^s.length;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,0x01000193)>>>0;b=Math.imul(b^c,0x5bd1e995)>>>0}
   return a.toString(16).padStart(8,'0')+b.toString(16).padStart(8,'0')}
-async function checkProdStale(){const L=S.parts.filter(p=>p.product&&Number.isInteger(p.prodRev)),docs=new Map(),bad=new Set();
+/* Nome do produto da peça enviada: do arquivo, do índice ou do próprio nome da peça ("Produto · peça"); o id nunca vai para a tela. */
+const prodLabel=(p,d)=>String(d&&d.name||(prodIdx().find(x=>x.id===p.product)||{}).name||String(p.name||'').split(' · ')[0]||'Produto');
+/* Área de encaixe vazia: o que sendPlan troca, sem as peças novas. Planejamento enviado excluído leva o encaixe junto. */
+function clearNest(){cancelNest();
+  S.parts=[];S.files=[];S.links=[];S.res=null;S.snap=null;S.pdf=null;S.savedNest=null;S.prodStale=[];$('#staleMsg').hidden=true;$('#staleMsg').textContent='';
+  const mesa=curProj();if(mesa){delete mesa.plan;delete mesa.product;delete mesa.prodRules}
+  render()}   // render() já agenda a gravação
+async function checkProdStale(){
+  const mesa=curProj();
+  if(mesa&&mesa.plan&&!S.readonly&&!plans().some(p=>p.id===mesa.plan)){clearNest();toast('Planejamento excluído: área de encaixe limpa.','ok');return S.prodStale}   // excluído aqui antes desta versão ou em outro aparelho
+  const L=S.parts.filter(p=>p.product&&Number.isInteger(p.prodRev)),docs=new Map(),bad=new Set();
   // falha fechada: produto apagado = desatualizado; sem resposta do servidor = não dá para conferir, bloqueia também
   await Promise.all([...new Set(L.map(p=>p.product))].map(id=>prodGet(id).then(d=>docs.set(id,d||{parts:[]}),()=>docs.set(id,null))));
-  for(const p of L){const d=docs.get(p.product);if(d===null){bad.add(String((prodIdx().find(x=>x.id===p.product)||{}).name||p.product)+' (não foi possível conferir)');continue}
+  for(const p of L){const d=docs.get(p.product);if(d===null){bad.add(prodLabel(p)+' (não foi possível conferir)');continue}
     if(d.rev===p.prodRev)continue;
-    const src=(Array.isArray(d.parts)?d.parts:[]).find(x=>x&&x.id===p.prodPart);if(!src||geoOf(src)!==p.geo)bad.add(String(d.name||(prodIdx().find(x=>x.id===p.product)||{}).name||p.product))}
+    const src=(Array.isArray(d.parts)?d.parts:[]).find(x=>x&&x.id===p.prodPart);if(!src||geoOf(src)!==p.geo)bad.add(prodLabel(p,d)+(Number.isInteger(d.rev)?'':' (produto excluído)'))}
   const was=S.prodStale.join('|');S.prodStale=[...bad];
   const msg=STALE_MSG+': '+S.prodStale.join(', ')+'. Envie o planejamento de novo e encaixe.',el=$('#staleMsg');
   el.hidden=!S.prodStale.length;el.textContent=S.prodStale.length?msg:'';   // fica visível até resolver, separado do status do encaixe

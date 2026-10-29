@@ -205,12 +205,36 @@ const readBlob=(w,b)=>new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>
     ok(!S.pdf&&/reencaixar/.test($('#toast').textContent),'PDF do relatório bloqueado com o encaixe desatualizado');
     // falha fechada: sem resposta do servidor bloqueia; produto apagado = desatualizado
     const realApi=w.api;w.api=async()=>{throw Error('rede caiu')};const L1=await w.checkProdStale();w.api=realApi;
-    ok(L1.length&&/não foi possível conferir/.test(L1[0]),'erro de rede ao conferir: bloqueia com aviso ('+L1[0]+')');
+    ok(L1.length&&/não foi possível conferir/.test(L1[0])&&!L1[0].includes(pid),'erro de rede ao conferir: bloqueia com aviso ('+L1[0]+')');
     await api('/api/product/'+pid,{...(await api('/api/product/'+pid)),parts:(await api('/api/product/'+pid)).parts});   // rev muda, geometria igual
     S.parts.forEach(q=>{if(q.product===pid)q.geo=w.geoOf((PR.doc.parts.find(x=>x.id===q.prodPart)||{}))});
     ok(!(await w.checkProdStale()).length,'(controle) geometria igual: não desatualizado');
     await api('/api/product/'+pid+'/delete',{});
     ok((await w.checkProdStale()).length===1,'produto apagado depois do envio: encaixe desatualizado '+JSON.stringify(S.prodStale));
+    // produto excluído (fora do índice também): aviso com o nome, nunca o id
+    S.store.products=w.eval('prodIdx')().filter(x=>x.id!==pid);await w.checkProdStale();
+    ok(S.prodStale.length===1&&S.prodStale[0]===S.parts.find(q=>q.product===pid).name.split(' · ')[0]+' (produto excluído)'&&!S.prodStale[0].includes(pid)&&!$('#staleMsg').textContent.includes(pid),'produto excluído: aviso com o nome e "(produto excluído)", sem o id: '+S.prodStale[0]);
+    // excluir outro planejamento não mexe no encaixe
+    const mesa=w.eval('curProj')(),nP=S.parts.length;w.eval('plans')().push({id:'plX',name:'PL-OUTRO',createdAt:now,items:[]});asked=[];w.ask=async t=>{asked.push(t);return true};
+    await w.deletePlan('plX');ok(S.parts.length===nP&&nP>0&&mesa.plan==='plE'&&!/área de encaixe/.test(asked[0]),'excluir outro planejamento: área de encaixe intacta');
+    // excluir o planejamento que está no encaixe: confirmação avisa e a área fica vazia, gravada no servidor
+    asked=[];w.ask=async t=>{asked.push(t);return false};await w.deletePlan('plE');
+    ok(S.parts.length===nP&&w.eval('plans')().some(p=>p.id==='plE'),'cancelar a exclusão: nada muda');
+    ok(asked[0]&&asked[0].includes('Ele está na área de encaixe: as '+nP+' peça(s) e o encaixe calculado também saem.'),'confirmação avisa que o encaixe sai: '+JSON.stringify(asked[0]));
+    w.ask=async()=>true;await w.deletePlan('plE');await sleep(1500);   // sem flush: a gravação automática leva a área vazia
+    ok(!w.eval('plans')().some(p=>p.id==='plE')&&S.parts.length===0&&!S.res&&!S.snap&&!S.savedNest&&!S.prodStale.length&&$('#staleMsg').hidden&&!$('#staleMsg').textContent,'excluir o planejamento enviado: área de encaixe limpa e sem aviso');
+    {const m=w.eval('curProj')();ok(!('plan' in m)&&!('product' in m)&&!('prodRules' in m),'mesa sem vínculo com o planejamento')}
+    ok((await api('/api/project/'+S.projectId)).parts.length===0,'área vazia gravada no servidor');
+    ok(!(await w.checkProdStale()).length,'sem planejamento, sem aviso de reencaixar');
+    // estado antigo: mesa aponta para planejamento já excluído (antes desta versão ou em outro aparelho)
+    const M=()=>w.eval('curProj')(),ghost=()=>{S.parts=[{id:1,name:'Poltrona · Lateral',product:pid,prodRev:1,prodPart:1,geo:'x',rings:[[[0,0],[1,0],[1,1]]],w:1,h:1,A:1,holes:0,qty:1,on:true,th:18,mat:'MDF'}];M().plan='plFantasma';M().product='PL-FANTASMA'};
+    ghost();S.readonly=true;await w.checkProdStale();
+    ok(S.parts.length===1&&M().plan==='plFantasma','só leitura: não limpa a área de outra aba');
+    const toast0=w.toast;let lastToast='';w.toast=(m,k)=>{lastToast=m;return toast0(m,k)};S.readonly=false;await w.flush();ok((await api('/api/project/'+S.projectId)).parts.length===1,'(controle) peça fantasma gravada no servidor');
+    await w.checkProdStale();w.toast=toast0;await sleep(1500);ok((await api('/api/project/'+S.projectId)).parts.length===0,'limpeza automática também grava a área vazia no servidor');
+    ok(S.parts.length===0&&!('plan' in M())&&!S.prodStale.length&&$('#staleMsg').hidden&&lastToast==='Planejamento excluído: área de encaixe limpa.','planejamento que não existe mais: área limpa ao conferir, sem aviso ('+lastToast+')');
+    ghost();delete M().plan;await w.checkProdStale();
+    ok(S.parts.length===1&&S.prodStale.length===1,'peças de produto sem planejamento na mesa: continua só o aviso (não apaga)');S.parts=[];w.render();
     w.close();
     // sem o módulo: nenhum botão nem script
     fs.unlinkSync(path.join(root,'editor','editor.js'));
