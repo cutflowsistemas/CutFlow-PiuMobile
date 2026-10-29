@@ -354,12 +354,19 @@ class Execucao(unittest.TestCase):
 
     def test_all_roda_os_testes_uma_vez(self):
         with mock.patch.object(qa, "cmd_lint", return_value=0), mock.patch.object(qa, "_js", return_value=(1, ["js x", "js y"])), \
+                mock.patch.object(qa, "_motor", return_value=(0, ["motor z"])), \
                 mock.patch.object(qa, "cmd_cover", return_value=0) as cover, mock.patch.object(qa, "cmd_unit") as unit, \
                 mock.patch("builtins.print") as pr:
             self.assertEqual(qa.cmd_all(args()), 1)
         unit.assert_not_called()
         cover.assert_called_once()
-        pr.assert_called_once_with("js x\njs y")
+        pr.assert_called_once_with("js x\njs y\nmotor z")
+
+    def test_all_falha_quando_o_motor_falha(self):
+        with mock.patch.object(qa, "cmd_lint", return_value=0), mock.patch.object(qa, "_js", return_value=(0, [])), \
+                mock.patch.object(qa, "_motor", return_value=(1, ["motor: FALHOU"])), \
+                mock.patch.object(qa, "cmd_cover", return_value=0), mock.patch("builtins.print"):
+            self.assertEqual(qa.cmd_all(args()), 1)
 
 
 @unittest.skipUnless(TEM_MUTMUT, "mutmut não instalado (requirements-dev.txt)")
