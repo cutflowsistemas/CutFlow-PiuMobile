@@ -1212,9 +1212,8 @@ function remnantOf(key,sh){const c=remCfg(),g=S.groups[key];if(!c.mode||!sh||!sh
     const ys=[...new Set([0,FH,...B.flatMap(b=>[b[1]-gap,b[3]+gap])].map(y=>Math.max(0,Math.min(FH,y))))].sort((a,b)=>a-b),iv=[];
     for(let i=0;i+1<ys.length;i++){const m=(ys[i]+ys[i+1])/2,x=Math.min(FW,Math.max(0,...B.filter(b=>b[1]-gap<m&&b[3]+gap>m).map(b=>b[2]+gap)));
       const l=iv[iv.length-1];if(l&&l.x===x)l.y1=ys[i+1];else iv.push({y0:ys[i],y1:ys[i+1],x})}
-    const pts=iv.flatMap(v=>[[v.x,v.y0],[v.x,v.y1]]),edge=x=>x<=0||x>=FW;let run=[];
+    const pts=iv.flatMap(v=>[[v.x,v.y0],[v.x,v.y1]]);let run=[];
     for(let i=0;i+1<pts.length;i++){const a=pts[i],b=pts[i+1];
-      if(a[0]===b[0]&&edge(a[0])){if(run.length>1)cut.push(run);run=[];continue}   // em cima da borda da chapa não se corta
       if(!run.length)run.push(a);run.push(b)}
     if(run.length>1)cut.push(run);
     let top=null;
@@ -1696,7 +1695,7 @@ function cota(ctx,x1,y1,x2,y2,txt,col){const v=Math.abs(x1-x2)<1e-6;ctx.save();c
   for(const[x,y]of[[x1,y1],[x2,y2]]){if(v){ctx.moveTo(x-14,y);ctx.lineTo(x+14,y)}else{ctx.moveTo(x,y-14);ctx.lineTo(x,y+14)}}ctx.stroke();
   ctx.font='bold 40px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.translate((x1+x2)/2,(y1+y2)/2);if(v)ctx.rotate(-Math.PI/2);
   const w=ctx.measureText(txt).width+16;ctx.fillStyle='#fff';ctx.fillRect(-w/2,-23,w,46);ctx.fillStyle=col;ctx.fillText(txt,0,0);ctx.restore()}
-function drawSheet(sh,g,mar,rem,dims){
+function drawSheet(sh,g,mar,rem,dims,extent){
   const maxW=1200,pad=dims?84:36,sc=(maxW-pad*2)/g.w,H=Math.round(g.h*sc+pad*2);
   const c=document.createElement('canvas');c.width=maxW;c.height=Math.max(180,H);
   const ctx=c.getContext('2d');
@@ -1715,7 +1714,10 @@ function drawSheet(sh,g,mar,rem,dims){
     for(const l of rem.cut){ctx.beginPath();l.forEach((p,k)=>k?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.stroke()}
     ctx.fillStyle='#b22';ctx.font='bold 14px sans-serif';ctx.textAlign='center';if(!dims)ctx.fillText(rem.text,X(rem.lab[0]),Y(rem.lab[1]));ctx.restore()}
   if(dims){cota(ctx,X(0),Y(g.h)-56,X(g.w),Y(g.h)-56,mmxt(g.w),'#1f4fbf');cota(ctx,X(0)-56,Y(0),X(0)-56,Y(g.h),mmxt(g.h),'#1f4fbf');
-    for(const[x0,y0,x1,y1,col='#c62828']of(rem&&rem.rects)||[]){if((x1-x0)*sc>90)cota(ctx,X(x0),Y(y1)+44,X(x1),Y(y1)+44,mmxt(x1-x0),col);if((y1-y0)*sc>90)cota(ctx,X(x1)-44,Y(y0),X(x1)-44,Y(y1),mmxt(y1-y0),col)}}
+    for(const[x0,y0,x1,y1,col='#c62828']of(rem&&rem.rects)||[]){if((x1-x0)*sc>90)cota(ctx,X(x0),Y(y1)+44,X(x1),Y(y1)+44,mmxt(x1-x0),col);if((y1-y0)*sc>90)cota(ctx,X(x1)-44,Y(y0),X(x1)-44,Y(y1),mmxt(y1-y0),col)}
+    if(extent!=null&&S.snap){const o=S.snap.opt,sx=o.start==='br'||o.start==='tr',sy=o.start==='tl'||o.start==='tr';
+      if(o.dir==='row'){const yA=sy?g.h:0,yB=sy?g.h-extent:extent,xp=X(g.w)+56;cota(ctx,xp,Y(yA),xp,Y(yB),mmxt(extent),'#2e7d32')}
+      else{const xA=sx?g.w:0,xB=sx?g.w-extent:extent,yp=Y(0)+56;cota(ctx,X(xA),yp,X(xB),yp,mmxt(extent),'#2e7d32')}}}
   return c;
 }
 const pdfSimple=()=>$('#pdfKind').value==='simple';
@@ -2321,7 +2323,7 @@ function mapHtml(m,full){
     h+=`<article class="rcard"><header><b>${esc(o.file)}</b><span>${esc(num)}</span></header><p class="rc-cap">${esc(sheetCaption(o))}</p>${statHtml(cardVals(o))}${ex?`<p class="rc-cap">${esc(ex)}</p>`:''}<p class="sheet-leg">${cardLegend(o,full).map(l=>`<span><i class="sw" style="background:${esc(l.color)}"></i>${esc(chipTxt(l,full))}</span>`).join('')}</p><div data-sfig="${esc(o.nn)}"></div></article>`}
   return h+'</div></div>'}
 function simpleHtml(m){return mapHtml(m,false)}
-function mountSimple(m){for(const o of m.order){const host=document.querySelector('[data-sfig="'+CSS.escape(String(o.nn))+'"]');if(!host)continue;const c=drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true);c.className='sheetcanvas';host.appendChild(c)}}
+function mountSimple(m){for(const o of m.order){const host=document.querySelector('[data-sfig="'+CSS.escape(String(o.nn))+'"]');if(!host)continue;const c=drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true,o.extent);c.className='sheetcanvas';host.appendChild(c)}}
 /* Resumo do topo da 1ª folha: nome, data/pedido e três caixas (área usada, aproveitamento, refugo). */
 const SUMH=82,RGB={dark:'0.15 0.18 0.23',blue:'0.18 0.38 0.66',green:'0.11 0.52 0.32',orange:'0.82 0.38 0.13',line:'0.84 0.86 0.89',soft:'0.96 0.97 0.98',ink:'0.13 0.15 0.18',mute:'0.42 0.45 0.5'};
 const rect=(x,y,w,h,rgb,stroke)=>rgb+(stroke?' RG 0.6 w\n':' rg\n')+x.toFixed(2)+' '+y.toFixed(2)+' '+w.toFixed(2)+' '+h.toFixed(2)+' re '+(stroke?'S':'f')+'\n';
@@ -2356,7 +2358,7 @@ function canvasJpeg(canvas){
   return {w:canvas.width,h:canvas.height,data};
 }
 function mapPdf(m,full){const images=[],blocks=[],per=pdfPer(),extra=full?detailLines(m):[],room=headRoom(extra);
-  const cells=m.order.map(o=>{const im=canvasJpeg(drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true));im.idx=images.length;images.push(im);return{o,im}});
+  const cells=m.order.map(o=>{const im=canvasJpeg(drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true,o.extent));im.idx=images.length;images.push(im);return{o,im}});
   for(let i=0;i<cells.length||i===0;i+=per){const pc=cells.slice(i,i+per),first=i===0,[cols,rows]=gridFor(pc.length),fs=pc.length>4?7:pc.length>2?8:10;
     blocks.push({h:PH-MT-MB-1,draw(top){let o=first?simpleHead(m,top,extra):'';const t0=top-(first?room:0),gap=8,cw=(CW-gap*(cols-1))/cols,ch=(t0-MB-2-gap*(rows-1))/rows;
       pc.forEach((c,k)=>{o+=simpleCard(c.o,c.im,ML+(k%cols)*(cw+gap),t0-Math.floor(k/cols)*(ch+gap),cw,ch,fs,full)});return o}})}
