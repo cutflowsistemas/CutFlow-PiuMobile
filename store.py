@@ -806,19 +806,45 @@ def validate_src(src) -> list:
     return out
 
 
+LN_MAX = 5000           # piques por peça
+LN_POINTS = 200000      # pontos somando todos os piques da peça
+
+
+def validate_ln(ln) -> list:
+    """Piques: linhas abertas [[x, y], ...] (2 pontos ou mais) no referencial da peça."""
+    out, total = [], 0
+    for line in _list(ln, "Piques", LN_MAX):
+        if not isinstance(line, list) or len(line) < 2:
+            raise ValueError("Pique inválido: esperado 2 pontos ou mais.")
+        total += len(line)
+        if total > LN_POINTS:
+            raise ValueError("Piques com pontos demais (máximo %d)." % LN_POINTS)
+        pts = []
+        for q in line:
+            if not isinstance(q, list) or len(q) != 2:
+                raise ValueError("Pique: ponto inválido.")
+            pts.append([_num(q[0], "Pique: coordenada"), _num(q[1], "Pique: coordenada")])
+        out.append(pts)
+    return out
+
+
 def clean_part(part, i: int = 0) -> dict:
-    """Campos do editor numa peça (sketch, geo, src); o resto da peça segue como sempre."""
+    """Campos do editor numa peça (sketch, geo, src) e piques (ln); o resto da peça segue como sempre."""
     if not isinstance(part, dict):
         raise ValueError("Peça %d inválida: esperado objeto." % (i + 1))
     part = dict(part)
-    for key in ("sketch", "geo", "src"):
+    for key in ("sketch", "geo", "src", "ln"):
         if part.get(key) is None:
             part.pop(key, None)
+    if part.get("ln") == []:
+        part.pop("ln")
     try:
         if "sketch" in part:
             part["sketch"] = validate_sketch(part["sketch"])
         if "src" in part:
             part["src"] = validate_src(part["src"])
+        if "ln" in part:
+            part["ln"] = validate_ln(part["ln"])
         if "geo" in part and not (isinstance(part["geo"], str) and re.fullmatch(r"[0-9a-fA-F]{1,64}", part["geo"])):
             raise ValueError("hash de geometria inválido.")
     except ValueError as exc:
@@ -826,7 +852,7 @@ def clean_part(part, i: int = 0) -> dict:
     return part
 
 
-LIB_PART = ("rings", "w", "h", "A", "holes", "pk", "sketch", "geo", "src", "name")
+LIB_PART = ("rings", "w", "h", "A", "holes", "pk", "sketch", "geo", "src", "ln", "name")
 
 
 def clean_library_part(payload: dict) -> dict:

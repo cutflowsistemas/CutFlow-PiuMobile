@@ -225,7 +225,7 @@ function partFrom(C,part,calc){
   np.rings=np.rings.map(rring);if(np.pk)np.pk=np.pk.map(k=>({...k,r:rring(k.r)}));for(const k of['w','h','A'])if(Number.isFinite(np[k]))np[k]=rnd6(np[k]);
   np.sketch=clone(C.sk);
   try{np.geo=G.geoHash(np.rings,np.pk||[])}catch(e){return{err:'geoHash falhou: '+errMsg(e)}}
-  if(np.src!=null){let old=part.geo;try{if(!old&&Array.isArray(part.rings))old=G.geoHash(part.rings,part.pk||[])}catch(e){old=null}if(old!==np.geo)delete np.src}
+  if(np.src!=null||np.ln!=null){let old=part.geo;try{if(!old&&Array.isArray(part.rings))old=G.geoHash(part.rings,part.pk||[])}catch(e){old=null}if(old!==np.geo){delete np.src;delete np.ln}}   // piques: mesmo referencial do contorno
   np.sig=calc.partSig(np);return np}
 
 /* ---------- ícones (mesmo desenho do mockup) ---------- */

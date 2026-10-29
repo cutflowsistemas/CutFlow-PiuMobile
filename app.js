@@ -91,12 +91,14 @@ function chain(segs,tol){
   const K=p=>Math.round(p[0]/tol)+','+Math.round(p[1]/tol),M=new Map();
   const ad=(k,i)=>{(M.get(k)||M.set(k,[]).get(k)).push(i)};
   segs.forEach((s,i)=>{ad(K(s[0]),i);ad(K(s[1]),i)});
-  const used=new Uint8Array(segs.length),loops=[];let open=0;
+  const used=new Uint8Array(segs.length),loops=[],lines=[];
+  const walk=(pts,end,add)=>{for(;;){const ke=K(end),c=(M.get(ke)||[]).find(x=>!used[x]);if(c===undefined)return;used[c]=1;const s=segs[c];end=K(s[0])===ke?s[1]:s[0];add(end)}};
   for(let i=0;i<segs.length;i++){if(used[i])continue;used[i]=1;const pts=[segs[i][0],segs[i][1]];pts.lay=segs[i].lay;const k0=K(pts[0]);let end=pts[1],ok=false;
     for(;;){const ke=K(end);if(ke===k0&&pts.length>2){ok=true;break}
       const c=(M.get(ke)||[]).find(x=>!used[x]);if(c===undefined)break;used[c]=1;const s=segs[c];end=K(s[0])===ke?s[1]:s[0];pts.push(end)}
-    if(ok){pts.pop();loops.push(pts)}else open++}
-  return{loops,open}}
+    if(ok){pts.pop();loops.push(pts)}
+    else{walk(pts,pts[0],p=>pts.unshift(p));lines.push(pts)}}   // aberta (pique): anda também pela ponta de início, senão sairia partida em duas
+  return{loops,open:lines.length,lines}}
 /* Camadas do CAD no padrão Aspire/Alphacam: REBAIXO_5 (ou POCKET_5) = rebaixo de 5 mm; FURO_10 = furo cego de 10 mm. */
 const PK_LAYER=/^(REBAIXO|POCKET|FURO)[_\- ]?(\d+(?:[.,]\d+)?)/i;
 /* Fase 3: cada entidade de origem vai para a peça de menor caixa que contém a caixa dela, no mesmo referencial dos rings (origem 0,0). */
@@ -106,7 +108,10 @@ function srcMove(e,dx,dy){const r=v=>+v.toFixed(4),o=e.slice();
   if(o[0]==='P')o[2]=o[2].map((v,i)=>r(i%3===0?v-dx:i%3===1?v-dy:v));
   else{o[1]=r(o[1]-dx);o[2]=r(o[2]-dy);if(o[0]==='L'){o[3]=r(o[3]-dx);o[4]=r(o[4]-dy)}else{o[3]=r(o[3]);if(o[0]==='A'){o[4]=r(o[4]);o[5]=r(o[5])}}}
   return o}
-function makeParts(rings,name,src){
+/* Piques: linha aberta vai para a menor peça cujo contorno externo tem o meio dela e cuja caixa tem a caixa dela.
+   Fora de toda peça, só conta (out.loose). */
+const lineMid=l=>{const k=Math.max(0,Math.floor((l.length-2)/2));return[(l[k][0]+l[k+1][0])/2,(l[k][1]+l[k+1][1])/2]};
+function makeParts(rings,name,src,lines){
   const pk=[];
   rings=rings.filter(r=>{const m=PK_LAYER.exec(r.lay||'');if(m&&r.length>2){pk.push({r,d:+m[2].replace(',','.'),k:/^furo/i.test(m[1])?'furo':'rebaixo'});return false}return true});
   rings=rings.filter(r=>r.length>2&&Math.abs(area(r))>1e-3).sort((a,b)=>Math.abs(area(b))-Math.abs(area(a)));
@@ -115,15 +120,20 @@ function makeParts(rings,name,src){
   rings.forEach((r,i)=>{if(depth[i]%2===0)out.push({rings:[r],o:i});else{let best=-1;for(let j=i-1;j>=0;j--)if(depth[j]===depth[i]-1&&pip([(r[0][0]+r[1][0])/2,(r[0][1]+r[1][1])/2],rings[j])){best=j;break}
     const p=out.find(x=>x.o===best);if(p)p.rings.push(r)}});
   const boxes=out.map(p=>bbox([p.rings[0]])),own=out.map(()=>[]),T=0.5;
-  for(const x of src||[]){let best=-1;boxes.forEach((b,k)=>{if(x.bb.x0>=b.x0-T&&x.bb.y0>=b.y0-T&&x.bb.x1<=b.x1+T&&x.bb.y1<=b.y1+T&&(best<0||b.w*b.h<boxes[best].w*boxes[best].h))best=k});if(best>=0)own[best].push(x.e)}
-  return out.map((p,pi)=>{const b=bbox([p.rings[0]]),mv=r=>r.map(q=>[q[0]-b.x0,q[1]-b.y0]),rs=p.rings.map(mv),se=own[pi].length<=SRC_MAX?own[pi].map(e=>srcMove(e,b.x0,b.y0)):[];
+  const inBox=(bb,b)=>bb.x0>=b.x0-T&&bb.y0>=b.y0-T&&bb.x1<=b.x1+T&&bb.y1<=b.y1+T;
+  for(const x of src||[]){let best=-1;boxes.forEach((b,k)=>{if(inBox(x.bb,b)&&(best<0||b.w*b.h<boxes[best].w*boxes[best].h))best=k});if(best>=0)own[best].push(x.e)}
+  const ownL=out.map(()=>[]);let loose=0;
+  for(const l of lines||[]){if(l.length<2)continue;const bb=bbox([l]),m=lineMid(l);let best=-1;
+    boxes.forEach((b,k)=>{if(inBox(bb,b)&&pip(m,out[k].rings[0])&&(best<0||b.w*b.h<boxes[best].w*boxes[best].h))best=k});if(best>=0)ownL[best].push(l);else loose++}
+  const res=out.map((p,pi)=>{const b=bbox([p.rings[0]]),mv=r=>r.map(q=>[q[0]-b.x0,q[1]-b.y0]),rs=p.rings.map(mv),se=own[pi].length<=SRC_MAX?own[pi].map(e=>srcMove(e,b.x0,b.y0)):[];
     const mine=pk.filter(x=>!x.used&&pip(x.r[0],p.rings[0])&&!p.rings.slice(1).some(h=>pip(x.r[0],h)));mine.forEach(x=>{x.used=1});
     const A=Math.abs(area(rs[0]))-rs.slice(1).reduce((s,r)=>s+Math.abs(area(r)),0);
-    const part={rings:rs,w:b.w,h:b.h,A,holes:rs.length-1,...(mine.length?{pk:mine.map(x=>({r:mv(x.r),d:x.d,k:x.k}))}:{}),...(se.length?{src:se}:{})};
+    const part={rings:rs,w:b.w,h:b.h,A,holes:rs.length-1,...(mine.length?{pk:mine.map(x=>({r:mv(x.r),d:x.d,k:x.k}))}:{}),...(ownL[pi].length?{ln:ownL[pi].map(mv)}:{}),...(se.length?{src:se}:{})};
     // onde a peça estava no desenho: só o visualizador da importação usa; não enumerável, não é gravado com a peça
-    return Object.defineProperty(part,'at',{value:[b.x0,b.y0]})})}
+    return Object.defineProperty(part,'at',{value:[b.x0,b.y0]})});
+  return Object.defineProperty(res,'loose',{value:loose})}
 /* Assinatura de peças iguais (agrupa repetidas na importação): área/4, lado maior, lado menor, furos. Não detecta mudança de geometria. */
-const partSig=p=>[Math.round(p.A/4),Math.round(Math.max(p.w,p.h)),Math.round(Math.min(p.w,p.h)),p.holes].join('|');
+const partSig=p=>[Math.round(p.A/4),Math.round(Math.max(p.w,p.h)),Math.round(Math.min(p.w,p.h)),p.holes].join('|')+((p.ln||[]).length?'|'+p.ln.length:'');   // piques só entram se houver: peça sem pique fica com a assinatura de antes
 function addParts(list,mat,th,merge,x={}){
   for(const{src,...p}of list){const sig=partSig(p);
     const ex=merge&&S.parts.find(q=>q.sig===sig&&q.mat===mat&&q.th===th&&q.fileId===x.fileId);if(ex){ex.qty++;continue}
@@ -232,9 +242,10 @@ async function analyze(f){
       r=parseDXF(txt,$('#unit').value)}
     else throw Error('formato não suportado');
     const c=chain(r.segs,+$('#tol').value||.05);
-    row.parts=makeParts([...r.closed,...c.loops],f.name,r.src);row.contours=r.closed.length+c.loops.length;row.unitKnown=r.unitKnown!==false;
+    row.parts=makeParts([...r.closed,...c.loops],f.name,r.src,c.lines);row.contours=r.closed.length+c.loops.length;row.unitKnown=r.unitKnown!==false;
     row.texts=r.texts||[];row.asg=row.parts.map(()=>null);   // separação por material: preset, 'skip' ou nada, por peça
-    if(c.open)row.warn.push(c.open+' cadeia(s) aberta(s) ignorada(s)');
+    row.marks=row.parts.reduce((s,p)=>s+(p.ln||[]).length,0);
+    if(row.parts.loose)row.warn.push(row.parts.loose+' linha(s) aberta(s) fora das peças ignorada(s)');
     row.geo=Object.entries(r.geo||{}).map(([t,n])=>n+' '+t).join(', ');
     if(r.skipped)row.warn.push(r.skipped+' texto(s)/cota(s) ignorado(s)');
     if(!row.unitKnown)row.warn.push('unidade ausente no arquivo: assumido mm');
@@ -266,7 +277,7 @@ function impRender(){
     const w=(r.geo?`<span class="tag pend">desenho não lido: ${esc(r.geo)}. A peça pode estar incompleta</span>`:'')+r.warn.map(x=>`<span class="tag inf">${esc(x)}</span>`).join('');
     return `<div class="imp" data-i="${i}"${r.include?'':' data-off'}>
       <div class="imp-hd"><input type="checkbox" data-k="include" ${r.include?'checked':''} ${r.err?'disabled':''} aria-label="Importar ${esc(r.name)}">
-        <div class="imp-name"><b title="SHA-256 ${esc(r.hash||'')}">${esc(r.name)}</b><span class="imp-meta">${esc(r.ext)} · ${Math.max(1,Math.round(r.size/1024))} KB · ${r.contours} contorno(s) → ${r.parts.length} peça(s)</span></div>
+        <div class="imp-name"><b title="SHA-256 ${esc(r.hash||'')}">${esc(r.name)}</b><span class="imp-meta">${esc(r.ext)} · ${Math.max(1,Math.round(r.size/1024))} KB · ${r.contours} contorno(s) → ${r.parts.length} peça(s)${r.marks?` · ${r.marks} pique(s)`:''}</span></div>
         <div class="imp-st">${st}${w}${!st&&!w?'<span class="tag ok">pronto</span>':''}</div></div>
       ${r.err||r.parts.length<2?'':sepResumo(r,i)}
       <div class="imp-fields">
@@ -467,6 +478,12 @@ $('#job').addEventListener('input',()=>{$('#job').dataset.touched='1'});
 /* ---------- encaixe ---------- */
 function tf(rings,ang,mir){const a=ang*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
   let r=rings.map(q=>q.map(([x,y])=>{if(mir)x=-x;return[x*c-y*s,x*s+y*c]}));const b=bbox(r);return{rings:r.map(q=>q.map(([x,y])=>[x-b.x0,y-b.y0])),w:b.w,h:b.h}}
+/* Piques da peça na chapa: o mesmo giro/espelho de tf (origem na caixa dos contornos girados) mais a posição. */
+const MK=new WeakMap();
+function marksOf(q){const L=q.it&&q.it.ln;if(!Array.isArray(L)||!L.length)return[];
+  let m=MK.get(q.it);if(!m||m.L!==L){m={L,k:new Map()};MK.set(q.it,m)}const k=q.a+'|'+(q.mi?1:0);
+  if(!m.k.has(k)){const t=tf([...q.it.rings,...L],q.a,q.mi),n=q.it.rings.length,b=bbox(t.rings.slice(0,n));m.k.set(k,t.rings.slice(n).map(l=>l.map(([x,y])=>[x-b.x0,y-b.y0])))}
+  return m.k.get(k).map(l=>l.map(([x,y])=>[x+q.x,y+q.y]))}
 function mask(rings,w,h,cs,r){
   const W=Math.max(1,Math.ceil(w/cs-1e-6))+2*r,H=Math.max(1,Math.ceil(h/cs-1e-6))+2*r,m=new Uint8Array(W*H);
   for(let y=0;y<H;y++){const yy=(y-r+.5)*cs,xs=[];
@@ -1056,6 +1073,8 @@ function sheetOptions(k,g){
     '<optgroup label="Medidas comuns">'+sizes.map(([w,hh])=>`<option value="${w}x${hh}" ${!hit&&!g.shape&&g.w===w&&g.h===hh?'selected':''}>${w}×${hh} mm</option>`).join('')+'</optgroup>'}
 function groupsOf(){const o={};S.parts.filter(p=>p.on).forEach(p=>(o[gk(p)]||(o[gk(p)]=[])).push(p));return o}
 const path=rs=>rs.map(r=>'M'+r.map(p=>p[0].toFixed(1)+' '+(-p[1]).toFixed(1)).join('L')+'Z').join('');
+const pathOpen=ls=>ls.map(l=>'M'+l.map(p=>p[0].toFixed(1)+' '+(-p[1]).toFixed(1)).join('L')).join('');   // piques: linhas abertas, sem o Z
+const lnSVG=(ls,c)=>ls&&ls.length?`<path class="pq" d="${pathOpen(ls)}" fill="none" stroke="${c}" stroke-width="1" vector-effect="non-scaling-stroke" pointer-events="none"/>`:'';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function whenLabel(v){const d=new Date(v);return Number.isNaN(d.getTime())?'':d.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}
 function setNameOf(id){const s=S.sets.find(x=>x.id===id);return s?s.name:'Sem modelo'}
@@ -1106,7 +1125,7 @@ function renderCore(){
   $('#parts').innerHTML=S.parts.map((p,i)=>{if(!partVisible(p))return '';shown++;const col=partColor(p),ro=p.guest?' disabled':'',open=PV.open.has(String(p.id));
    const tags=(p.groupId?'':'<span class="tag pend">sem modelo</span>')+(p.guest?'<span class="tag inf" title="Peça de outro projeto, juntada só para o encaixe">'+esc(projCode(p.guest))+'</span>':'')+(p.thSrc&&p.thSrc!=='manual'?'<span class="tag inf" title="Espessura não lida do arquivo">esp. '+esc(p.thSrc)+'</span>':'');
    return `<article class="part tile${p.on?'':' off'}${p.pick?' pick':''}${p.groupId?'':' pend'}${p.guest?' guest':''}" data-i="${i}" style="--c:${col};--i:${shown}">
-   <div class="tile-art" title="Clique para marcar"><svg viewBox="-2 ${esc(-p.h-2)} ${esc(p.w+4)} ${esc(p.h+4)}" aria-hidden="true"><path d="${path(p.rings)}" fill="${col}" fill-opacity=".9" fill-rule="evenodd"/></svg>
+   <div class="tile-art" title="Clique para marcar"><svg viewBox="-2 ${esc(-p.h-2)} ${esc(p.w+4)} ${esc(p.h+4)}" aria-hidden="true"><path d="${path(p.rings)}" fill="${col}" fill-opacity=".9" fill-rule="evenodd"/>${lnSVG(p.ln,'#1a1c20')}</svg>
     <label class="tile-check"><input type="checkbox" data-f="pick" ${p.pick?'checked':''}${ro} aria-label="Marcar ${esc(p.name)}"></label>${p.on?'':'<span class="tile-flag">fora do encaixe</span>'}</div>
    <div class="tile-body">
     <div class="tile-name" title="${esc(p.name)}">${esc(p.name)}</div>
@@ -1159,11 +1178,11 @@ function renderCore(){
 /* si (só na tela): índice da chapa, para o encaixe manual achar a peça clicada */
 function sheetSVG(sh,g,plain,si,rem){
   if(plain&&(S.snap&&S.snap.opt.common)&&sh.placed.some(q=>q.blk)){const cg=cutGeometry(sh),seg=(l,c)=>`<path d="M${l[0][0].toFixed(3)} ${(-l[0][1]).toFixed(3)}L${l[1][0].toFixed(3)} ${(-l[1][1]).toFixed(3)}" stroke="${c}" stroke-width=".5" fill="none"/>`;
-    sh={placed:[]};var extra=cg.parts.map(p=>`<path d="${path(p.rings)}" fill="none" fill-rule="evenodd" stroke="#000" stroke-width=".5" vector-effect="non-scaling-stroke"/>`).join('')+cg.cut.map(l=>seg(l,'#000')).join('')+cg.common.map(l=>seg(l,'#00f')).join('')}
+    sh={placed:[]};var extra=cg.parts.map(p=>`<path d="${path(p.rings)}" fill="none" fill-rule="evenodd" stroke="#000" stroke-width=".5" vector-effect="non-scaling-stroke"/>`).join('')+cg.cut.map(l=>seg(l,'#000')).join('')+cg.common.map(l=>seg(l,'#00f')).join('')+lnSVG(cg.marks,'#000')}
   const man=si!=null,sel=man&&MAN.sel&&MAN.sel.key===S.tab&&MAN.sel.si===si?MAN.sel.pi:-1,c=MAN.carry,held=man&&c&&c.src==='sheet'&&c.key===S.tab&&c.from.si===si?c.from.pi:-1;
   const body=sh.placed.map((p,pi)=>{
     const col=partColor(p.it);
-    return `<path${man?` class="pc${pi===sel?' sel':''}${p.fix?' fix':''}${pi===held?' held':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>`;
+    return `<path${man?` class="pc${pi===sel?' sel':''}${p.fix?' fix':''}${pi===held?' held':''}" data-pi="${pi}"`:''} transform="translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})" d="${path(p.rings)}" fill="${plain?'none':col}" fill-opacity=".82" fill-rule="evenodd" stroke="${plain?'#000':'#1a1c20cc'}" stroke-width="${plain?.5:1.2}" vector-effect="non-scaling-stroke"><title>${esc(p.it.name)}</title></path>${pi===held?'':lnSVG(marksOf(p),plain?'#000':'#1a1c20')}`;
   }).join('');
   if(g.shape){const sp=`<path d="${path([g.shape.outline,...(g.shape.holes||[])])}" fill="${plain?'#fff':'var(--sheet)'}" fill-rule="evenodd" stroke="${plain?'#000':'currentColor'}" stroke-opacity=".5" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     return `<svg${man?` data-si="${si}"`:''} viewBox="-20 ${esc(-g.h-20)} ${esc(g.w+40)} ${esc(g.h+40)}" xmlns="http://www.w3.org/2000/svg">${sp}${body}${extra||''}${remSVG(rem,plain)}</svg>`}
@@ -1788,8 +1807,8 @@ function dl(name,data,type){const blob=data instanceof Blob?data:new Blob([data]
 /* Corte comum na exportação: dentro de cada bloco, lados paralelos a `d` mm (0 no laser/faca, o diâmetro da
    fresa) viram uma linha só: o próprio lado no laser, a linha do centro na fresa (camada CORTE_COMUM, fresa
    sem compensação). O que sobra dos lados sai como segmentos soltos; peças fora de bloco saem fechadas. */
-function cutGeometry(sh){const cc=(S.snap&&S.snap.opt.common)||{},parts=[],segs=[],cut=[],common=[];
-  for(const q of sh.placed){const R=q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y]));if(!q.blk||!cc.mode){parts.push({q,rings:R});continue}
+function cutGeometry(sh){const cc=(S.snap&&S.snap.opt.common)||{},parts=[],segs=[],cut=[],common=[],marks=[];
+  for(const q of sh.placed){marks.push(...marksOf(q));const R=q.rings.map(r=>r.map(([x,y])=>[x+q.x,y+q.y]));if(!q.blk||!cc.mode){parts.push({q,rings:R});continue}
     for(const r of R)for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L>1e-6)segs.push({a,b,L,u:[(b[0]-a[0])/L,(b[1]-a[1])/L],q,iv:[]})}}
   const D=cc.mode==='fresa'?(+cc.d||0):0,tol=0.02;
   for(let i=0;i<segs.length;i++)for(let j=i+1;j<segs.length;j++){const s=segs[i],t=segs[j];if(s.q===t.q||s.q.blk!==t.q.blk)continue;
@@ -1806,7 +1825,7 @@ function cutGeometry(sh){const cc=(S.snap&&S.snap.opt.common)||{},parts=[],segs=
   for(const s of segs){const iv=s.iv.sort((x,y)=>x[0]-y[0]);let at=0;
     for(const[lo,hi]of iv){if(lo-at>0.01)cut.push([[s.a[0]+s.u[0]*at,s.a[1]+s.u[1]*at],[s.a[0]+s.u[0]*lo,s.a[1]+s.u[1]*lo]]);at=Math.max(at,hi)}
     if(s.L-at>0.01)cut.push([[s.a[0]+s.u[0]*at,s.a[1]+s.u[1]*at],s.b])}
-  return{parts,cut:mergeLines(cut),common:mergeLines(common)}}
+  return{parts,cut:mergeLines(cut),common:mergeLines(common),marks}}
 /* junta pedaços colineares que se tocam ou se sobrepõem (contorno importado em muitos pontos, lado repetido) */
 function mergeLines(L){
   // cada pedaço vira (ângulo, distância da reta à origem); retas quase iguais (2e-4 rad, 0,03 mm) são a mesma
@@ -1828,6 +1847,7 @@ function dxfSheets(list){let o='0\nSECTION\n2\nENTITIES\n';
   const pl=(pts,layer,open)=>{o+=`0\nPOLYLINE\n8\n${layer}\n66\n1\n70\n${open?0:1}\n`;pts.forEach(([x,y])=>o+=`0\nVERTEX\n8\n${layer}\n10\n${x.toFixed(4)}\n20\n${y.toFixed(4)}\n`);o+='0\nSEQEND\n8\n'+layer+'\n'};
   let oy=0;for(const{sh,g,rem}of list){if(rem)rem.cut.forEach(l=>pl(l.map(([x,y])=>[x,y+oy]),'CORTE_SOBRA',true));if(g.shape)[g.shape.outline,...(g.shape.holes||[])].forEach(r=>pl(r.map(([x,y])=>[x,y+oy]),'CHAPA'));else pl([[0,oy],[g.w,oy],[g.w,oy+g.h],[0,oy+g.h]],'CHAPA');
     const cg=cutGeometry(sh);for(const p of cg.parts)for(const r of p.rings)pl(r.map(([x,y])=>[x,y+oy]),'CORTE');
+    cg.marks.forEach(l=>pl(l.map(([x,y])=>[x,y+oy]),'PIQUE',true));   // piques: referência no Aspire, camada própria
     cg.cut.forEach(l=>ln(l,'CORTE',oy));cg.common.forEach(l=>ln(l,'CORTE_COMUM',oy));oy+=g.h+200}
   return o+'0\nENDSEC\n0\nEOF\n'}
 const cur=()=>{const gr=S.res[S.tab],g=S.groups[S.tab];return gr.sheets.map(sh=>({sh,g}))};
@@ -1887,7 +1907,7 @@ renderPresets();render();
 /* ---------- exportação EPS ---------- */
 function plain(t){return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
 function nameFrom(pat,ctx){return safeName(plain(pat.replace(/\{(\w+)\}/g,(_,k)=>ctx[k]==null?'':ctx[k])).replace(/\s+/g,'_').replace(/_{2,}/g,'_'))}
-const epsCut=sh=>{const cg=cutGeometry(sh),lines=cg.cut.concat(cg.common);return{parts:cg.parts.map(p=>({rings:p.rings,color:partColor(p.q.it)})),...(lines.length?{lines}:{})}};
+const epsCut=sh=>{const cg=cutGeometry(sh),lines=cg.cut.concat(cg.common);return{parts:cg.parts.map(p=>({rings:p.rings,color:partColor(p.q.it)})),...(lines.length?{lines}:{}),...(cg.marks.length?{marks:cg.marks}:{})}};
 function epsPlan(keys,mode){
   const q=sheetSeq(),items=[],used={};
   for(const key of keys){const[mat,thTxt]=key.split(' · '),th=thTxt.replace(' mm',''),sk=[S.projectId,mat,th].join('|');
@@ -2063,9 +2083,9 @@ function renderProduct(){const d=PR.doc,P=d.parts,un=P.reduce((a,p)=>a+p.qty,0),
   if(PR.mat&&!groups.has(PR.mat))PR.mat='';
   $('#prodMats').innerHTML=groups.size>1?`<button type="button" class="mat-chip" data-mat="" aria-pressed="${!PR.mat}">Todos <small>${esc(P.length)}</small></button>`+[...groups].map(([k,L])=>`<button type="button" class="mat-chip" data-mat="${esc(k)}" aria-pressed="${PR.mat===k}"><span class="mat-dot" style="--mc:${matColor(L[0])}"></span>${esc(k)} <small>${esc(L.length)}</small></button>`).join(''):'';
   const card=(p,k)=>`<article class="ppart" data-pp="${esc(p.id)}" style="--i:${k};--mc:${matColor(p)}">
-      <div class="ppart-art"><svg viewBox="-2 ${esc(-p.h-2)} ${esc(p.w+4)} ${esc(p.h+4)}" aria-hidden="true"><path d="${path(p.rings)}" fill="${matColor(p)}" fill-opacity=".85" fill-rule="evenodd"/>${(p.pk||[]).map(k2=>`<path d="${path([k2.r])}" fill="var(--ok)" fill-opacity=".7"/>`).join('')}</svg></div>
+      <div class="ppart-art"><svg viewBox="-2 ${esc(-p.h-2)} ${esc(p.w+4)} ${esc(p.h+4)}" aria-hidden="true"><path d="${path(p.rings)}" fill="${matColor(p)}" fill-opacity=".85" fill-rule="evenodd"/>${(p.pk||[]).map(k2=>`<path d="${path([k2.r])}" fill="var(--ok)" fill-opacity=".7"/>`).join('')}${lnSVG(p.ln,'#1a1c20')}</svg></div>
       <input class="ppart-name" data-pf="name" value="${esc(p.name)}" maxlength="120" aria-label="Nome da peça"${ro}>
-      <span class="ppart-meta">${esc(Math.round(p.w))} × ${esc(Math.round(p.h))} mm · ${esc(p.mat)} ${esc(p.th)} mm${p.holes?' · '+esc(p.holes)+' furo(s)':''}${(p.pk||[]).length?' · '+esc(p.pk.length)+' rebaixo(s)':''}</span>
+      <span class="ppart-meta">${esc(Math.round(p.w))} × ${esc(Math.round(p.h))} mm · ${esc(p.mat)} ${esc(p.th)} mm${p.holes?' · '+esc(p.holes)+' furo(s)':''}${(p.pk||[]).length?' · '+esc(p.pk.length)+' rebaixo(s)':''}${(p.ln||[]).length?' · '+esc(p.ln.length)+' pique(s)':''}</span>
       <div class="ppart-ctl"><label class="f">Quantidade<input type="number" min="1" step="1" data-pf="qty" value="${esc(p.qty)}"${ro}></label>
         <label class="f">Giro<select data-pf="rot"${ro}>${PROD_ROT.map(([v,t])=>`<option value="${v}" ${p.rot===v?'selected':''}>${t}</option>`).join('')}</select></label>
         <label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-pf="gap" value="${p.gap==null?'':esc(p.gap)}"${ro} placeholder="global" title="Espaço entre esta peça e as vizinhas. Vazio = o do encaixe."></label>
@@ -2342,7 +2362,7 @@ async function oldToProduct(pid){const p=S.store.projects.find(x=>x.id===pid);if
   const name=(p.code+' · '+p.product).slice(0,120);
   if(!await ask('Criar o produto “'+name+'” com as '+parts.length+' peça(s) do projeto antigo?\n\nO projeto continua guardado em data/.','Importar',false))return;
   await prodFlush();const id=nid('pr'),now=new Date().toISOString();let uid=0;
-  const P=parts.map(q=>({rings:q.rings,w:q.w,h:q.h,A:q.A,holes:q.holes,...(q.pk?{pk:q.pk}:{}),id:++uid,sig:q.sig,qty:q.qty,mirror:!!q.mirror,rot:PROD_ROT.some(r=>r[0]===q.rot)?q.rot:'auto',gap:null,mar:null,mat:q.mat,th:q.th,name:q.name,fileId:q.fileId||''}));
+  const P=parts.map(q=>({rings:q.rings,w:q.w,h:q.h,A:q.A,holes:q.holes,...(q.pk?{pk:q.pk}:{}),...(q.ln?{ln:q.ln}:{}),id:++uid,sig:q.sig,qty:q.qty,mirror:!!q.mirror,rot:PROD_ROT.some(r=>r[0]===q.rot)?q.rot:'auto',gap:null,mar:null,mat:q.mat,th:q.th,name:q.name,fileId:q.fileId||''}));
   const code=String(p.code||'').trim().slice(0,40);
   try{await api('/api/product/'+id,{name,code,uid,files:d.files||[],parts:P,createdAt:now})}catch(e){toast(e.message,'bad');return}
   prodIdx().push({id,name,code,parts:P.length,units:P.reduce((a,q)=>a+q.qty,0),createdAt:now});autosave();hist('product.from_project',{id,project:pid,name});
@@ -2385,7 +2405,7 @@ function ensureEditor(){if(window.PartEditor)return Promise.resolve(window.PartE
     sc.onload=()=>window.PartEditor?ok(window.PartEditor):falhou();sc.onerror=falhou;document.head.appendChild(sc)}))}
 /* ---------- Editor de Peças (módulo opcional editor/, docs/EDITOR-CONTRATO.md §6/§7) ----------
    O editor trabalha numa cópia e nunca chama /api: quem grava é aqui, com a rev do produto (409 = recarregar, nunca sobrescrever). */
-const PART_GEO=['rings','w','h','A','holes','pk','sketch','geo','src'];   // o que o editor recalcula; o resto da peça (id, qty, giro, material...) fica
+const PART_GEO=['rings','w','h','A','holes','pk','sketch','geo','src','ln'];   // o que o editor recalcula; o resto da peça (id, qty, giro, material...) fica
 function withGeo(old,q){const n={};for(const[k,v]of Object.entries(old))if(!PART_GEO.includes(k))n[k]=v;
   for(const k of PART_GEO)if(q[k]!=null)n[k]=q[k];n.sig=partSig(n);return normPart(n)}
 async function openPartEditor(id){let E;try{E=await ensureEditor()}catch(e){toast(e.message,'bad');return}
@@ -2429,7 +2449,7 @@ async function editorSave(pid,id,{part,params,variants,rebuilt}){
   const old=PR.doc.parts[i],oldParts=PR.doc.parts.slice(),oldParams=PR.doc.params,oldVar=PR.doc.variants;
   PR.doc.parts[i]=withGeo(old,part);if(params)PR.doc.params=params;
   // "Aplicar a todas as peças": das outras peças troca só a geometria (esboço, nome, qtd... ficam); uma gravação só
-  for(const q of rebuilt||[]){const k=PR.doc.parts.findIndex(p=>p.id===q.id),n={...PR.doc.parts[k]};delete n.pk;
+  for(const q of rebuilt||[]){const k=PR.doc.parts.findIndex(p=>p.id===q.id),n={...PR.doc.parts[k]};delete n.pk;if(q.geo==null||q.geo!==n.geo)delete n.ln;   // contorno novo: o referencial dos piques mudou
     for(const f of ['rings','w','h','A','holes','pk','geo'])if(q[f]!=null)n[f]=q[f];n.sig=partSig(n);PR.doc.parts[k]=normPart(n)}
   // tabela de variantes: o produto já gerado de cada uma (product) é do app e fica
   if(variants)PR.doc.variants=variants.map(v=>{const o=(oldVar||[]).find(x=>x.id===String(v&&v.id));return{id:String(v&&v.id),name:String(v&&v.name||v&&v.id||''),set:{...(v&&v.set||{})},...(o&&o.product?{product:o.product}:{})}});

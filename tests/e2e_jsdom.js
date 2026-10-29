@@ -213,6 +213,53 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      const bad=await w.analyze(new w.File(['x'],'Ruim.cdr'));
      ok(/Não foi possível ler este CDR/.test(bad.err)&&!bad.parts.length,'CDR ilegível mostra o erro do servidor na revisão');
      w.fetch=real}
+    // Piques: linhas abertas dentro da peça (no perímetro e soltas no meio) vão com ela até a exportação
+    {const W=s=>w.eval(s),L=(a,b)=>`0\nLINE\n8\n0\n10\n${a[0]}\n20\n${a[1]}\n11\n${b[0]}\n21\n${b[1]}\n`,J=JSON.stringify,R=v=>J(v,(k,x)=>typeof x==='number'?+x.toFixed(6):x);
+     const openPoly=p=>'0\nLWPOLYLINE\n8\n0\n90\n'+p.length+'\n70\n0\n'+p.map(([x,y])=>'10\n'+x+'\n20\n'+y+'\n').join('');
+     const tri='0\nLWPOLYLINE\n8\n0\n90\n3\n70\n1\n10\n600\n20\n0\n10\n700\n20\n0\n10\n600\n20\n100\n';
+     const txt=dxf([rect(0,0,200,100),L([0,50],[5,50]),openPoly([[100,40],[110,40],[110,60]]),L([150,30],[160,30]),L([140,30],[150,30]),
+       rect(500,0,50,50),tri,L([300,300],[310,300]),L([690,90],[695,95])]);
+     const ch=W('chain')(W('parseDXF')(txt,'auto').segs,.05);
+     ok(ch.loops.length===0&&ch.lines.length===5&&ch.open===5&&ch.lines.some(l=>J(l)===J([[140,30],[150,30],[160,30]])),
+       'cadeia aberta em vários LINE vira uma linha só, andando pelas duas pontas: '+J(ch.lines));
+     const row=await W('analyze')(new w.File([txt],'Lateral_15mm.dxf')),A=row.parts.find(p=>p.w===200),sq=row.parts.find(p=>p.w===50),T=row.parts.find(p=>p.w===100&&p.h===100);
+     const got=(A&&A.ln||[]).map(l=>J(l)).sort(),want=[[[0,50],[5,50]],[[100,40],[110,40],[110,60]],[[140,30],[150,30],[160,30]]].map(l=>J(l)).sort();
+     ok(row.parts.length===3&&J(got)===J(want),'pique do perímetro, polilinha e cadeia soltas no meio agrupados à peça: '+J(got));
+     ok(sq&&!('ln' in sq)&&T&&!('ln' in T)&&row.marks===3,'peça sem pique não ganha o campo; linha na caixa do triângulo mas fora dele não entra');
+     ok(row.parts.loose===2&&row.warn.includes('2 linha(s) aberta(s) fora das peças ignorada(s)')&&!row.warn.some(x=>/cadeia/.test(x)),'linhas fora das peças: ignoradas com aviso '+J(row.warn));
+     const B=row.parts.find(p=>p.w===200&&p.at);ok(J(Object.keys(B))===J(['rings','w','h','A','holes','ln','src']),'ln no referencial da peça, sem campos extras: '+J(Object.keys(B)));
+     const off=W('makeParts')([[[1000,1000],[1200,1000],[1200,1100],[1000,1100]]],'x',[],[[[1000,1050],[1005,1050]]]);
+     ok(J(off[0].ln)===J([[[0,50],[5,50]]])&&off.loose===0,'pique movido para a origem da peça');
+     ok(W('makeParts')([[[0,0],[10,0],[10,10],[0,10]]],'x',[],[[[5,5]]]).loose===0,'linha de 1 ponto não conta');
+     const sqr=(x,y,s)=>[[x,y],[x+s,y],[x+s,y+s],[x,y+s]],nest=W('makeParts')([sqr(1000,0,300),sqr(1050,50,200),sqr(1110,110,80)],'x',[],[[[1140,150],[1160,150]]]);
+     ok(nest.length===2&&J(nest.find(p=>p.w===80).ln)===J([[[30,40],[50,40]]])&&!('ln' in nest.find(p=>p.w===300)),'peça dentro do furo de outra: o pique vai para a menor que o contém');
+     ok(J(W('makeParts')([sqr(0,0,100)],'x',[],[[[100,20],[95,20]]])[0].ln)===J([[[100,20],[95,20]]]),'pique que começa no lado direito: vale o meio da linha, não a ponta');
+     const fora=W('makeParts')([sqr(0,0,100)],'x',[],[[[50,70],[105,70]]]);ok(fora.loose===1&&!('ln' in fora[0]),'linha com o meio dentro mas saindo da peça não entra');
+     W('reviewImport')([row]);ok($('#impBody').textContent.includes('3 contorno(s) → 3 peça(s) · 3 pique(s)'),'revisão mostra os piques: '+$('#impBody .imp-meta').textContent);$('#impNo').click();
+     const sig=W('partSig');ok(sig({A:100,w:10,h:20,holes:1})==='25|20|10|1'&&sig({A:100,w:10,h:20,holes:1,ln:[]})==='25|20|10|1'&&sig({A:100,w:10,h:20,holes:1,ln:[[[0,0],[1,1]],[[2,2],[3,3]]]})==='25|20|10|1|2',
+       'assinatura: peça sem pique igual a antes; com pique leva a contagem');
+     // na chapa: giro e espelho iguais aos do contorno
+     const it={rings:[[[0,0],[200,0],[200,100],[0,100]]],ln:[[[0,50],[5,50]]]},mk=W('marksOf'),tf=W('tf');
+     const q90={it,a:90,mi:0,x:1000,y:500,rings:tf(it.rings,90,0).rings},qm={it,a:0,mi:1,x:1000,y:500};
+     ok(R(mk(q90))===J([[[1050,500],[1050,505]]])&&R(mk(qm))===J([[[1200,550],[1195,550]]]),'piques giram e espelham com a peça: '+R(mk(q90))+' '+R(mk(qm)));
+     ok(R(mk({...q90,x:0,y:0}))===J([[[50,0],[50,5]]])&&R(mk(q90))===J([[[1050,500],[1050,505]]]),'cache por giro não prende a posição');
+     ok(R(mk({it:{...it,ln:[[[0,0],[1,0]]]},a:90,mi:0,x:0,y:0}))===J([[[100,0],[100,1]]])&&J(mk({it:{rings:it.rings},a:0,x:0,y:0}))==='[]','outra peça, outro resultado; sem pique, nada');
+     ok(R(mk({it,a:0,mi:0,x:0,y:0}))===J([[[0,50],[5,50]]]),'cache separa espelhado de não espelhado no mesmo giro');
+     const ln0=it.ln;it.ln=[[[0,10],[5,10]]];ok(R(mk({it,a:0,mi:0,x:0,y:0}))===J([[[0,10],[5,10]]]),'piques trocados na peça: o cache refaz');it.ln=ln0;
+     const sh={placed:[q90]},g={w:3000,h:1250},snap=W('S').snap;W('S').snap=null;
+     const dx=W('dxfSheets')([{sh,g}]);
+     ok(/0\nPOLYLINE\n8\nPIQUE\n66\n1\n70\n0\n0\nVERTEX\n8\nPIQUE\n10\n1050\.0000\n20\n500\.0000\n0\nVERTEX\n8\nPIQUE\n10\n1050\.0000\n20\n505\.0000\n0\nSEQEND/.test(dx),'DXF: pique como polilinha aberta na camada PIQUE');
+     ok(R(W('epsCut')(sh).marks)===J([[[1050,500],[1050,505]]])&&!('marks' in W('epsCut')({placed:[{...q90,it:{rings:it.rings}}]})),'EPS recebe os piques (e nada quando não há)');
+     const svg=W('sheetSVG')(sh,g,true);ok(svg.includes('class="pq" d="M1050.0 -500.0L1050.0 -505.0"')&&svg.includes('stroke="#000"'),'SVG exportado e visualizador desenham os piques');
+     W('S').snap={opt:{common:{mode:'laser'}}};const svgC=W('sheetSVG')({placed:[{...q90,blk:'b1'}]},g,true);
+     ok(svgC.includes('class="pq" d="M1050.0 -500.0L1050.0 -505.0"'),'SVG exportado com corte comum também leva os piques');
+     W('S').snap=snap;
+     // gravação no produto e na biblioteca: o servidor guarda e devolve
+     await W('api')('/api/product/pqtest',{name:'Piques',parts:[{id:1,rings:it.rings,ln:it.ln}]});
+     const back=await W('api')('/api/product/pqtest');ok(J(back.parts[0].ln)===J(it.ln),'produto grava e reabre com os piques');
+     let recusa='';try{await W('api')('/api/product/pqtest',{name:'Piques',rev:back.rev,parts:[{id:1,ln:[[[0,0]]]}]})}catch(e){recusa=e.message}
+     ok(/2 pontos ou mais/.test(recusa),'pique inválido recusado pelo servidor: '+recusa);
+     await W('api')('/api/product/pqtest/delete',{})}
     // Separar por material: arquivo com colunas "MDF 18MM", "COMP 15MM"... e a caixinha em volta de cada título
     {const W=s=>w.eval(s),preset=(id,mat,th,cw,ch)=>({id,name:mat+' '+th,mat,th,w:cw||2750,h:ch||1850,gap:5,mar:10,savedAt:'2026-10-26T12:00:00Z'});
      const PS=[preset('p6','MDF',6),preset('p10','MDF',10),preset('p18','MDF',18),preset('p25','MDF',25),preset('c15','Compensado',15,2200,1600),preset('d3','Duratex',3,2750,1220)];

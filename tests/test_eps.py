@@ -83,6 +83,30 @@ class EpsTests(unittest.TestCase):
         self.assertFalse(eps.validate(t, dict(s, lines=s["lines"][:1]))["ok"])
         self.assertFalse(eps.validate(t, dict(s, lines=[[[100, 0], [100, 51]], [[0, 50], [200, 50]]]))["ok"])
 
+    def test_marks_are_open_lines_checked(self):
+        """Piques: linhas abertas pretas depois das peças, antes do corte comum; entram na conferência."""
+        mk = [[[0, 25], [4, 25]], [[50, 10], [50, 20], [55, 20]]]
+        s = dict(sheet(), marks=mk, lines=[[[100, 0], [100, 50]]])
+        t = eps.build_eps(s, use_colors=True)
+        info = eps.parse_eps(t)
+        self.assertEqual(len(info["rings"]), 2)
+        self.assertEqual(len(info["lines"]), 3)
+        for (gx, gy), (wx, wy) in zip(info["lines"][1], mk[1]):
+            self.assertAlmostEqual(gx, wx, 3); self.assertAlmostEqual(gy, wy, 3)
+        self.assertAlmostEqual(info["lines"][0][1][0], 4, 3)      # piques primeiro, corte comum por último
+        self.assertAlmostEqual(info["lines"][2][0][0], 100, 3)
+        self.assertIn("stroke\n0 0 0 setrgbcolor\nnewpath\n0 %s m\n%s %s l\nstroke\n" % (
+            eps._num(eps._pt(1225)), eps._num(eps._pt(4)), eps._num(eps._pt(1225))), t)   # preto mesmo com cores ligadas
+        self.assertTrue(eps.validate(t, s)["ok"])
+        r = eps.validate(t, dict(s, marks=mk[:1]))
+        self.assertIn("Piques e linhas de corte comum: esperados 2, lidos 3.", r["issues"])
+        r = eps.validate(t, dict(s, marks=[mk[0], [[50, 10], [50, 20], [55, 20.5]]]))
+        self.assertIn("Pique ou linha de corte comum com desvio de 0.5000 mm.", r["issues"])
+        for bad, msg in (([[[1, 1]]], "Pique com menos de 2 pontos."), ([[[1, 1], [float("inf"), 2]]], "Coordenada inválida em um pique.")):
+            with self.subTest(msg=msg), self.assertRaises(ValueError) as cm:
+                eps.build_eps(dict(sheet(), marks=bad))
+            self.assertEqual(str(cm.exception), msg)
+
     def test_empty_sheet_is_valid_eps(self):
         s = sheet([])
         self.assertTrue(eps.validate(eps.build_eps(s), s)["ok"])

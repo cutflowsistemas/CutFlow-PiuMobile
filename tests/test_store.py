@@ -285,6 +285,35 @@ class StoreTests(unittest.TestCase):
             self.assertIn(frag, str(cm.exception))
             self.assertFalse((self.d / "product_c9.json").exists(), "recusa não pode gravar nada")
 
+    def test_part_marks_saved(self):
+        """Piques (linhas abertas) gravados com a peça; vazio ou ausente some; peça-modelo também leva."""
+        ln = [[[0, 5], [3, 5]], [[10, 10], [12.5, 10], [12.5, 14]]]
+        store.save_project("k1", {"name": "Mesa", "parts": [{"id": 1, "ln": ln}, {"id": 2, "ln": []}, {"id": 3, "ln": None}, {"id": 4},
+                                                            {"id": 5, "sketch": None, "geo": None, "src": None}]}, "product")
+        parts = store.load_project("k1", "product")["parts"]
+        self.assertEqual(parts[0], {"id": 1, "ln": ln})
+        self.assertEqual(parts[1:], [{"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}])
+        lib = store.clean_library_part({"name": "Pé", "part": {"rings": [[[0, 0], [1, 0], [1, 1]]], "ln": ln, "qty": 3}})
+        self.assertEqual(lib["part"]["ln"], ln)
+        self.assertNotIn("qty", lib["part"])
+        self.assertEqual((store.LN_MAX, store.LN_POINTS), (5000, 200000))
+
+    def test_part_marks_rejected(self):
+        two = [[0, 0], [1, 1]]
+        coord = "Pique: coordenada inválido: esperado número finito entre %g e %g." % (-store.COORD_MAX, store.COORD_MAX)
+        cases = (("x", "Piques inválido: esperado lista."), ([[[0, 0]]], "Pique inválido: esperado 2 pontos ou mais."),
+                 (["ab"], "Pique inválido: esperado 2 pontos ou mais."),
+                 ([[[0, 0], [1]]], "Pique: ponto inválido."), ([[[0, 0], "ab"]], "Pique: ponto inválido."),
+                 ([[[0, 0], [1, float("nan")]]], coord), ([[[0, 0], [True, 1]]], coord),
+                 ([two] * 5001, "Piques: no máximo 5000 itens."),
+                 ([[[0, 0]] * 100001, [[0, 0]] * 100000], "Piques com pontos demais (máximo 200000)."))
+        for bad, msg in cases:
+            with self.subTest(msg=msg), self.assertRaises(ValueError) as cm:
+                store.save_project("k9", {"name": "Mesa", "parts": [{"id": 1, "name": "Lateral", "ln": bad}]}, "product")
+            self.assertEqual(str(cm.exception), 'Peça "Lateral": ' + msg)
+            self.assertFalse((self.d / "product_k9.json").exists(), "recusa não pode gravar nada")
+        self.assertEqual(store.validate_ln([[[0, 0]] * 100000, [[0, 0]] * 100000])[0][0], [0, 0])   # no limite de pontos
+
     def test_snapshot_daily_and_prunes(self):
         store.save({"models": [{"id": "m"}]}, 0)
         store.log("import", {"n": 1})

@@ -239,6 +239,11 @@ function product(){
   /* ---- copiar (vale para outra abertura) ---- */
 
   const rp=PE.rebuildPart(product(),product().parts[0],{L:'520'});ok(rp&&!rp.err&&Math.abs(rp.w-520)<1e-6,'rebuildPart recalcula com outro conjunto (w = '+(rp&&rp.w)+')');
+  {const ln=[[[0,230],[5,230]]],withLn=()=>({...product().parts[0],ln,src:[['L',0,230,5,230]]});
+   const novo=PE.rebuildPart(product(),withLn(),{L:'520'}),igual=PE.rebuildPart(product(),withLn(),{L:'600'});
+   ok(novo&&!novo.err&&!('ln' in novo)&&!('src' in novo),'contorno mudou: piques (e src) saem, o referencial mudou');
+   ok(igual&&!igual.err&&JSON.stringify(igual.ln)===JSON.stringify(ln)&&igual.src.length===1,'contorno igual: piques ficam');
+   const so=PE.rebuildPart(product(),{...product().parts[0],ln},{L:'520'});ok(so&&!so.err&&!('ln' in so),'peça só com piques (sem src): contorno mudou, piques saem');}
   const re=PE.rebuildPart(product(),product().parts[0],{L:'0'});ok(re&&re.err,'rebuildPart devolve {err} com valor inválido: '+(re&&re.err));
 
   /* ---- todo comando do ribbon, flyouts, menus, HUD e barra rápida faz algo ---- */

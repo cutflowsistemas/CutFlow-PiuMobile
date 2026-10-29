@@ -42,11 +42,17 @@ def check_sheet(sheet: dict) -> None:
             for x, y in ring:
                 if not (math.isfinite(x) and math.isfinite(y)):
                     raise ValueError("Coordenada inválida em um contorno.")
+    for line in sheet.get("marks") or []:
+        if len(line) < 2:
+            raise ValueError("Pique com menos de 2 pontos.")
+        for x, y in line:
+            if not (math.isfinite(float(x)) and math.isfinite(float(y))):
+                raise ValueError("Coordenada inválida em um pique.")
 
 
 def build_eps(sheet: dict, title: str = "Encaixe", use_colors: bool = False, frame: bool = False,
               line_pt: float = 0.25) -> str:
-    """sheet = {w, h, parts:[{rings:[[[x,y],...],...], color:'#rrggbb'}]}; coordenadas em mm, Y para baixo."""
+    """sheet = {w, h, parts:[{rings:[[[x,y],...],...], color:'#rrggbb'}], marks:[[[x,y],...]]}; coordenadas em mm, Y para baixo."""
     check_sheet(sheet)
     w, h = float(sheet["w"]), float(sheet["h"])
     W, H = _pt(w), _pt(h)
@@ -83,6 +89,15 @@ def build_eps(sheet: dict, title: str = "Encaixe", use_colors: bool = False, fra
             for x, y in pts[1:]:
                 out.append("%s %s l" % (_num(x), _num(y)))
             out.append("h")
+        out.append("stroke")
+    for line in sheet.get("marks") or []:
+        # piques: linhas abertas de referência dentro das peças (marcação/rebaixo no Aspire)
+        out.append("0 0 0 setrgbcolor")
+        out.append("newpath")
+        pts = [(_pt(float(x)), H - _pt(float(y))) for x, y in line]
+        out.append("%s %s m" % (_num(pts[0][0]), _num(pts[0][1])))
+        for x, y in pts[1:]:
+            out.append("%s %s l" % (_num(x), _num(y)))
         out.append("stroke")
     for line in sheet.get("lines") or []:
         # corte comum: lados soltos e linhas de centro, abertos (conferidos à parte dos contornos)
@@ -159,13 +174,13 @@ def validate(text: str, sheet: dict, tol_mm: float = TOL_MM) -> dict:
         if worst > tol_mm:
             issues.append("Desvio máximo de %.4f mm acima da tolerância." % worst)
         info["max_dev_mm"] = worst
-    want_lines = sheet.get("lines") or []
+    want_lines = (sheet.get("marks") or []) + (sheet.get("lines") or [])   # na ordem em que build_eps escreve
     if len(info["lines"]) != len(want_lines):
-        issues.append("Linhas de corte comum: esperadas %d, lidas %d." % (len(want_lines), len(info["lines"])))
+        issues.append("Piques e linhas de corte comum: esperados %d, lidos %d." % (len(want_lines), len(info["lines"])))
     else:
         dev = max([abs(g - w) for got, want in zip(info["lines"], want_lines) for gp, wp in zip(got, want) for g, w in zip(gp, wp)] or [0.0])
         if dev > tol_mm:
-            issues.append("Linha de corte comum com desvio de %.4f mm." % dev)
+            issues.append("Pique ou linha de corte comum com desvio de %.4f mm." % dev)
     return {"ok": not issues, "issues": issues, "rings": len(info["rings"]), "bbox_mm":
             [round(info["hires"][2] / PT_PER_MM, 3), round(info["hires"][3] / PT_PER_MM, 3)] if info["hires"] else None,
             "max_dev_mm": info.get("max_dev_mm", 0.0)}
