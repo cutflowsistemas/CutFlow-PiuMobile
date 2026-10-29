@@ -188,9 +188,19 @@ const profIds = sk => new Set((sk.feats || []).filter(f => f.t === 'pocket' || f
 function base(sketch, solved) {
   try {
     const v = view(sketch, solved), prof = profIds(sketch);
-    const L = loops(v, (sketch.ents || []).filter(e => !e.aux && !prof.has(e.id)));
-    return { v, rings: orient(L.rings, L.errs), errs: L.errs, open: L.open };
-  } catch (e) { if (!(e instanceof GeoErr)) throw e; return { v: null, rings: [], errs: [{ msg: e.message, at: [0, 0] }], open: [] }; }
+    const L = loops(v, (sketch.ents || []).filter(e => !e.aux && !e.pq && !prof.has(e.id)));
+    return { v, rings: orient(L.rings, L.errs), errs: L.errs, open: L.open, ln: piques(v, sketch.ents || []) };
+  } catch (e) { if (!(e instanceof GeoErr)) throw e; return { v: null, rings: [], errs: [{ msg: e.message, at: [0, 0] }], open: [], ln: [] }; }
+}
+/** Piques (entidades pq, fora do contorno): polilinhas abertas, encadeadas pelas pontas (uma polilinha importada volta inteira). */
+function piques(v, ents) {
+  const L = ents.filter(e => e.pq && CURVE.has(e.t)).map(e => polyOf(v.S(e.id))), at = new Map(), used = new Uint8Array(L.length), out = [];
+  L.forEach((l, i) => { for (const k of [K(l[0]), K(l[l.length - 1])]) (at.get(k) || at.set(k, []).get(k)).push(i); });
+  const grow = (pts, rev) => { for (;;) { const k = K(rev ? pts[0] : pts[pts.length - 1]), l = at.get(k);
+      if (l.length !== 2) return; const j = l.find(x => !used[x]); if (j == null) return; used[j] = 1;   // só junta onde 2 pontas se encontram
+      const q = K(L[j][0]) === k ? L[j] : L[j].slice().reverse(); if (rev) pts.unshift(...q.slice(1).reverse()); else pts.push(...q.slice(1)); } };
+  for (let i = 0; i < L.length; i++) { if (used[i]) continue; used[i] = 1; const pts = L[i].slice(); grow(pts, false); grow(pts, true); out.push(pts); }   // fechado: volta ao 1º ponto
+  return out;
 }
 
 export function newSketch(name) { return { v: 1, name: name || 'Esboço1', ents: [], cons: [], dims: [], feats: [], groups: [] }; }
@@ -199,7 +209,7 @@ export function newSketch(name) { return { v: 1, name: name || 'Esboço1', ents:
  *  -> {rings, pk, open:[ids fora de contorno fechado], errs:[{msg,at}]}. Recursos com expressão: use applyFeatures. */
 export function tessellate(sketch, solved) {
   const r = run(sketch, solved, {}, new Set(['pocket', 'blind']), true);
-  return { rings: r.base, pk: r.pk, open: r.open, errs: r.contour };
+  return { rings: r.base, pk: r.pk, open: r.open, errs: r.contour, ln: r.ln };
 }
 
 /* ---------- recursos de marcenaria ---------- */
@@ -357,7 +367,7 @@ function run(sketch, solved, vals, only, lenient) {
       rings = acc; pk.push(...ps); out.set(f.id, { holes: hs, pk: ps });
     } catch (e) { if (!(e instanceof GeoErr)) throw e; if (!lenient) errs.push({ id: f.id, msg: `${name}: ${e.message}` }); }
   }
-  return { base: b.rings, rings, pk, errs, open: b.open, contour: b.errs };
+  return { base: b.rings, rings, pk, errs, open: b.open, contour: b.errs, ln: b.ln };
 }
 function ctxFeat(f, vals, v, rings, out, th) {
   const c = {
@@ -397,7 +407,7 @@ function ctxFeat(f, vals, v, rings, out, th) {
 export function applyFeatures(sketch, solved, vals) {
   const r = run(sketch, solved, vals || {}, null, false);
   const errs = [...r.contour.map(e => ({ id: null, msg: e.msg, at: e.at })), ...r.errs];
-  return { rings: r.rings, pk: r.pk, errs, ok: !errs.length, open: r.open };
+  return { rings: r.rings, pk: r.pk, errs, ok: !errs.length, open: r.open, ln: r.ln };
 }
 
 /* ---------- verificação e propriedades ---------- */
@@ -553,10 +563,19 @@ function addRing(c, r, aux) {
   p.forEach((a, i) => { const l = { id: c.nid('l'), t: 'line', a, b: p[(i + 1) % p.length], ...(aux ? { aux: true } : {}) }; c.sk.ents.push(l); ids.push(l.id); });
   return ids;
 }
-/** rings/pk do formato de makeParts -> esboço livre (só linhas, sem cotas); pk vira recurso pocket/blind com perfil. */
-export function fromRings(rings, pk) {
+/** Pique (polilinha aberta) -> linhas pq que compartilham os pontos; dx/dy deslocam (ln vem no referencial da peça). */
+export function addPiques(sk, ln, dx = 0, dy = 0) {
+  const c = { sk, nid: idGen(sk) }, ids = [];
+  for (const l of ln || []) { if (!Array.isArray(l) || l.length < 2) continue;
+    const p = l.map(q => newPt(c, [q[0] + dx, q[1] + dy])); ids.push(...p);
+    for (let i = 0; i + 1 < p.length; i++) { const id = c.nid('l'); sk.ents.push({ id, t: 'line', a: p[i], b: p[i + 1], pq: true }); ids.push(id); } }
+  return ids;
+}
+/** rings/pk/ln do formato de makeParts -> esboço livre (só linhas, sem cotas); pk vira recurso pocket/blind com perfil; ln vira linhas pq. */
+export function fromRings(rings, pk, ln) {
   const sk = newSketch(), c = { sk, nid: idGen(sk) }, nm = { pocket: 0, blind: 0 };
   for (const r of rings || []) addRing(c, r, false);
+  addPiques(sk, ln);
   for (const x of pk || []) {
     const t = x.k === 'furo' ? 'blind' : 'pocket', ref = addRing(c, x.r, false).filter(id => sk.ents.find(e => e.id === id).t === 'line');
     if (ref.length) sk.feats.push({ id: c.nid('f'), name: (t === 'blind' ? 'Furo cego' : 'Rebaixo') + ++nm[t], t, on: true, p: { depth: String(x.d) }, ref });
@@ -1125,7 +1144,7 @@ const RAW = {
     degs();
     const L = scope('line'), at = new Map(); for (const e of L) for (const k of [e.a, e.b]) (at.get(k) || at.set(k, []).get(k)).push(e);
     const oth = (e, p) => e.a === p ? e.b : e.a, nxt = (e, p) => at.get(p).find(f => f !== e), cosA = Math.cos(20 * D2R);
-    const free = p => { const l = at.get(p); if (!l || l.length !== 2 || deg.get(p) !== 2 || used.has(p) || l.some(e => used.has(e.id)) || !l[0].aux !== !l[1].aux) return false;   // cadeia não mistura construção e contorno
+    const free = p => { const l = at.get(p); if (!l || l.length !== 2 || deg.get(p) !== 2 || used.has(p) || l.some(e => used.has(e.id)) || !l[0].aux !== !l[1].aux || !l[0].pq !== !l[1].pq) return false;   // cadeia não mistura construção, pique e contorno
       const P0 = ptPos(c, p); return dot(unit(sub(P0, ptPos(c, oth(l[0], p)))), unit(sub(ptPos(c, oth(l[1], p)), P0))) >= cosA; };
     const dp = (Q, i, j, keep) => { let m = -1, md = tol; for (let k = i + 1; k < j; k++) { const d = segPt(Q[k], Q[i], Q[j]); if (d > md) { md = d; m = k; } }
       if (m >= 0) { keep.add(m); dp(Q, i, m, keep); dp(Q, m, j, keep); } };
@@ -1220,6 +1239,7 @@ export function drawingDXF(sketch, solved, opts = {}) {
   for (const e of sketch.ents || []) {
     if (!CURVE.has(e.t) || prof.has(e.id)) continue;
     const s = v.S(e.id);
+    if (e.pq) { lays.add('PIQUE'); entity(ent, 'PIQUE', s); continue; }   // pique: geometria de verdade, camada própria (como no corte)
     entity(e.aux || reshaped ? ann : ent, e.aux || reshaped ? 'CONSTRUCAO' : 'CONTORNO', s);
   }
   for (const r of F.rings) { if (r.feat) ring(ent, 'RECURSOS', r); else if (reshaped) poly(ent, 'CONTORNO', r); }   // contorno com filete/chanfro/offset sai tessellado

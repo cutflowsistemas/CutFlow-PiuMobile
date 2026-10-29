@@ -182,7 +182,7 @@ const solMap=()=>null;   // posições do solver já ficam gravadas no esboço (
 function outline(C=ST){
   C.out=null;C.chk={ok:false,errs:[]};C.props=null;C.ferr=[];
   try{const f=G.applyFeatures(C.sk,null,fvals(C))||{};
-    C.out={rings:Array.isArray(f.rings)?f.rings:[],pk:Array.isArray(f.pk)?f.pk:[],open:Array.isArray(f.open)?f.open:[]};
+    C.out={rings:Array.isArray(f.rings)?f.rings:[],pk:Array.isArray(f.pk)?f.pk:[],open:Array.isArray(f.open)?f.open:[],ln:Array.isArray(f.ln)?f.ln:[]};
     const fe=(f.errs||[]).filter(e=>e&&e.id),ce=(f.errs||[]).filter(e=>e&&!e.id),ck=G.checkContour(C.out.rings)||{ok:true,errs:[]};C.ferr=fe;
     C.chk={ok:!!ck.ok&&!ce.length&&!fe.length,errs:[...ce,...(ck.errs||[]).filter(e=>!ce.some(x=>x.msg===e.msg)),...fe.map(e=>{const n=featName(C)(e.id)||e.id,m=String(e.msg);return{msg:m.startsWith(n+':')?m:`${n}: ${m}`,id:e.id}})]};
     C.props=C.out.rings.length?G.props(C.out.rings,C.out.pk):null;
@@ -204,6 +204,9 @@ function followDims(C){
     const a=[g.reduce((t,q)=>t+q[0],0)/g.length,g.reduce((t,q)=>t+q[1],0)/g.length],pv=d._a;
     if(Array.isArray(pv)&&Array.isArray(d.at)){const dx=a[0]-pv[0],dy=a[1]-pv[1];if(Math.abs(dx)>1e-9||Math.abs(dy)>1e-9)d.at=[r2(+d.at[0]+dx),r2(+d.at[1]+dy)]}
     d._a=a}}
+/* Esboço salvo antes dos piques (peça com ln, esboço sem linha pq): entram no referencial do contorno, onde o ln está. */
+function withPiques(sk,part){if((part.ln||[]).length&&!sk.ents.some(e=>e.pq)){const r=G.tessellate(sk).rings[0];
+  if(r)G.addPiques(sk,part.ln,Math.min(...r.map(q=>q[0])),Math.min(...r.map(q=>q[1])))}return sk}
 function ctxFrom(params,sk,o={}){const C={th:o.th,params:clone(params||[]),sk:normSketch(clone(sk)),variants:o.variants||[],variant:o.variant||null,ang:o.ang||'deg',meas:{},lastV:{},ev:{params:{},dims:{},order:[]},sol:null};rebuild(C);return C}
 function problems(C=ST){const out=[];
   if(!ST.ready)out.push('Solver não carregado'+(ST.initErr?': '+ST.initErr:''));
@@ -219,13 +222,14 @@ function partFrom(C,part,calc){
   if(!calc||typeof calc.makeParts!=='function'||typeof calc.partSig!=='function')return{err:'Funções makeParts/partSig não informadas pelo app'};
   const rings=C.out.rings.map(rring);
   for(const k of C.out.pk||[]){if(!k||!Array.isArray(k.r))continue;const r=rring(k.r);r.lay=(k.k==='furo'?'FURO_':'REBAIXO_')+(+k.d||0);rings.push(r)}
-  let mp;try{mp=calc.makeParts(rings,part.name)}catch(e){return{err:'makeParts falhou: '+errMsg(e)}}
+  let mp;try{mp=calc.makeParts(rings,part.name,undefined,(C.out.ln||[]).map(rring))}catch(e){return{err:'makeParts falhou: '+errMsg(e)}}
   if(!Array.isArray(mp)||mp.length!==1)return{err:mp&&mp.length?`O desenho gera ${mp.length} peças separadas; deixe um único contorno externo.`:'Nenhum contorno fechado para gerar a peça.'};
-  const np={...clone(part),...mp[0]};if(!mp[0].pk)delete np.pk;
+  if(mp.loose)return{err:`${mp.loose} pique(s) fora da peça: um pique precisa ficar dentro do contorno (no perímetro ou no meio). Mova, apague ou desmarque como pique.`};
+  const np={...clone(part),...mp[0]};if(!mp[0].pk)delete np.pk;if(!mp[0].ln)delete np.ln;   // piques vêm do esboço (linhas pq)
   np.rings=np.rings.map(rring);if(np.pk)np.pk=np.pk.map(k=>({...k,r:rring(k.r)}));for(const k of['w','h','A'])if(Number.isFinite(np[k]))np[k]=rnd6(np[k]);
   np.sketch=clone(C.sk);
   try{np.geo=G.geoHash(np.rings,np.pk||[])}catch(e){return{err:'geoHash falhou: '+errMsg(e)}}
-  if(np.src!=null||np.ln!=null){let old=part.geo;try{if(!old&&Array.isArray(part.rings))old=G.geoHash(part.rings,part.pk||[])}catch(e){old=null}if(old!==np.geo){delete np.src;delete np.ln}}   // piques: mesmo referencial do contorno
+  if(np.src!=null){let old=part.geo;try{if(!old&&Array.isArray(part.rings))old=G.geoHash(part.rings,part.pk||[])}catch(e){old=null}if(old!==np.geo)delete np.src}
   np.sig=calc.partSig(np);return np}
 
 /* ---------- ícones (mesmo desenho do mockup) ---------- */
@@ -514,7 +518,7 @@ function badEnts(){const b=new Set(),s=ST.sol;if(!s)return b;
   for(const c of ST.sk.cons)if(s.cc.has(c.id)||s.rc.has(c.id))(c.e||[]).forEach(x=>b.add(x));
   for(const d of ST.sk.dims)if(s.cd.has(d.id)||s.rd.has(d.id))(d.e||[]).forEach(x=>b.add(x));return b}
 function isFree(e){const s=ST.sol;if(!s||!ST.ready)return true;return s.free.has(e.id)||entPts(e).some(p=>s.free.has(p))}
-function entColor(e,bad){if(bad.has(e.id)||entPts(e).some(p=>bad.has(p))&&e.t!=='pt')return 'var(--pe-over)';return isFree(e)?'var(--pe-under)':'var(--pe-full)'}
+function entColor(e,bad){if(bad.has(e.id)||entPts(e).some(p=>bad.has(p))&&e.t!=='pt')return 'var(--pe-over)';if(e.pq)return 'var(--pe-pq)';return isFree(e)?'var(--pe-under)':'var(--pe-full)'}
 function usedPts(){const u=new Set();for(const e of ST.sk.ents)entPts(e).forEach(p=>u.add(p));return u}
 function gridSVG(k){const vb=ST.vb;let g=ST.grid||10;while(g/k<8)g*=5;let s='';const x0=Math.floor(vb.x/g)*g,y0=Math.floor(vb.y/g)*g;
   for(let x=x0,n=0;x<=vb.x+vb.w&&n<400;x+=g,n++)s+=`M${x} ${vb.y}V${vb.y+vb.h}`;for(let y=y0,n=0;y<=vb.y+vb.h&&n<400;y+=g,n++)s+=`M${vb.x} ${y}H${vb.x+vb.w}`;
@@ -610,7 +614,7 @@ function render(){
   const fx=ST.out;
   if(fx){s+=`<path class="pe-fx" d="${fx.rings.map(ringD).join('')}"/>`;for(const p of fx.pk)if(p&&p.r)s+=`<path class="pe-pk" d="${ringD(p.r)}"><title>${p.k==='furo'?'Furo cego':'Rebaixo'} ${fmt(+p.d)} mm</title></path>`}
   for(const e of ST.sk.ents){if(e.t==='pt'||!entOk(e))continue;const d=entD(e);
-    s+=`<g data-ent="${esc(e.id)}"><path class="pe-hit" d="${d}"/><path class="pe-ent${e.aux?' pe-aux':''}${ST.sel.has(e.id)?' pe-sel':''}" d="${d}" style="stroke:${entColor(e,bad)}"/></g>`}
+    s+=`<g data-ent="${esc(e.id)}"><path class="pe-hit" d="${d}"/><path class="pe-ent${e.aux?' pe-aux':''}${e.pq?' pe-pq':''}${ST.sel.has(e.id)?' pe-sel':''}" d="${d}" style="stroke:${entColor(e,bad)}">${e.pq?'<title>Pique</title>':''}</path></g>`}
   const used=usedPts();
   for(const e of ST.sk.ents){if(e.t!=='pt'||!entOk(e))continue;const lone=!used.has(e.id),x=+e.x,y=-e.y;
     s+=`<g data-ent="${esc(e.id)}"><circle class="pe-hitf" cx="${x}" cy="${y}" r="${6*k}"/><circle class="pe-vx${ST.sel.has(e.id)?' pe-sel':''}" cx="${x}" cy="${y}" r="${(lone?3.4:2.4)*k}" fill="${entColor(e,bad)}"/></g>`}
@@ -768,7 +772,9 @@ function toolClick(p0,tgt){
     return}
   if(ST.featEdit){const f=ST.featEdit.f,P=fpos(f);if(P){const s=snapAt(p0,tgt).p;f.p[P[0]]=num(r2(s[0]));f.p[P[1]]=num(r2(s[1]));rebuild();refresh({force:true})}}
 }
-function toggleAux(ids){act(()=>{for(const id of ids){const e=ent(id);if(!e||e.t==='pt')continue;if(e.aux)delete e.aux;else e.aux=true}})}
+function toggleAux(ids){act(()=>{for(const id of ids){const e=ent(id);if(!e||e.t==='pt')continue;if(e.aux)delete e.aux;else{e.aux=true;delete e.pq}}})}
+/* Pique: linha aberta de referência (marcação/rebaixo no Aspire), fora do contorno; pique e construção não se misturam. */
+function togglePq(ids){act(()=>{for(const id of ids){const e=ent(id);if(!e||e.t==='pt')continue;if(e.pq)delete e.pq;else{e.pq=true;delete e.aux}}})}
 function endChain(){if(ST.tool==='spline'&&ST.draw.pts.length)return finishSpline(false);if(ST.tool==='line'||ST.draw.pts.length){ST.draw={pts:[],step:ST.draw.step};ST.inf=[];setPrompt(PROMPT[ST.tool]||IDLE);render()}}
 
 /* ---------- cotas: criação ---------- */
@@ -1020,7 +1026,7 @@ function onCtx(e){e.preventDefault();const t=e.target;
     if(!inSel){ST.sel=new Set([id]);ST.selDim=null;ST.selCons=null;refresh({force:true})}
     const ids=selEnts(),items=relOptions(ids).map(t=>({label:RN[t],icon:RI[t],run:()=>addRel(t)}));
     items.push('-',{label:'Cota inteligente',icon:'dim',run:()=>{setTool('dim');ST.draw.picks=ids.slice(0,2);ST.sel=new Set(ST.draw.picks);setPrompt('Clique onde pôr a cota.');render()}});
-    if(o.t!=='pt')items.push({label:o.aux?'Geometria normal':'Geometria de construção',icon:'construct',run:()=>toggleAux(ids)});
+    if(o.t!=='pt')items.push({label:o.aux?'Geometria normal':'Geometria de construção',icon:'construct',run:()=>toggleAux(ids)},{label:o.pq?'Desmarcar pique':'Marcar como pique',icon:'construct',run:()=>togglePq(ids)});
     if(o.t==='spline')items.push({label:'Inserir nó aqui',icon:'point',run:()=>runOp('insertNode',{id,at:toModel(e.clientX,e.clientY)},'Nó inserido na spline.')},{label:'Spline em linhas',icon:'spl2l',run:()=>runOp('splineToLines',{id})});
     else if(o.t!=='pt')items.push({label:'Dividir aqui',icon:'trim',run:()=>runOp('split',{id,at:toModel(e.clientX,e.clientY)})},{label:'Inserir nó aqui',icon:'point',run:()=>runOp('insertNode',{id,at:toModel(e.clientX,e.clientY)})});
     if(o.t==='pt')items.push({label:'Excluir nó',icon:'point',run:()=>runOp('deleteNode',{pt:id})});
@@ -1292,7 +1298,7 @@ function renderEntPM(b){const ids=selEnts(),one=ids.length===1?ent(ids[0]):null,
     +roll('Adicionar relações',opts.length?`<div class="pe-relbtns">${opts.map(r=>`<button type="button" data-rel="${r}">${ic(RI[r],15)}${esc(RN[r])}</button>`).join('')}</div>`:'<div class="pe-note">Nenhuma relação se aplica a esta seleção.</div>')
     +roll('Cotas que controlam',`<div class="pe-dimlist">${ctrl.map(x=>`<button type="button" data-dk="${esc(x.key)}" class="${derr(x.key)?'pe-red':''} ${x.driven?'pe-drv':''}"><span>${!isLit(x.expr)&&!x.driven?'<span class="pe-s">Σ</span> ':''}${esc(x.name)}</span><span>${fmt(Number.isFinite(dv(x.key))?dv(x.key):ST.meas[x.key])}</span></button>`).join('')||'<span class="pe-note">Nenhuma.</span>'}</div>
       <button type="button" class="pe-btn" data-c="adddim">Adicionar cota nesta seleção</button>`)
-    +roll('Propriedades',(one&&one.t==='spline'?entInfo(one):propBar(ids,one))+(one&&one.t!=='pt'?`<label class="pe-chk"><input type="checkbox" data-pf="aux"${one.aux?' checked':''}>Geometria de construção</label>`:''))
+    +roll('Propriedades',(one&&one.t==='spline'?entInfo(one):propBar(ids,one))+(one&&one.t!=='pt'?`<label class="pe-chk"><input type="checkbox" data-pf="aux"${one.aux?' checked':''}>Geometria de construção</label><label class="pe-chk"><input type="checkbox" data-pf="pq"${one.pq?' checked':''}>Pique (referência no Aspire)</label>`:''))
     +`<div class="pe-rb"><div class="pe-btnrow"><button type="button" class="pe-btn" data-c="delete">Excluir seleção</button></div></div>`}
 function renderToolPM(b){const t=ST.tool,f=TOOLPM[t]||[],D=ST.draw,n=selEnts().length,sel=SELTOOLS.includes(t);
   if(t==='slpattern')return renderLpPM(b);if(t==='smirror')return renderMirPM(b);if(t==='sreduce')return renderRedPM(b);
@@ -1706,6 +1712,7 @@ function bindAll(){const R=ST.R,root=R.root;
     if(t.dataset.pf==='drv'&&ST.selDim){setDriven(ST.selDim,t.checked);return}
     if(t.dataset.pf==='desc'&&ST.selDim){const x=dlBy(ST.selDim);if(x&&x.src==='dim'){const b=snap();x.d.desc=t.value.slice(0,200);commit(b)}return}
     if(t.dataset.pf==='aux'){toggleAux(selEnts());return}
+    if(t.dataset.pf==='pq'){togglePq(selEnts());return}
     if(t.dataset.prop){applyProp(t.dataset.prop,t.value);return}
     if(t.dataset.coord){const id=selEnts()[0],e0=ent(id);let v;try{v=evalNum(t.value)}catch(x){toast(errMsg(x));renderPM({force:true});return}
       const p=pos(id),tg={id,x:t.dataset.coord==='x'?v:p[0],y:t.dataset.coord==='y'?v:p[1]};const b=snap();rebuild(ST,{drag:tg});rebuild();commit(b);refresh({force:true});return}
@@ -1935,7 +1942,7 @@ async function libAdd(){const l=libApi();if(!l)return;const i=ST.R.pbody.querySe
   const np=partFrom(C,ST.part,ST.opts.calc);if(np.err)return toast('Não dá para salvar como modelo: '+np.err);
   try{const r=await l.add({name,part:np});toast(`Modelo “${(r&&r.name)||name}” salvo na biblioteca.`)}catch(e){return toast('Biblioteca: '+errMsg(e))}ST.lib=null;loadLib()}
 function libInsert(id){const it=(ST.lib||[]).find(x=>String(x.id)===String(id));if(!it||!it.part)return;
-  let src;try{src=it.part.sketch?normSketch(clone(it.part.sketch)):normSketch(G.fromRings(it.part.rings||[],it.part.pk||[]))}catch(e){return toast('Inserir modelo: '+errMsg(e))}
+  let src;try{src=it.part.sketch?normSketch(clone(it.part.sketch)):normSketch(G.fromRings(it.part.rings||[],it.part.pk||[],it.part.ln))}catch(e){return toast('Inserir modelo: '+errMsg(e))}
   const bs=src.ents.filter(e=>e.t==='pt');if(!bs.length)return toast('O modelo não tem geometria.');
   const cur=bounds(),x0=Math.min(...bs.map(e=>+e.x)),y0=Math.min(...bs.map(e=>+e.y)),dx=cur?cur.x1+50-x0:-x0,dy=cur?cur.y0-y0:-y0;
   src.dims=src.dims.map(d=>({...d,full:d.name+'@'+src.name}));
@@ -1963,7 +1970,8 @@ async function open(o){
   if(!ST.ready)throw Error('Não foi possível carregar o solver do editor: '+ST.initErr);
   if(!o||!o.product||!Array.isArray(o.product.parts))throw Error('PartEditor.open: produto inválido');
   const product=clone(o.product),part=product.parts.find(p=>String(p.id)===String(o.partId));if(!part)throw Error('Peça não encontrada no produto');
-  let sk;if(part.sketch)sk=normSketch(clone(part.sketch));else{try{sk=normSketch(G.fromRings(part.rings||[],part.pk||[]))}catch(e){throw Error('Não foi possível converter a peça em esboço: '+errMsg(e))}}
+  let sk;if(part.sketch)sk=normSketch(clone(part.sketch));else{try{sk=normSketch(G.fromRings(part.rings||[],part.pk||[],part.ln))}catch(e){throw Error('Não foi possível converter a peça em esboço: '+errMsg(e))}}
+  if(part.sketch)withPiques(sk,part);
   if(o.calc)lastCalc=o.calc;
   Object.assign(ST,{sheet:!!o.sheet,opts:o,product,part,params:clone(product.params||[]),variants:clone(product.variants||[]),variant:null,sk,ang:'deg',meas:{},lastV:{},sol:null,solveErr:'',hist:[],fut:[],hmode:'scale',hdrag:null,hprev:null,
     sel:new Set(),selDim:null,selCons:null,modKey:null,featEdit:null,tool:'select',prevTool:null,draw:{pts:[]},ptab:'pm',pmMode:null,tab:'esboco',view:'eq',
@@ -1986,7 +1994,7 @@ function rebuildPart(product,part,set){
   if(!ST.ready)return{err:'Solver do editor não carregado'+(ST.initErr?': '+ST.initErr:'')};
   if(!part||!part.sketch)return{err:'Peça sem esboço paramétrico'};
   const s=set||{},params=(product&&product.params||[]).map(p=>{const k=Object.keys(s).find(n=>n.toLowerCase()===String(p.name).toLowerCase());return{...p,expr:k!=null&&String(s[k]).trim()!==''?String(s[k]):p.expr}});
-  let C;try{C=ctxFrom(params,part.sketch,{th:+part.th||0})}catch(e){return{err:errMsg(e)}}
+  let C;try{C=ctxFrom(params,withPiques(normSketch(clone(part.sketch)),part),{th:+part.th||0})}catch(e){return{err:errMsg(e)}}
   const pr=problems(C);if(pr.length)return{err:pr[0]};
   const calc=lastCalc||(typeof window!=='undefined'&&window.makeParts&&window.partSig?{makeParts:window.makeParts,partSig:window.partSig}:null);
   if(!calc)return{err:'Funções makeParts/partSig indisponíveis (abra o editor uma vez)'};

@@ -560,6 +560,51 @@ const appDXF = (() => { const app = fs.readFileSync(__dirname + '/../app.js', 'u
   console.log('  revisão: padrão cotado rígido no solver (1×3 e 2×2), dir do recurso, arco minúsculo/sobreposto, aux no arco, eixo na origem, legado sem mode, clique fora da spline');
 }
 
+{ // piques: linhas pq ficam fora do contorno, voltam encadeadas em ln e saem na camada PIQUE
+  const sq = [[0, 0], [200, 0], [200, 100], [0, 100]], ln = [[[0, 50], [5, 50]], [[100, 40], [110, 40], [110, 60]], [[200, 0], [195, 5]]];
+  const sk = fromRings([sq], [], ln), pq = sk.ents.filter(e => e.pq);
+  assert.strictEqual(pq.length, 4, 'cada trecho vira uma linha pq'); assert.ok(pq.every(e => e.t === 'line'));
+  const shared = pq.filter(e => [e.a, e.b].includes(pq[1].b)); assert.strictEqual(shared.length, 2, 'polilinha: linhas compartilham o ponto do meio');
+  const F = applyFeatures(sk, null, {});
+  assert.ok(F.ok, 'pique (até no vértice do contorno) não gera ponta solta: ' + J(F.errs)); assert.strictEqual(F.rings.length, 1);
+  near(A(F), 20000, 1e-6, 'contorno sem os piques');
+  assert.deepStrictEqual(F.ln, ln, 'ln volta igual, polilinha inteira');
+  assert.deepStrictEqual(tessellate(sk).ln, ln, 'tessellate também devolve ln');
+  assert.deepStrictEqual(fromRings([sq]).ents.filter(e => e.pq), [], 'sem ln, sem pique');
+  // encadeia fora de ordem e de trás para frente; não junta onde 3 pontas se encontram
+  const s2 = newSketch(); s2.ents.push(pt('a', 0, 0), pt('b', 10, 0), pt('c', 10, 10), pt('d', 20, 10), pt('e', 10, 20),
+    { id: 'x1', t: 'line', a: 'c', b: 'b', pq: true }, { id: 'x2', t: 'line', a: 'a', b: 'b', pq: true }, { id: 'x3', t: 'line', a: 'c', b: 'd', pq: true },
+    { id: 'x4', t: 'line', a: 'c', b: 'e', pq: true });
+  const l2 = applyFeatures(s2, null, {}).ln;
+  assert.deepStrictEqual(l2, [[[10, 10], [10, 0], [0, 0]], [[10, 10], [20, 10]], [[10, 10], [10, 20]]], 'nó com 3 pontas separa os piques: ' + J(l2));
+  const s3 = newSketch(); s3.ents.push(pt('a', 0, 0), pt('b', 10, 0), pt('c', 10, 10), pt('o', 0, 10),
+    { id: 'y1', t: 'line', a: 'a', b: 'b', pq: true }, { id: 'y2', t: 'line', a: 'b', b: 'c', pq: true }, { id: 'y3', t: 'line', a: 'c', b: 'a', pq: true },
+    { id: 'y4', t: 'line', a: 'o', b: 'a', pq: true });
+  assert.deepStrictEqual(applyFeatures(s3, null, {}).ln.map(l => l.length), [4, 2], 'triângulo de pique + rabicho: nó com 3 pontas separa');
+  const s6 = newSketch(); s6.ents.push(pt('a', 0, 0), pt('b', 10, 0), pt('c', 20, 0), pt('d', 30, 0),
+    { id: 'w1', t: 'line', a: 'b', b: 'c', pq: true }, { id: 'w2', t: 'line', a: 'a', b: 'b', pq: true }, { id: 'w3', t: 'line', a: 'c', b: 'd', pq: true });
+  assert.deepStrictEqual(applyFeatures(s6, null, {}).ln, [[[0, 0], [10, 0], [20, 0], [30, 0]]], 'cadeia começando no meio anda para os dois lados');
+  const s7 = newSketch(); s7.ents.push(pt('a', 0, 0), pt('m', 5, 4), pt('b', 10, 0), pt('c', 20, 0),
+    { id: 'v1', t: 'line', a: 'b', b: 'c', pq: true }, { id: 'v2', t: 'spline', p: ['a', 'm', 'b'], pq: true });
+  const l7 = applyFeatures(s7, null, {}).ln;
+  assert.ok(l7.length === 1 && J(l7[0][0]) === J([0, 0]) && J(l7[0].slice(-2)) === J([[10, 0], [20, 0]]) && l7[0].length > 4, 'spline juntada para trás entra na ordem certa: ' + J(l7[0] && [l7[0][0], l7[0][1]]));
+  const s4 = newSketch(); s4.ents.push(pt('a', 0, 0), pt('b', 10, 0), pt('c', 10, 10), { id: 'z1', t: 'line', a: 'a', b: 'b', pq: true }, { id: 'z2', t: 'line', a: 'b', b: 'c', pq: true }, { id: 'z3', t: 'line', a: 'c', b: 'a', pq: true });
+  assert.deepStrictEqual(applyFeatures(s4, null, {}).ln, [[[0, 0], [10, 0], [10, 10], [0, 0]]], 'pique fechado volta ao 1º ponto, sem perder trecho');
+  const arc = newSketch(); arc.ents.push(pt('c', 0, 0), pt('a', 10, 0), pt('b', 0, 10), { id: 'r1', t: 'arc', c: 'c', a: 'a', b: 'b', pq: true }, { id: 'r2', t: 'circle', c: 'c', r: 5, aux: true });
+  const la = applyFeatures(arc, null, {}).ln; assert.strictEqual(la.length, 1); assert.deepStrictEqual([la[0][0], la[0][la[0].length - 1]], [[10, 0], [0, 10]], 'arco pique: pontas exatas');
+  // addPiques desloca para o referencial do esboço
+  const s5 = fromRings([sq.map(([x, y]) => [x + 50, y + 20])]); const ids = G.addPiques(s5, [[[0, 50], [5, 50]], [[1, 1]]], 50, 20);
+  assert.strictEqual(ids.length, 3, '1 ponto não vira pique'); assert.deepStrictEqual(applyFeatures(s5, null, {}).ln, [[[50, 70], [55, 70]]]);
+  const dx = G.drawingDXF(sk, null, {});
+  assert.ok(/\n0\nLINE\n8\nPIQUE\n10\n0\n20\n50\n/.test(dx) && /\n0\nLAYER\n2\nPIQUE\n70\n0\n62\n5\n/.test(dx), 'DXF de desenho: piques na camada PIQUE');
+  assert.ok(!/\nPIQUE\n/.test(G.drawingDXF(fromRings([sq]), null, {})), 'sem pique, sem camada PIQUE');
+  // redução de nós não junta pique com contorno
+  const red = ok(run('reduceNodes', fromRings([sq], [], [[[0, 50], [5, 50], [10, 50]]]), { mode: 'max', tol: 0.5 })), RF = applyFeatures(red.sketch, null, {});
+  assert.deepStrictEqual(RF.ln, [[[0, 50], [10, 50]]], 'reduzir junta o pique reto e ele continua pique: ' + J(RF.ln)); assert.ok(RF.ok && RF.rings.length === 1);
+  const mix = newSketch(); mix.ents.push(pt('a', 0, 0), pt('b', 10, 0), pt('c', 20, 0), { id: 'm1', t: 'line', a: 'a', b: 'b' }, { id: 'm2', t: 'line', a: 'b', b: 'c', pq: true });
+  const mr = run('reduceNodes', mix, { mode: 'max', tol: 0.5 }); assert.ok(mr.err || mr.sketch.ents.filter(e => e.t === 'line').length === 2, 'linha e pique em sequência não viram uma só');
+}
+
 const missing = Object.keys(ops).filter(k => !frozen.includes(k)); assert.deepStrictEqual(missing, [], 'toda op testada');
 console.log(`sketch_check ok (${Object.keys(ops).length} ops, entrada nunca mutada)`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -2449,8 +2449,8 @@ async function editorSave(pid,id,{part,params,variants,rebuilt}){
   const old=PR.doc.parts[i],oldParts=PR.doc.parts.slice(),oldParams=PR.doc.params,oldVar=PR.doc.variants;
   PR.doc.parts[i]=withGeo(old,part);if(params)PR.doc.params=params;
   // "Aplicar a todas as peças": das outras peças troca só a geometria (esboço, nome, qtd... ficam); uma gravação só
-  for(const q of rebuilt||[]){const k=PR.doc.parts.findIndex(p=>p.id===q.id),n={...PR.doc.parts[k]};delete n.pk;if(q.geo==null||q.geo!==n.geo)delete n.ln;   // contorno novo: o referencial dos piques mudou
-    for(const f of ['rings','w','h','A','holes','pk','geo'])if(q[f]!=null)n[f]=q[f];n.sig=partSig(n);PR.doc.parts[k]=normPart(n)}
+  for(const q of rebuilt||[]){const k=PR.doc.parts.findIndex(p=>p.id===q.id),n={...PR.doc.parts[k]};delete n.pk;delete n.ln;   // piques vêm do esboço da peça reconstruída, como o contorno
+    for(const f of ['rings','w','h','A','holes','pk','ln','geo'])if(q[f]!=null)n[f]=q[f];n.sig=partSig(n);PR.doc.parts[k]=normPart(n)}
   // tabela de variantes: o produto já gerado de cada uma (product) é do app e fica
   if(variants)PR.doc.variants=variants.map(v=>{const o=(oldVar||[]).find(x=>x.id===String(v&&v.id));return{id:String(v&&v.id),name:String(v&&v.name||v&&v.id||''),set:{...(v&&v.set||{})},...(o&&o.product?{product:o.product}:{})}});
   clearTimeout(PR.t);

@@ -176,12 +176,11 @@ const readBlob=(w,b)=>new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>
     await o3.onSave({part:PR.doc.parts[0],rebuilt:[{id:2,...f2,geo:'beef01',name:'NAO',qty:77,sketch:SK}]});
     d=await api('/api/product/'+pid);const p2=d.parts.find(q=>q.id===2);
     ok(d.rev===revA+1&&p2.w===320&&p2.h===210&&p2.geo==='beef01'&&p2.name==='Fundo'&&p2.qty===1&&!p2.sketch&&p2.sig===w.eval('partSig')(p2),'rebuilt: só a geometria das outras peças muda, sig recalculado, uma gravação só (rev '+revA+' → '+d.rev+')');
-    {const ln=[[[0,5],[3,5]]];PR.doc.parts.find(q=>q.id===2).ln=ln;
-     await o3.onSave({part:{...PR.doc.parts[0],ln},rebuilt:[{id:2,...f2,geo:'beef01'}]});d=await api('/api/product/'+pid);
-     ok(JSON.stringify(d.parts.find(q=>q.id===2).ln)===JSON.stringify(ln)&&JSON.stringify(d.parts[0].ln)===JSON.stringify(ln),'piques ficam com o mesmo contorno (geo igual) e vêm da peça editada');
-     await o3.onSave({part:{...PR.doc.parts[0],ln:undefined},rebuilt:[{id:2,...f2,geo:'beef02'}]});d=await api('/api/product/'+pid);
-     ok(!('ln' in d.parts.find(q=>q.id===2))&&!('ln' in d.parts[0]),'contorno novo (geo diferente): piques saem; o editor tirou os da peça editada');
-     await o3.onSave({part:PR.doc.parts[0],rebuilt:[{id:2,...f2,geo:'beef01'}]});d=await api('/api/product/'+pid)}
+    {const ln=[[[0,5],[3,5]]];PR.doc.parts.find(q=>q.id===2).ln=[[[9,9],[8,8]]];
+     await o3.onSave({part:{...PR.doc.parts[0],ln},rebuilt:[{id:2,...f2,geo:'beef01',ln}]});d=await api('/api/product/'+pid);
+     ok(JSON.stringify(d.parts.find(q=>q.id===2).ln)===JSON.stringify(ln)&&JSON.stringify(d.parts[0].ln)===JSON.stringify(ln),'piques da peça editada e das reconstruídas vêm do editor (esboço)');
+     await o3.onSave({part:{...PR.doc.parts[0],ln:undefined},rebuilt:[{id:2,...f2,geo:'beef01'}]});d=await api('/api/product/'+pid);
+     ok(!('ln' in d.parts.find(q=>q.id===2))&&!('ln' in d.parts[0]),'reconstruída sem pique no esboço: sai o ln antigo')}
     err=null;try{await o3.onSave({part:PR.doc.parts[0],rebuilt:[{id:999,...f2}]})}catch(e){err=e}
     ok(err&&/reconstruída/.test(err.message)&&(await api('/api/product/'+pid)).rev===d.rev,'rebuilt com peça inexistente: recusado sem gravar');
     d=await api('/api/product/'+pid);await api('/api/product/'+pid,{...d,rev:d.rev});

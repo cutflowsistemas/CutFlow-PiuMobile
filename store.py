@@ -539,10 +539,13 @@ def validate_sketch(sk) -> dict:
                 o["closed"] = e["closed"]
         else:
             raise ValueError("%s: tipo desconhecido." % w)
-        if "aux" in e:
-            if not isinstance(e["aux"], bool):
-                raise ValueError("%s: 'aux' deve ser verdadeiro ou falso." % w)
-            o["aux"] = e["aux"]
+        for flag in ("aux", "pq"):   # construção / pique (linha aberta de referência, fora do contorno)
+            if flag in e:
+                if not isinstance(e[flag], bool):
+                    raise ValueError("%s: '%s' deve ser verdadeiro ou falso." % (w, flag))
+                o[flag] = e[flag]
+        if o.get("aux") and o.get("pq"):
+            raise ValueError("%s: pique não pode ser geometria de construção." % w)
         out_e.append(o)
     out_c = []
     _ids(lists["cons"], "Restrição")

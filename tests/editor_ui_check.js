@@ -239,11 +239,6 @@ function product(){
   /* ---- copiar (vale para outra abertura) ---- */
 
   const rp=PE.rebuildPart(product(),product().parts[0],{L:'520'});ok(rp&&!rp.err&&Math.abs(rp.w-520)<1e-6,'rebuildPart recalcula com outro conjunto (w = '+(rp&&rp.w)+')');
-  {const ln=[[[0,230],[5,230]]],withLn=()=>({...product().parts[0],ln,src:[['L',0,230,5,230]]});
-   const novo=PE.rebuildPart(product(),withLn(),{L:'520'}),igual=PE.rebuildPart(product(),withLn(),{L:'600'});
-   ok(novo&&!novo.err&&!('ln' in novo)&&!('src' in novo),'contorno mudou: piques (e src) saem, o referencial mudou');
-   ok(igual&&!igual.err&&JSON.stringify(igual.ln)===JSON.stringify(ln)&&igual.src.length===1,'contorno igual: piques ficam');
-   const so=PE.rebuildPart(product(),{...product().parts[0],ln},{L:'520'});ok(so&&!so.err&&!('ln' in so),'peça só com piques (sem src): contorno mudou, piques saem');}
   const re=PE.rebuildPart(product(),product().parts[0],{L:'0'});ok(re&&re.err,'rebuildPart devolve {err} com valor inválido: '+(re&&re.err));
 
   /* ---- todo comando do ribbon, flyouts, menus, HUD e barra rápida faz algo ---- */
@@ -690,6 +685,57 @@ function product(){
     ok(ST().hist.length===hn+1,'arrasto do nó = 1 ação de desfazer');key(d.body,'z',{ctrlKey:true});ok(Math.abs(pt(nd).y-y0)<1e-6,'desfazer volta o nó');
     ev($(`[data-ent="${nd}"] .pe-hitf`),'pointerdown',at(x0,y0));mv9(x0,y0-28);await sleep(60);up9();
     ok(Math.abs(pt(nd).x)<1e-6&&Math.abs(pt(nd).y-y0+28)<0.5&&[0,1,3].every(i=>Math.abs(pt(S.p[i]).y-n0[i][1])<1e-6),'press direto no círculo do nó: mesmo resultado');key(d.body,'z',{ctrlKey:true})}}
+  /* ---- piques: linhas pq no esboço, ida e volta com o ln da peça (makeParts/partSig reais do app.js) ---- */
+  {const app=fs.readFileSync(path.join(ED,'..','app.js'),'utf8'),A=new Function(app.slice(app.indexOf('const area='),app.indexOf('function addParts'))+'\nreturn {makeParts,partSig};')();
+   const J=JSON.stringify,ln=[[[0,50],[5,50]],[[100,40],[110,40],[110,60]]],sq=[[0,0],[200,0],[200,100],[0,100]];
+   const prq=part=>({id:'prq',rev:1,name:'Piques',params:[],variants:[],parts:[{id:1,name:'Lateral',qty:1,mat:'MDF',th:18,rot:'auto',rings:[sq],w:200,h:100,A:20000,holes:0,...part}]});
+   const sv=[],toastQ=()=>$('[data-r=toast]').textContent,save=async()=>{key(d.body,'s',{ctrlKey:true});await sleep(30)};
+   const oq=pr=>({product:pr,partId:1,calc:{makeParts:A.makeParts,partSig:A.partSig},onSave:async x=>{sv.push(x);return{rev:sv.length+1}},onClose:()=>{},library,onExport,nestInfo:[]});
+   PE.close();await PE.open(oq(prq({ln})));
+   /* rebuildPart (variantes, aplicar a todas) com o makeParts real: o ln vem do esboço */
+   {const ln=[[[0,230],[5,230]]],withLn=()=>({...product().parts[0],ln,src:[['L',0,230,5,230]]});
+   const novo=PE.rebuildPart(product(),withLn(),{L:'520'}),igual=PE.rebuildPart(product(),withLn(),{L:'600'});
+   ok(novo&&!novo.err&&JSON.stringify(novo.ln)===JSON.stringify(ln)&&!('src' in novo),'esboço antigo sem pique + ln: reconstruída leva os piques (src sai com o contorno novo)');
+   ok(igual&&!igual.err&&JSON.stringify(igual.ln)===JSON.stringify(ln)&&igual.src.length===1,'contorno igual: piques e src ficam');
+   const sk=JSON.parse(JSON.stringify(product().parts[0].sketch));G.addPiques(sk,[[[0,100],[8,100]]]);
+   const doEsb=PE.rebuildPart(product(),{...product().parts[0],sketch:sk,ln},{L:'520'});
+   ok(doEsb&&JSON.stringify(doEsb.ln)===JSON.stringify([[[0,100],[8,100]]]),'esboço com pique: o ln vem do esboço, não do campo antigo');
+   const sem=PE.rebuildPart(product(),product().parts[0],{L:'520'});ok(sem&&!sem.err&&!('ln' in sem),'sem pique no esboço nem na peça: sem ln')}
+   const pq=()=>ST().sk.ents.filter(e=>e.pq);
+   ok(pq().length===3&&$$('.pe-pq').length===3&&$$('.pe-pq title').every(t=>t.textContent==='Pique'),'peça importada abre com os piques como linhas pq desenhadas');
+   ok($$('.pe-pq').every(p=>/--pe-pq/.test(p.getAttribute('style'))),'pique com cor própria');
+   ok(ST().out&&ST().out.rings.length===1&&!ST().chk.errs.length,'pique não abre o contorno: '+J(ST().chk&&ST().chk.errs));
+   await save();
+   ok(sv.length===1&&J(sv[0].part.ln)===J(ln),'salvar devolve os piques iguais: '+J(sv[0]&&sv[0].part.ln)+' · '+toastQ());
+   ok(sv[0]&&sv[0].part.sig===A.partSig(sv[0].part)&&/\|2$/.test(sv[0].part.sig),'assinatura conta os piques: '+(sv[0]&&sv[0].part.sig));
+   const l1=pq().find(e=>{const a=pt(e.a),b=pt(e.b);return Math.min(a.x,b.x)===0&&Math.max(a.x,b.x)===5});
+   ST().sel=new Set([l1.id]);key(d.body,'Delete');await save();
+   ok(sv.length===2&&J(sv[1].part.ln)===J([ln[1]]),'apagar um pique: some do ln '+J(sv[1]&&sv[1].part.ln)+' · '+toastQ());
+   const pa=ST().sk.ents.find(e=>e.t==='pt'&&e.x===100&&e.y===40);pa.x=103;ST().sel=new Set();await save();
+   ok(sv.length===3&&J(sv[2].part.ln[0][0])===J([103,40]),'mover o ponto do pique: ln acompanha '+J(sv[2]&&sv[2].part.ln)+' · '+toastQ());
+   // linha nova solta: abre o contorno; marcada como pique, salva como pique; pique fora da peça bloqueia
+   $('[data-r=ribbon] [data-cmd="line"]').click();ev(cv9(),'pointerdown',at(150,20));ev(cv9(),'pointerdown',at(160,20));key(d.body,'Escape');key(d.body,'Escape');
+   const nl=ST().sk.ents.filter(e=>e.t==='line'&&!e.pq).find(e=>Math.abs(pt(e.a).y-20)<1e-6&&Math.abs(pt(e.b).y-20)<1e-6);
+   const n0=sv.length;await save();ok(nl&&sv.length===n0,'linha solta comum: não salva (contorno aberto) · '+toastQ());
+   const props=()=>{ST().sel=new Set([nl.id]);ST().selDim=null;ST().featEdit=null;ST().pmMode=null;$('[data-ptab=pm]').click();return $('[data-r=pbody] [data-pf=pq]')};const cb=props();
+   ok(!!cb&&!cb.checked,'propriedades da linha: caixa Pique');cb.checked=true;cb.dispatchEvent(new w.Event('change',{bubbles:true}));
+   ok(nl.pq===true&&!nl.aux,'marcar como pique');await save();
+   ok(sv.length===n0+1&&sv[n0].part.ln.length===2&&sv[n0].part.ln.some(l=>J(l)===J([[150,20],[160,20]])),'linha marcada como pique salva no ln: '+J(sv[n0]&&sv[n0].part.ln)+' · '+toastQ());
+   const menu=lab=>{ev($(`[data-ent="${nl.id}"] .pe-hit`),'contextmenu',at(155,20));const b=[...d.querySelectorAll('.pe-fly button')].find(x=>lab.test(x.textContent));if(b)b.click();else key(d.body,'Escape');return!!b};
+   ok(menu(/Desmarcar pique/)&&!nl.pq,'menu de contexto: Desmarcar pique');
+   ok(menu(/Marcar como pique/)&&nl.pq===true,'menu de contexto: Marcar como pique');
+   ok(menu(/Geometria de construção/)&&nl.aux===true&&!nl.pq,'virar construção tira o pique');
+   ok(menu(/Marcar como pique/)&&nl.pq===true&&!nl.aux,'virar pique tira a construção');
+   pt(nl.a).x=300;pt(nl.b).x=310;ST().sel=new Set();const n1=sv.length;await save();
+   ok(sv.length===n1&&/1 pique\(s\) fora da peça/.test(toastQ()),'pique fora da peça bloqueia salvar: '+toastQ());
+   // esboço salvo antes dos piques + ln: entram no referencial do contorno
+   PE.close();const old=G.fromRings([sq.map(([x,y])=>[x+50,y+20])]);await PE.open(oq(prq({sketch:old,ln:[[[0,50],[5,50]]]})));
+   const q=pq();ok(q.length===1&&J([pt(q[0].a).x,pt(q[0].a).y,pt(q[0].b).x,pt(q[0].b).y])===J([50,70,55,70]),'esboço antigo ganha os piques deslocados');
+   const n2=sv.length;await save();ok(sv.length===n2+1&&J(sv[n2].part.ln)===J([[[0,50],[5,50]]]),'e salva no referencial da peça · '+toastQ());
+   ST().sel=new Set([q[0].id]);key(d.body,'Delete');await save();ok(sv.length===n2+2&&!('ln' in sv[n2+1].part),'apagar todos os piques: a peça fica sem ln');
+   PE.close();await PE.open(oq(prq({})));ok(!pq().length&&!$$('.pe-pq').length,'peça sem pique: nada de pique');
+   LIBM.set('mpq',{id:'mpq',name:'Com pique',part:{rings:[sq],ln:[[[10,10],[20,10]]]}});ST().lib=null;$('[data-ptab=lib]').click();await sleep(30);
+   const bi=$$('[data-libins]').find(x=>x.dataset.libins==='mpq');bi&&bi.click();ok(bi&&pq().length===1,'inserir modelo da biblioteca traz os piques');LIBM.delete('mpq')}
   PE.close();LS.clear();
   console.log(`\n${pass} ok, ${fail} falha(s)`);
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo

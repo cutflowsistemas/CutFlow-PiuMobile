@@ -234,6 +234,20 @@ class SplineAndPatternTests(unittest.TestCase):
         out = store.validate_sketch(self.with_spline(p=["p1", "p2"], aux=True))
         self.assertEqual(out["ents"][-1], {"id": "s1", "t": "spline", "p": ["p1", "p2"], "aux": True})
 
+    def test_pique_flag(self):
+        """pq = pique (linha aberta fora do contorno): booleano, nunca junto com construção."""
+        out = store.validate_sketch(self.with_spline(p=["p1", "p2"], pq=True))
+        self.assertEqual(out["ents"][-1], {"id": "s1", "t": "spline", "p": ["p1", "p2"], "pq": True})
+        out = store.validate_sketch(self.with_spline(p=["p1", "p2"], pq=False, aux=False))
+        self.assertEqual(out["ents"][-1], {"id": "s1", "t": "spline", "p": ["p1", "p2"], "aux": False, "pq": False})
+        for kw, msg in ((dict(pq=1), "Entidade s1: 'pq' deve ser verdadeiro ou falso."),
+                        (dict(aux="sim"), "Entidade s1: 'aux' deve ser verdadeiro ou falso."),
+                        (dict(aux=True, pq=True), "Entidade s1: pique não pode ser geometria de construção.")):
+            with self.subTest(msg=msg), self.assertRaises(ValueError) as cm:
+                store.validate_sketch(self.with_spline(**kw))
+            self.assertEqual(str(cm.exception), msg)
+            self.bad(self.with_spline(**kw), msg)   # gravação do produto recusa sem gravar
+
     def test_spline_rejected(self):
         self.bad(self.with_spline(p=["p1"]), "lista de 2 a 500")
         sk = sketch()
