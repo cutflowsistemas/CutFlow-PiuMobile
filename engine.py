@@ -421,7 +421,6 @@ class Job:
         self.stop_file = Path(tempfile.gettempdir()) / ("nest-stop-%s" % self.id)
         self.lock = threading.Lock()
         self.args = (payload, workers)  # a thread só nasce quando a fila libera (_pump)
-        self.shared = False   # começou com outro encaixe rodando (_pump)
 
     def _run(self, payload: dict, workers: int) -> None:
         try:
@@ -561,7 +560,6 @@ def _pump() -> None:
             if running:   # já há encaixe rodando: este divide os núcleos em vez de disputar todos
                 p, w = job.args
                 job.args = (dict(p, workers=max(1, int(p.get("workers") or w) // MAX_RUNNING)), w)
-                job.shared = True
             go.append(job)
             running += 1
     for job in go:

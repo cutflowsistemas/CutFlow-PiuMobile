@@ -102,22 +102,43 @@ class EngineQueueTests(unittest.TestCase):
         a.stop()  # quem está parando já não ocupa vaga
         self.assertTrue(wait(lambda: c.started))
 
+    @unittest.skipIf((os.cpu_count() or 1) < 2, "divisão de núcleos precisa de pelo menos 2")
     def test_second_running_shares_cores(self):
+        # núcleos do pedido diferentes dos passados no argumento: a divisão sai do pedido
+        n = min(4, os.cpu_count() or 1)
+        meio = max(1, n // engine.MAX_RUNNING)
         for _ in range(3):
-            self.jobs.append(engine.start({"seconds": 1, "groups": {}}, 2))
+            self.jobs.append(engine.start({"seconds": 1, "workers": n, "groups": {}}, 1))
         self.assertTrue(wait(lambda: len(self.calls) == 2))
-        # o 1º usa os 2 núcleos; com ele rodando, o 2º divide
-        self.assertEqual(self.calls, [(2, 2), (1, 2)])
+        # o 1º usa os núcleos pedidos; com ele rodando, o 2º fica com metade, inteiros
+        self.assertEqual(self.calls, [(n, 1), (meio, 1)])
         self.assertIs(type(self.calls[1][0]), int)   # o motor recebe número inteiro de threads
         self.release(0)   # o 1º termina: o 3º entra com o 2º ainda rodando, então também divide
         self.assertTrue(wait(lambda: len(self.calls) == 3))
-        self.assertEqual(self.calls[2], (1, 2))
+        self.assertEqual(self.calls[2], (meio, 1))
         self.release(1)
         self.release(2)
         self.assertTrue(wait(lambda: all(j.ended for j in self.jobs)))
-        self.jobs.append(engine.start({"seconds": 1, "groups": {}}, 2))   # sozinho: volta a usar tudo
+        self.jobs.append(engine.start({"seconds": 1, "workers": n, "groups": {}}, 1))   # sozinho: volta a usar tudo
         self.assertTrue(wait(lambda: len(self.calls) == 4))
-        self.assertEqual(self.calls[3], (2, 2))
+        self.assertEqual(self.calls[3], (n, 1))
+
+    @unittest.skipIf((os.cpu_count() or 1) < 2, "divisão de núcleos precisa de pelo menos 2")
+    def test_divisao_nunca_zera_os_nucleos(self):
+        # 2 núcleos divididos por 2 encaixes dariam 1; o piso garante que nunca chegue a 0
+        for _ in range(2):
+            self.jobs.append(engine.start({"seconds": 1, "workers": 2, "groups": {}}, 1))
+        self.assertTrue(wait(lambda: len(self.calls) == 2))
+        self.assertEqual(self.calls, [(2, 1), (1, 1)])
+
+    @unittest.skipIf((os.cpu_count() or 1) < 2, "divisão de núcleos precisa de pelo menos 2")
+    def test_sem_workers_no_pedido_usa_os_da_maquina(self):
+        n = min(4, os.cpu_count() or 1)
+        for _ in range(2):
+            self.jobs.append(engine.start({"seconds": 1, "groups": {}}, n))
+        self.assertTrue(wait(lambda: len(self.calls) == 2))
+        # sem workers no pedido, _limits preenche com os da máquina e a divisão parte daí
+        self.assertEqual(self.calls, [(n, n), (max(1, n // engine.MAX_RUNNING), n)])
 
     def test_queue_full_is_busy(self):
         for _ in range(engine.MAX_RUNNING + engine.MAX_QUEUED):
