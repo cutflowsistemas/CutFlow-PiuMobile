@@ -21,6 +21,7 @@ import glob
 import json
 import os
 import statistics
+import sys
 import time
 
 import engine
@@ -118,6 +119,7 @@ def _comparar(antes: dict, agora: dict) -> None:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # console do Windows em cp1252
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="*")
     ap.add_argument("--seconds", type=float, default=30)

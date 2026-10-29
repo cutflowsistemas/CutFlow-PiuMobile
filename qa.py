@@ -206,6 +206,19 @@ def cmd_js(_a) -> int:
     return code
 
 
+def _motor() -> tuple:
+    """Testes de unidade do motor de encaixe (cargo test). Sem o Rust na máquina, só avisa."""
+    cargo = shutil.which("cargo")
+    if not cargo:
+        return 0, ["motor: cargo não encontrado; testes do motor pulados"]
+    p = subprocess.run([cargo, "test", "--release", "--quiet", "--manifest-path", str(ROOT / "motor" / "Cargo.toml")],
+                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if p.returncode:
+        return 1, ["motor: FALHOU\n" + (p.stdout + p.stderr).strip()[-2000:]]
+    n = sum(int(ln.split()[1]) for ln in p.stdout.splitlines() if ln.startswith("running ") and ln.endswith("tests"))
+    return 0, ["motor: %d teste(s) de unidade OK" % n]
+
+
 # ---------- cobertura ----------
 
 def critico_existente() -> list:
@@ -565,14 +578,15 @@ def cmd_mutate(a) -> int:
 
 
 def cmd_all(a) -> int:
-    """lint, depois js (em segundo plano) junto com a cobertura, que já roda todos os testes uma vez só."""
+    """lint, depois js e motor (em segundo plano) junto com a cobertura, que já roda todos os testes uma vez só."""
     lint = cmd_lint(a)
-    with cf.ThreadPoolExecutor(1) as ex:
-        js = ex.submit(_js)
+    with cf.ThreadPoolExecutor(2) as ex:
+        js, motor = ex.submit(_js), ex.submit(_motor)
         cover = cmd_cover(a)
         code_js, linhas = js.result()
-    print("\n".join(linhas))
-    return max(lint, code_js, cover)
+        code_motor, linhas_motor = motor.result()
+    print("\n".join(linhas + linhas_motor))
+    return max(lint, code_js, code_motor, cover)
 
 
 def main() -> int:

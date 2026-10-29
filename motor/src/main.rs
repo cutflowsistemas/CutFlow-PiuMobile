@@ -712,6 +712,10 @@ struct Res {
 
 type Score = (usize, usize, usize);
 
+/// Menos peças de fora, menos chapas e última chapa mais curta. Com as mesmas peças colocadas,
+/// isto já É o aproveitamento: a área consumida é (chapas - 1) cheias mais o trecho usado da
+/// última. Somar o comprimento das outras chapas não acrescenta nada, porque chapa fechada
+/// termina sempre perto do fim (medido: 1569, 1573 e 1552 mm de 1590 úteis).
 fn score(r: &Res) -> Score {
     (r.fail.len(), r.sheets.len(), r.sheets.last().map_or(0, |s| s.extent))
 }
@@ -1786,5 +1790,38 @@ fn main() {
             eprintln!("{}", e);
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn res(fail: usize, extents: &[usize]) -> Res {
+        Res {
+            sheets: extents.iter().map(|&e| SheetOut { placed: Vec::new(), extent: e }).collect(),
+            fail: (0..fail).collect(),
+            why: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn menos_pecas_de_fora_ganha_de_tudo() {
+        assert!(score(&res(0, &[900, 900])) < score(&res(1, &[100])));
+    }
+
+    #[test]
+    fn menos_chapas_ganha_de_chapa_mais_curta() {
+        assert!(score(&res(0, &[900, 900])) < score(&res(0, &[100, 100, 100])));
+    }
+
+    #[test]
+    fn ultima_chapa_mais_curta_ganha() {
+        assert!(score(&res(0, &[900, 100])) < score(&res(0, &[100, 900])));
+    }
+
+    #[test]
+    fn o_criterio_e_so_fora_chapas_e_ultima() {
+        assert_eq!(score(&res(2, &[300, 400])), (2, 2, 400));
     }
 }
