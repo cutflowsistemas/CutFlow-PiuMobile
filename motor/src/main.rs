@@ -1720,10 +1720,13 @@ fn run(text: &str) -> Result<String, String> {
     }
     let weight: Vec<f64> = groups.iter().map(|g| g.items.iter().map(|i| i.area).sum::<f64>().max(1.0)).collect();
     let wsum: f64 = weight.iter().sum();
+    let deadline = Instant::now() + Duration::from_secs_f64(total.max(0.0));
     let mut out: Vec<String> = Vec::new();
     for (g, wgt) in groups.iter().zip(&weight) {
-        // depois de uma parada, os grupos que faltam recebem só o mínimo: uma passada
-        let secs = if stopped() { 0.0 } else { (total * wgt / wsum).max(1.0) };
+        // sem piso por grupo: a soma dos grupos cabe no prazo pedido (com muitos materiais, um
+        // piso de 1 s por grupo multiplicava o tempo pedido). Depois de uma parada, só uma passada.
+        let left = deadline.saturating_duration_since(Instant::now()).as_secs_f64();
+        let secs = if stopped() { 0.0 } else { (total * wgt / wsum).min(left) };
         let tg = Instant::now();
         let dims = (g.w, g.h);
         let (gap, mar) = low(g);

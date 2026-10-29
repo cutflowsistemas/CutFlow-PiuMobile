@@ -2,7 +2,7 @@
 import itertools, json, math, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
-import engine, nest
+import engine, geom
 
 RECT = [[[0, 0], [30, 0], [30, 20], [0, 20]]]
 
@@ -24,11 +24,11 @@ def gap(a, b):
 
 
 class PartGapTests(unittest.TestCase):
-    def run_engine(self, motor):
+    def run_engine(self):
         items = [item(0, mar=25), item(1, gap=15), item(1, gap=15)] + [item(k) for k in range(2, 8)]
         payload = {"seconds": 2, "gap": 2, "mar": 3, "rot": 0, "cs": 1, "workers": 1,
                    "groups": {"G": {"w": 400, "h": 120, "items": items}}}
-        return boxes(engine.nest_all(payload, workers=1, motor=motor))
+        return boxes(engine.nest_all(payload, workers=1))
 
     def check(self, b):
         all_boxes = [(k, x) for k, v in b.items() for x in v]
@@ -42,12 +42,9 @@ class PartGapTests(unittest.TestCase):
                 need = 15 if "p1" in (k1, k2) else 2
                 self.assertGreaterEqual(gap(x1, x2), need - 1e-6, (k1, k2))
 
-    def test_python(self):
-        self.check(self.run_engine("python"))
-
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self.check(self.run_engine("rust"))
+    def test_encaixe(self):
+        self.check(self.run_engine())
 
 
 TRAP = [[[0, 0], [60, 0], [50, 40], [10, 40]]]
@@ -58,7 +55,7 @@ def contours(res, rings_of):
     out = []
     for sheet in res["G"]["sheets"]:
         for q in sheet:
-            rings = nest.transform(rings_of[q["id"]], q["a"], q["mi"])[0]
+            rings = geom.transform(rings_of[q["id"]], q["a"], q["mi"])[0]
             out.append([[(x + q["x"], y + q["y"]) for x, y in r] for r in rings])
     return out
 
@@ -117,7 +114,7 @@ L_PART = [[[0, 0], [50, 0], [50, 15], [15, 15], [15, 45], [0, 45]]]
 class ThicknessSpacingTests(unittest.TestCase):
     """Espaço entre peças = margem da borda = espessura da chapa, sem sobreposição."""
 
-    def run_case(self, motor, esp):
+    def run_case(self, esp):
         rings = {"t": TRAP, "h": HOLED, "r": RECT, "l": L_PART}
         items = ([{"id": "t", "rings": TRAP, "area": 2000, "mirror": False, "rot": "free", "gid": ""}] * 10
                  + [{"id": "h", "rings": HOLED, "area": 4800, "mirror": False, "rot": "auto", "gid": ""}] * 2
@@ -128,7 +125,7 @@ class ThicknessSpacingTests(unittest.TestCase):
             it.update(gap=esp, mar=esp)
         payload = {"seconds": 2, "gap": esp, "mar": esp, "rot": -1, "cs": 2, "fill": True, "workers": 2,
                    "groups": {"G": {"w": W, "h": H, "items": items}}}
-        res = engine.nest_all(payload, workers=2, motor=motor)
+        res = engine.nest_all(payload, workers=2)
         self.assertEqual(len(res["G"]["sheets"]), 1)
         polys = contours(res, rings)
         self.assertEqual(len(polys), len(items))
@@ -138,29 +135,24 @@ class ThicknessSpacingTests(unittest.TestCase):
         self.assertGreaterEqual(min(min(x, y, W - x, H - y) for P in polys for r in P for x, y in r), esp - 0.05)
         self.assertTrue(res["G"]["gap_ok"])
 
-    def test_python(self):
-        for esp in (0.5, 1, 2, 3.175, 20):
-            with self.subTest(esp=esp):
-                self.run_case("python", esp)
-
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
+    def test_encaixe(self):
         for esp in (0.5, 1, 2, 3.175, 20):
             with self.subTest(esp=esp):
-                self.run_case("rust", esp)
+                self.run_case(esp)
 
 
 class ExactGapTests(unittest.TestCase):
     """Folga real igual à pedida (não só maior): espaço 0 encosta, 0,5 e 3 mm fora do múltiplo da
     grade, peça girada e peça com furo. Antes a grade somava sempre uma célula e a margem perdia mais."""
 
-    def run_case(self, motor, gap):
+    def run_case(self, gap):
         items = ([{"id": "t", "rings": TRAP, "area": 2000, "mirror": False, "rot": "free", "gid": ""}] * 14
                  + [{"id": "h", "rings": HOLED, "area": 4800, "mirror": False, "rot": "0", "gid": ""}] * 2
                  + [{"id": "r", "rings": RECT, "area": 600, "mirror": False, "rot": "0", "gid": ""}] * 4)
         payload = {"seconds": 2, "gap": gap, "mar": 5, "rot": -1, "cs": 2, "workers": 2,
                    "groups": {"G": {"w": 400, "h": 260, "items": items}}}
-        res = engine.nest_all(payload, workers=2, motor=motor)
+        res = engine.nest_all(payload, workers=2)
         polys = contours(res, {"t": TRAP, "h": HOLED, "r": RECT})
         self.assertEqual(len(polys), 20)
         if gap > 0:   # com espaço 0 encostar é permitido; o cruzamento estrito ainda acusaria invasão
@@ -172,47 +164,42 @@ class ExactGapTests(unittest.TestCase):
         self.assertTrue(res["G"]["gap_ok"])
         self.assertAlmostEqual(res["G"]["gap_min"], gap, delta=0.05)
 
-    def test_python(self):
-        for gap in (0, 0.5, 3):
-            with self.subTest(gap=gap):
-                self.run_case("python", gap)
-
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
+    def test_encaixe(self):
         for gap in (0, 0.5, 3):
             with self.subTest(gap=gap):
-                self.run_case("rust", gap)
+                self.run_case(gap)
 
 
 class GridTouchTests(unittest.TestCase):
     """Aresta girada 90° fica 1 ulp além da coordenada da grade. Com espaço 0 o deslize
     tem de parar nessa aresta, não atravessar a peça."""
 
-    TURNED = nest.transform([[[0, 0], [80, 0], [80, 40], [0, 40]]], 90, False)[0]
+    TURNED = geom.transform([[[0, 0], [80, 0], [80, 40], [0, 40]]], 90, False)[0]
     MOVER = [[[0, 0], [30, 0], [30, 20], [0, 20]]]
 
     def test_slide_stops_on_grid(self):
-        wall = nest._Body(self.TURNED, 20, 20, 0, 20)
+        wall = geom.Body(self.TURNED, 20, 20, 0, 20)
         gx = 20 + math.floor((wall.bb[2] - 20) / 2) * 2
-        piece = nest._Body(self.MOVER, gx, 20, 0, 20)
-        self.assertLess(nest._slide([wall, piece], 1, 0), 0.01)
+        piece = geom.Body(self.MOVER, gx, 20, 0, 20)
+        self.assertLess(geom.slide([wall, piece], 1, 0), 0.01)
 
     def test_inside_vertex_is_negative(self):
-        outer = nest._Body([[[0, 0], [40, 0], [40, 40], [0, 40]]], 0, 0, 0, 0)
-        inner = nest._Body([[[10, 10], [20, 10], [20, 20], [10, 20]]], 0, 0, 0, 0)
-        self.assertLess(nest._body_dist(outer, inner, 1), 0)
+        outer = geom.Body([[[0, 0], [40, 0], [40, 40], [0, 40]]], 0, 0, 0, 0)
+        inner = geom.Body([[[10, 10], [20, 10], [20, 20], [10, 20]]], 0, 0, 0, 0)
+        self.assertLess(geom.body_dist(outer, inner, 1), 0)
 
-    def _nested(self, motor):
+    def _nested(self):
         items = [
             {"id": "w", "rings": self.TURNED, "area": 3200, "mirror": False, "rot": "0", "gid": ""},
             {"id": "m", "rings": self.MOVER, "area": 600, "mirror": False, "rot": "0", "gid": ""},
         ]
         payload = {"seconds": 1, "gap": 0, "mar": 20, "rot": 0, "cs": 2, "workers": 1,
                    "groups": {"G": {"w": 400, "h": 200, "items": items}}}
-        res = engine.nest_all(payload, workers=1, motor=motor)
+        res = engine.nest_all(payload, workers=1)
         polys = contours(res, {"w": self.TURNED, "m": self.MOVER})
         self.assertEqual(len(polys), 2)
-        bodies = [nest._Body(r, 0, 0, 0, 0) for r in polys]
+        bodies = [geom.Body(r, 0, 0, 0, 0) for r in polys]
         for i, a in enumerate(bodies):
             for b in bodies[i + 1:]:
                 self.assertFalse(self._buried(a, b) or self._buried(b, a))
@@ -229,12 +216,9 @@ class GridTouchTests(unittest.TestCase):
                 return True
         return False
 
-    def test_python(self):
-        self._nested("python")
-
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self._nested("rust")
+    def test_encaixe(self):
+        self._nested()
 
 
 class RealCornerTests(unittest.TestCase):
@@ -248,38 +232,35 @@ class RealCornerTests(unittest.TestCase):
         cls.r1, cls.r5 = parts["1"], parts["5"]
 
     def _pair(self, dy):
-        wall = nest._Body(nest.transform(self.r1, 90, False)[0], 20, 20, 0, 20)
-        piece = nest._Body(nest.transform(self.r5, 90, False)[0], wall.bb[2] - 200, wall.bb[3] + dy, 0, 20)
+        wall = geom.Body(geom.transform(self.r1, 90, False)[0], 20, 20, 0, 20)
+        piece = geom.Body(geom.transform(self.r5, 90, False)[0], wall.bb[2] - 200, wall.bb[3] + dy, 0, 20)
         return wall, piece
 
     def test_slide_stops_on_top_edge(self):
         wall, piece = self._pair(2)
-        down = nest._slide([wall, piece], 1, 1)
+        down = geom.slide([wall, piece], 1, 1)
         self.assertLess(down, 3)
         piece.shift(0, -down)
         self.assertFalse(GridTouchTests._buried(piece, wall))
         self.assertFalse(GridTouchTests._buried(wall, piece))
 
-    def _nested(self, motor):
+    def _nested(self):
         items = ([{"id": "a", "rings": self.r1, "area": 280000, "mirror": False, "rot": "90", "gid": ""}] * 4
                  + [{"id": "b", "rings": self.r5, "area": 140000, "mirror": False, "rot": "90", "gid": ""}] * 4)
         payload = {"seconds": 3, "gap": 0, "mar": 20, "rot": 90, "cs": 2, "workers": 1,
                    "groups": {"G": {"w": 2750, "h": 1840, "items": items}}}
-        res = engine.nest_all(payload, workers=1, motor=motor)
+        res = engine.nest_all(payload, workers=1)
         polys = contours(res, {"a": self.r1, "b": self.r5})
         self.assertEqual(len(polys), 8)
-        bodies = [nest._Body(r, 0, 0, 0, 0) for r in polys]
+        bodies = [geom.Body(r, 0, 0, 0, 0) for r in polys]
         for i, a in enumerate(bodies):
             for b in bodies[i + 1:]:
                 self.assertFalse(GridTouchTests._buried(a, b) or GridTouchTests._buried(b, a))
         self.assertTrue(res["G"]["gap_ok"])
 
-    def test_python(self):
-        self._nested("python")
-
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self._nested("rust")
+    def test_encaixe(self):
+        self._nested()
 
 
 if __name__ == "__main__":

@@ -157,7 +157,7 @@ def chapa(doc: dict, nn: str, key: str, nomes: dict, max_pecas: int, max_pontos:
     """doc = plan_<id>.json; nomes = {id do produto: nome}. Devolve a chapa `nn` do grupo `key` pronta para
     desenhar (coordenadas da chapa, mm, Y para cima) ou None se o encaixe salvo não tem essa chapa.
     Levanta GrandeDemais acima dos limites."""
-    import nest   # raiz do projeto no sys.path (server.py); só math/os/random/time no import
+    import geom   # raiz do projeto no sys.path (server.py); só math no import
     lista = [p for p in doc.get("parts") or [] if isinstance(p, dict) and _hkey(p.get("id")) is not None]
     parts = {p["id"]: p for p in lista}
     snest = _dict(doc.get("nest"))
@@ -187,7 +187,7 @@ def chapa(doc: dict, nn: str, key: str, nomes: dict, max_pecas: int, max_pontos:
         if not rings:
             continue
         x, y = _fnum(q.get("x")), _fnum(q.get("y"))
-        out, _, _ = nest.transform(rings, _fnum(q.get("a")), bool(q.get("mi")))
+        out, _, _ = geom.transform(rings, _fnum(q.get("a")), bool(q.get("mi")))
         nome = str(p.get("name") or "")[:200]
         pid = p.get("product") or ""
         pecas.append({"x": round(x, 1), "y": round(y, 1), "full": nome, "a": _fnum(p.get("A"), -1), "src": rings,

@@ -68,11 +68,11 @@ if (-not (Test-Path $py)) {
     & py "-$PythonVersion" -m venv $venv
     if ($LASTEXITCODE -ne 0) { throw "Python $PythonVersion nao encontrado (instale de python.org; confira com py -0p)." }
 }
-# versoes fixas: o Nuitka 4.3.1 quebra ao compilar o nest.py (reversed() em _hull); 4.2.2 compila no Python 3.14
+# versoes fixas: o Nuitka 4.3.1 quebra ao compilar o _hull do geom.py (reversed()); 4.2.2 compila no Python 3.14
 & $py -m pip install --disable-pip-version-check -q "nuitka==4.2.2" "cryptography==50.0.2"
 if ($LASTEXITCODE -ne 0) { throw "pip install nuitka/cryptography falhou." }
 # Modulos da raiz que o servidor importa: listados para o Nuitka nunca deixar um de fora.
-$mods = "store", "engine", "nest", "eps", "backup", "assinatura", "licenca", "modpack"
+$mods = "store", "engine", "geom", "eps", "backup", "assinatura", "licenca", "modpack"
 # Modulos personalizados (.py carregados na hora por importlib) usam o interpretador embutido no server.exe, mas so
 # acham a stdlib que foi compilada junto. O Nuitka ja leva tudo o que o servidor importa (json, math, re, threading,
 # time, pathlib, os, hashlib, zipfile...); esta lista soma o que um modulo de calculo/orcamento costuma usar.

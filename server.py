@@ -10,7 +10,6 @@ import ipaddress
 import json
 import re
 import logging
-import multiprocessing
 import os
 import shutil
 import socket
@@ -21,7 +20,6 @@ import tempfile
 import threading
 import time
 from logging.handlers import RotatingFileHandler
-from concurrent.futures import ProcessPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -44,7 +42,6 @@ CSP = (
     "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 )
 WORKERS = max(1, int(os.environ.get("NEST_WORKERS", "0") or 0) or (os.cpu_count() or 1))
-POOL = None
 
 # Acesso pela rede (data/rede.json). Fora da máquina tudo exige o PIN; a própria máquina entra direto.
 NET_ON = False          # estado em uso: só muda ao religar o servidor (é ele que escolhe a interface)
@@ -1292,7 +1289,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif path == "/api/nest/start":
             # encaixe como tarefa: a página acompanha a prévia por /api/nest/poll/<id>
             try:
-                self._json({"id": engine.start(json.loads(data.decode("utf-8")), POOL, WORKERS).id})
+                self._json({"id": engine.start(json.loads(data.decode("utf-8")), WORKERS).id})
             except engine.Busy as exc:
                 self._fail(429, str(exc))
             except Exception as exc:
@@ -1432,7 +1429,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main() -> None:
-    global POOL, NET_ON
+    global NET_ON
     if assinatura.compilado():
         sys.dont_write_bytecode = True   # antes de qualquer módulo carregar: .pyc na pasta sombrearia o .py assinado
     os.chdir(ROOT)
@@ -1454,12 +1451,12 @@ def main() -> None:
             else:
                 _aviso("pacote %s recusado: %s" % (r["arquivo"], r["erro"]))
     threading.Thread(target=backup_loop, name="backup-auto", daemon=True).start()
-    POOL =ProcessPoolExecutor(max_workers=WORKERS)
     print(f"Encaixe: {WORKERS} núcleos do processador em uso.")
     print(f"Aberto em http://{HOST}:{PORT}")
     if NET_ON:
         print("Acesso pela rede ligado (com PIN): " + ", ".join("http://%s:%d" % (a, PORT) for a in lan_addresses()))
-    print("Motor de encaixe: compilado (Rust)." if engine.find_motor() else "Motor de encaixe: Python (o compilado não foi encontrado).")
+    print("Motor de encaixe: compilado (Rust)." if engine.find_motor()
+          else 'Motor de encaixe NÃO encontrado: o encaixe vai falhar. Rode "cargo build --release" na pasta motor/.')
     print("DWG: conversor próprio" + (" + ODA como reserva." if find_oda() else ".") if find_dwgconv()
           else ("DWG: ODA File Converter." if find_oda() else "DWG: nenhum conversor encontrado. DXF e SVG seguem normais."))
     print("CDR: pelo CorelDRAW instalado." if find_dwgconv() and corel_installed() else "CDR: precisa do CorelDRAW instalado (salve como DXF).")
@@ -1467,5 +1464,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    multiprocessing.freeze_support()
     main()

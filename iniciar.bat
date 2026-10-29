@@ -25,10 +25,10 @@ if defined CARGO (
   echo Atualizando o motor Rust...
   pushd motor
   "%CARGO%" build --release
-  if errorlevel 1 echo AVISO: o motor Rust nao compilou. Segue com o motor ja compilado, se houver, ou com o motor Python.
+  if errorlevel 1 echo AVISO: o motor Rust nao compilou. Segue com o motor ja compilado, se houver.
   popd
 )
-if not exist "motor\target\release\motor.exe" echo AVISO: motor Rust nao encontrado. O encaixe vai usar o motor Python, bem mais lento.
+if not exist "motor\target\release\motor.exe" echo AVISO: motor Rust nao encontrado. O encaixe no servidor vai falhar ate compilar.
 
 start "" http://127.0.0.1:8080
 "%PY%" %PYARG% server.py

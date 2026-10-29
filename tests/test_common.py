@@ -5,11 +5,11 @@ import collections, itertools, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import engine, nest
+import engine, geom
 from test_part_gap import poly_dist
 
 TRAP = [[[0, 0], [60, 0], [50, 40], [10, 40]]]
-TILT = [[list(p) for p in r] for r in nest.transform([[[0, 0], [80, 0], [80, 20], [0, 20]]], 23, False)[0]]
+TILT = [[list(p) for p in r] for r in geom.transform([[[0, 0], [80, 0], [80, 20], [0, 20]]], 23, False)[0]]
 SHAPES = {"T": TRAP, "R": TILT}
 
 
@@ -19,7 +19,7 @@ def items():
 
 
 def pts(rings, q):
-    return sorted((round(x + q["x"], 4), round(y + q["y"], 4)) for r in nest.transform(rings, q["a"], q["mi"])[0] for x, y in r)
+    return sorted((round(x + q["x"], 4), round(y + q["y"], 4)) for r in geom.transform(rings, q["a"], q["mi"])[0] for x, y in r)
 
 
 class ExplodeTests(unittest.TestCase):
@@ -41,11 +41,11 @@ class ExplodeTests(unittest.TestCase):
 
 
 class CommonCutTests(unittest.TestCase):
-    def run_case(self, motor, mode, d):
+    def run_case(self, mode, d):
         p = {"seconds": 1.5, "gap": 4, "mar": 5, "rot": -1, "cs": 2, "workers": 2, "common": {"mode": mode, "d": d},
              "groups": {"G": {"w": 500, "h": 300, "items": items()}}}
-        res = engine.nest_all(p, workers=2, motor=motor)["G"]
-        polys = [(m, [[(x + m["x"], y + m["y"]) for x, y in r] for r in nest.transform(SHAPES[m["id"]], m["a"], m["mi"])[0]])
+        res = engine.nest_all(p, workers=2)["G"]
+        polys = [(m, [[(x + m["x"], y + m["y"]) for x, y in r] for r in geom.transform(SHAPES[m["id"]], m["a"], m["mi"])[0]])
                  for s in res["sheets"] for m in s]
         self.assertEqual(collections.Counter(m["id"] for m, _ in polys), {"T": 25, "R": 9})
         self.assertTrue(any(m.get("blk") for m, _ in polys))
@@ -54,17 +54,14 @@ class CommonCutTests(unittest.TestCase):
         self.assertAlmostEqual(min(inside), d, delta=0.05)
         self.assertGreaterEqual(min(across), 4 - 0.05)
 
-    def check(self, motor):
+    def check(self):
         for mode, d in (("laser", 0), ("fresa", 6)):
             with self.subTest(mode=mode):
-                self.run_case(motor, mode, d)
-
-    def test_python(self):
-        self.check("python")
+                self.run_case(mode, d)
 
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self.check("rust")
+    def test_encaixe(self):
+        self.check()
 
 
 if __name__ == "__main__":

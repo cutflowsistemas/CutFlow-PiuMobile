@@ -511,7 +511,7 @@ function currentRules(){const pr=(curProj()||{}).prodRules||{};
   };
 }
 function rulesActive(){const r=currentRules();return !r.mix||r.isolate.length>0||r.together.length>0||r.forbid.length>0}
-/* Igual a nest.py _allows: a cor só separa chapa quando a regra pede. */
+/* Igual ao _allows do motor: a cor só separa chapa quando a regra pede. */
 function sheetAllows(have,gid,rules){
   const isolate=new Set(rules.isolate||[]), together=new Set(rules.together||[]), forbid=rules.forbid||[];
   if(together.has(gid)) return !have.size || (have.size===1 && have.has(gid));
@@ -535,7 +535,7 @@ function nestGroup(g,items,o,order){
   const rules=o.rules||{mix:true,isolate:[],together:[],forbid:[]};
   const together=new Set(rules.together||[]), opened=new Map();
   const cache=new Map(),mk=(it,a,mi)=>{const k=it.id+'|'+a+'|'+mi;if(!cache.has(k)){const t=tf(it.rings,a,mi);cache.set(k,{...t,m:mask(o.fill===false?[t.rings[0]]:t.rings,t.w,t.h,cs,rOf(it))})}return cache.get(k)};
-  /* Igual a nest.py angle_set: o giro da peça manda; 'auto' usa o global. shortcut: 'free' sem os ângulos do casco, só passo de 15°. */
+  /* Igual ao angle_set do motor: o giro da peça manda; 'auto' usa o global. shortcut: 'free' sem os ângulos do casco, só passo de 15°. */
   const angsOf=it=>{const md=it.rot;if(md==='0')return[0];if(md==='180')return[0,180];if(md==='90')return[0,90,180,270];
     const free=md==='free'||o.rot===-1,st=free?15:o.rot,a=[];if(st>0)for(let x=0;x<360;x+=st)a.push(x);else a.push(0);return a};
   // planejamento: produtos na ordem da lista (seq) e cada produto na mesma chapa ou nas vizinhas (near)
@@ -619,7 +619,7 @@ async function serverNest(o,run,custom){
         const ns=keys.reduce((a,k)=>a+pv[k].sheets.length,0),last=(pv[cur].ext||[]).slice(-1)[0];
         note=' · '+(nGroups>1?'grupo '+keys.length+' de '+nGroups+' · ':'')+ns+' chapa'+(ns===1?'':'s')+(last?', '+last+' mm na última':'')}}
     if(st.queued)progShow(0,st.seconds,'Na fila ('+st.queued+'º): começa quando um encaixe em andamento terminar');   // servidor com encaixes no limite
-    else progShow(st.elapsed,st.seconds,fmtSecs(st.elapsed)+' de '+fmtSecs(st.seconds)+note+(st.engine==='rust'?'':' · sem prévia (motor Python)'));
+    else progShow(st.elapsed,st.seconds,fmtSecs(st.elapsed)+' de '+fmtSecs(st.seconds)+note);
   }}finally{if(JOB===job){JOB=null;progHide()}}
 }
 function takeSnap(o,engine){
@@ -693,9 +693,8 @@ async function nestRun(run){
   if($('#srv').checked){
     try{$('#nmsg').className='msg';$('#nmsg').textContent='Otimizando no servidor ('+fmtSecs(+$('#secs').value)+')…';await new Promise(r=>setTimeout(r,30));
       const R=await serverNest(o,run);if(run!==NEST.run||!R)return;S.res=R;S.tab=Object.keys(S.res)[0];takeSnap(o,'servidor');
-      $('#nmsg').className='msg ok';{const v=Object.values(S.res),n=v.reduce((a,x)=>a+(x.iters||0),0);const rust=v[0].engine==='rust',tail=', '+(v[0].workers||1)+' núcleo(s), '+n.toLocaleString('pt-BR')+' tentativa(s).';
-        if(!rust)$('#nmsg').className='msg w';
-        $('#nmsg').textContent=rust?(v.some(x=>x.stopped)?'Parado antes do prazo, com o melhor até ali · motor Rust':'Pronto · motor Rust')+tail:'Pronto, mas sem o motor Rust: o servidor não achou o executável e usou o Python, bem mais lento'+tail+' Compile com "cargo build --release" na pasta motor.'}
+      $('#nmsg').className='msg ok';{const v=Object.values(S.res),n=v.reduce((a,x)=>a+(x.iters||0),0),tail=', '+(v[0].workers||1)+' núcleo(s), '+n.toLocaleString('pt-BR')+' tentativa(s).';
+        $('#nmsg').textContent=(v.some(x=>x.stopped)?'Parado antes do prazo, com o melhor até ali':'Pronto')+tail}
       toast('Encaixe pronto.','ok');render();return}
     catch(e){if(run!==NEST.run)return;
       /* só cai para o navegador com o servidor desligado; erro do servidor (400, 429, falha no job) é mostrado e para */

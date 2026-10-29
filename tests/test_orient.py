@@ -8,25 +8,25 @@ import itertools, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import engine, nest
+import engine, geom
 from test_part_gap import poly_dist
 
 L = [[[0, 0], [60, 0], [60, 15], [15, 15], [15, 40], [0, 40]]]
-TILT = [[list(p) for p in r] for r in nest.transform([[[0, 0], [80, 0], [80, 20], [0, 20]]], 23, False)[0]]
+TILT = [[list(p) for p in r] for r in geom.transform([[[0, 0], [80, 0], [80, 20], [0, 20]]], 23, False)[0]]
 W, H, GAP, MAR = 400, 260, 2, 5
 
 
 class OrientTests(unittest.TestCase):
-    def run_case(self, motor, start, d):
+    def run_case(self, start, d):
         items = ([{"id": "L", "rings": L, "area": 1500, "mirror": False, "rot": "0", "gid": ""}] * 5
                  + [{"id": "R", "rings": TILT, "area": 1600, "mirror": False, "rot": "free", "gid": ""}] * 5)
         payload = {"seconds": 1, "gap": GAP, "mar": MAR, "rot": -1, "cs": 2, "workers": 2, "start": start, "dir": d,
                    "parallel": True, "groups": {"G": {"w": W, "h": H, "items": items}}}
-        res = engine.nest_all(payload, workers=2, motor=motor)["G"]
+        res = engine.nest_all(payload, workers=2)["G"]
         self.assertEqual(len(res["sheets"]), 1)
         polys = []
         for q in res["sheets"][0]:
-            rings = nest.transform({"L": L, "R": TILT}[q["id"]], q["a"], q["mi"])[0]
+            rings = geom.transform({"L": L, "R": TILT}[q["id"]], q["a"], q["mi"])[0]
             polys.append([[(x + q["x"], y + q["y"]) for x, y in r] for r in rings])
             if q["id"] == "L":
                 self.assertAlmostEqual(q["a"], 0.0, places=6)   # giro fixo: volta sem giro
@@ -44,30 +44,27 @@ class OrientTests(unittest.TestCase):
         else:
             self.assertLess(max(ys) - min(ys), H / 2)
 
-    def check(self, motor):
+    def check(self):
         for start in ("bl", "tl", "br", "tr"):
             for d in ("col", "row"):
                 with self.subTest(start=start, dir=d):
-                    self.run_case(motor, start, d)
-
-    def test_python(self):
-        self.check("python")
+                    self.run_case(start, d)
 
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self.check("rust")
+    def test_encaixe(self):
+        self.check()
 
 
 class ParallelOwnGapTests(unittest.TestCase):
     """Peças paralelas obedecem o espaço e a margem de cada peça (os do produto quando ela tem)."""
 
-    def run_case(self, motor):
+    def run_case(self):
         big = {"id": "B", "rings": TILT, "area": 1600, "mirror": False, "rot": "free", "gid": "", "gap": 15, "mar": 20}
         items = [big] * 3 + [{"id": "R", "rings": TILT, "area": 1600, "mirror": False, "rot": "free", "gid": "", "gap": 3, "mar": 5}] * 6
         res = engine.nest_all({"seconds": 1, "gap": 3, "mar": 5, "rot": -1, "cs": 2, "workers": 2, "parallel": True,
-                               "groups": {"G": {"w": W, "h": H, "items": items}}}, workers=2, motor=motor)["G"]
+                               "groups": {"G": {"w": W, "h": H, "items": items}}}, workers=2)["G"]
         own = {"B": (15, 20), "R": (3, 5)}
-        P = [(q["id"], [[(x + q["x"], y + q["y"]) for x, y in r] for r in nest.transform(TILT, q["a"], q["mi"])[0]]) for s in res["sheets"] for q in s]
+        P = [(q["id"], [[(x + q["x"], y + q["y"]) for x, y in r] for r in geom.transform(TILT, q["a"], q["mi"])[0]]) for s in res["sheets"] for q in s]
         self.assertEqual(len(P), 9)
         for i, a in P:
             xs = [x for r in a for x, _ in r]
@@ -76,12 +73,9 @@ class ParallelOwnGapTests(unittest.TestCase):
         for (i, a), (j, b) in itertools.combinations(P, 2):
             self.assertGreaterEqual(poly_dist(a, b), max(own[i][0], own[j][0]) - 0.05)
 
-    def test_python(self):
-        self.run_case("python")
-
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self.run_case("rust")
+    def test_encaixe(self):
+        self.run_case()
 
 
 class JobPreviewTests(unittest.TestCase):

@@ -2,7 +2,7 @@
 name = "motor"
 version = "0.1.0"
 edition = "2021"
-description = "Motor de encaixe do Encaixe/Chapa (mesmo método do nest.py, compilado)"
+description = "Motor de encaixe do Encaixe/Chapa"
 
 # Sem dependências externas: compila offline, só com a biblioteca padrão.
 [dependencies]

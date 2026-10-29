@@ -5,7 +5,7 @@ import itertools, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import engine, nest
+import engine, geom
 from test_part_gap import poly_dist
 
 OUT = [[0, 0], [400, 0], [400, 150], [200, 150], [200, 300], [0, 300]]
@@ -23,16 +23,16 @@ def inside(q, ring):
 
 
 class ShapeTests(unittest.TestCase):
-    def run_case(self, motor, start, d):
+    def run_case(self, start, d):
         items = [{"id": "r", "rings": RECT, "area": 1500, "mirror": False, "rot": "free", "gid": ""}] * 40
         payload = {"seconds": 1.5, "gap": 3, "mar": 5, "rot": -1, "cs": 2, "workers": 2, "start": start, "dir": d,
                    "groups": {"G": {"w": 400, "h": 300, "shape": {"outline": OUT, "holes": [HOLE]}, "items": items}}}
-        res = engine.nest_all(payload, workers=2, motor=motor)["G"]
+        res = engine.nest_all(payload, workers=2)["G"]
         self.assertTrue(res["gap_ok"])
         for sheet in res["sheets"]:
             polys = []
             for q in sheet:
-                rings = nest.transform(RECT, q["a"], q["mi"])[0]
+                rings = geom.transform(RECT, q["a"], q["mi"])[0]
                 P = [[(x + q["x"], y + q["y"]) for x, y in r] for r in rings]
                 for v in P[0]:
                     self.assertTrue(inside(v, OUT) and not inside(v, HOLE), v)
@@ -42,17 +42,14 @@ class ShapeTests(unittest.TestCase):
             if len(polys) > 1:
                 self.assertGreaterEqual(min(poly_dist(a, b) for a, b in itertools.combinations(polys, 2)), 3 - 0.05)
 
-    def check(self, motor):
+    def check(self):
         for start, d in (("bl", "col"), ("tr", "row")):
             with self.subTest(start=start, dir=d):
-                self.run_case(motor, start, d)
-
-    def test_python(self):
-        self.check("python")
+                self.run_case(start, d)
 
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self.check("rust")
+    def test_encaixe(self):
+        self.check()
 
 
 if __name__ == "__main__":

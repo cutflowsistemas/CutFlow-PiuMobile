@@ -1,8 +1,11 @@
-"""Escolhe o motor de encaixe e acompanha encaixes em andamento.
+"""Prepara o encaixe, chama o motor compilado e acompanha encaixes em andamento.
 
-O motor compilado (pasta `motor/`, em Rust) usa o mesmo método do `nest.py` e dá as
-mesmas posições para a mesma ordem de peças, só que dezenas de vezes mais rápido.
-Quando o executável não existe ou falha, o encaixe segue pelo `nest.py`.
+O encaixe é feito pelo motor compilado (pasta `motor/`, em Rust). Sem ele não há
+encaixe no servidor: o pedido falha com a mensagem de como compilar, em vez de cair
+num motor de reserva mais lento que daria outro resultado.
+
+O que roda aqui em Python é o que fica em volta do motor: canto de início, sentido,
+peças paralelas, corte comum e a volta das peças à posição real (`geom.py`).
 
 Um encaixe pode rodar de uma vez (`nest_all`) ou como tarefa (`start`): a tarefa
 guarda a melhor solução achada até o momento, para a tela mostrar a prévia, e pode
@@ -22,7 +25,7 @@ import time
 import uuid
 from pathlib import Path
 
-import nest
+import geom
 
 ROOT = Path(__file__).resolve().parent
 EXE = "motor.exe" if os.name == "nt" else "motor"
@@ -54,8 +57,8 @@ def _limits(payload: dict, workers: int) -> dict:
 def find_motor() -> str | None:
     """Caminho do motor compilado: variável NEST_MOTOR, ao lado do programa ou na pasta de build.
 
-    Um exe mais velho que o fonte marca gap_ok com peças sobrepostas. Esse arquivo é ignorado
-    e o encaixe segue no nest.py até o próximo build.
+    Um exe mais velho que o fonte marca gap_ok com peças sobrepostas. Esse arquivo é ignorado:
+    sem um motor válido o encaixe para e avisa, em vez de dar um resultado em que não se confia.
     """
     env = os.environ.get("NEST_MOTOR", "").strip()
     src = ROOT / "motor" / "src" / "main.rs"
@@ -86,11 +89,16 @@ def run_motor(tool: str, payload: dict, workers: int) -> dict:
     return json.loads(done.stdout.decode("utf-8"))
 
 
-def _python(payload: dict, pool, workers: int, stop_file: str | None = None) -> dict:
-    out = nest.nest_all(payload, pool, workers, stop_file=stop_file)
-    for res in out.values():
-        res["engine"] = "python"
-    return out
+NO_MOTOR = ('Motor de encaixe não encontrado. Rode "cargo build --release" na pasta motor/, '
+            "ou aponte a variável NEST_MOTOR para o executável.")
+
+
+def _motor() -> str:
+    """Caminho do motor compilado; sem ele o encaixe para e diz como resolver."""
+    tool = find_motor()
+    if not tool:
+        raise RuntimeError(NO_MOTOR)
+    return tool
 
 
 # ---------- canto de início, sentido e peças paralelas ----------
@@ -150,9 +158,9 @@ def orient(payload: dict):
             it = dict(it)
             if par and _free(mode, rot) and rings:
                 if it["id"] not in a0:
-                    h = nest.hull_angles(rings)
+                    h = geom.hull_angles(rings)
                     a0[it["id"]] = h[0] if h else 0.0
-                rings = nest.transform(rings, a0[it["id"]], False)[0]
+                rings = geom.transform(rings, a0[it["id"]], False)[0]
                 it["rot"] = "90"
             it["rings"] = _lin(rings, to_e)
             items.append(it)
@@ -181,7 +189,7 @@ def orient(payload: dict):
                 a, mi = float(q["a"]), bool(q["mi"])
                 sk = (key, q["id"], a, mi)
                 if sk not in size:
-                    _, w, h = nest.transform(eng_rings[key][q["id"]], a, mi)
+                    _, w, h = geom.transform(eng_rings[key][q["id"]], a, mi)
                     size[sk] = (w, h)
                 w, h = size[sk]
                 X0, Y0 = float(q["x"]), float(q["y"])
@@ -216,9 +224,9 @@ def orient(payload: dict):
 
 def _slide_dist(a_rings, b_rings, u, g, lim=1e6):
     """Quanto o desenho `a` anda na direção u até ficar a g mm de `b` (os dois já posicionados)."""
-    A, B = nest._Body(a_rings, 0, 0, 0, 0), nest._Body(b_rings, 0, 0, 0, 0)
-    t = nest._sweep_pts(A, B, u, g, lim)
-    return nest._sweep_pts(B, A, (-u[0], -u[1]), g, t)
+    A, B = geom.Body(a_rings, 0, 0, 0, 0), geom.Body(b_rings, 0, 0, 0, 0)
+    t = geom.sweep_pts(A, B, u, g, lim)
+    return geom.sweep_pts(B, A, (-u[0], -u[1]), g, t)
 
 
 def _moved(rings, dx, dy):
@@ -233,10 +241,10 @@ def _area(rings):
 
 def _unit(rings, a0, pair: bool, d: float):
     """Unidade do bloco: [(giro, dx, dy)] com a caixa (w, h), a peça sozinha ou o par 180°."""
-    p0, w, h = nest.transform(rings, a0, False)
+    p0, w, h = geom.transform(rings, a0, False)
     best = ([(a0, 0.0, 0.0)], w, h)
     if pair:
-        p1, w1, h1 = nest.transform(rings, a0 + 180.0, False)
+        p1, w1, h1 = geom.transform(rings, a0 + 180.0, False)
         far = w + d + 10.0
         t = _slide_dist(_moved(p1, far, 0.0), p0, (-1.0, 0.0), d, far)
         dx = far - t
@@ -275,10 +283,10 @@ def blocks(payload: dict):
             rings = it0["rings"]
             a0 = 0.0
             if _free(mode_r, rot):
-                h_ = nest.hull_angles(rings)
+                h_ = geom.hull_angles(rings)
                 a0 = h_[0] if h_ else 0.0
             unit, uw, uh = _unit(rings, a0, not fixed, d)
-            ur = [r for a, dx, dy in unit for r in _moved(nest.transform(rings, a, False)[0], dx, dy)]
+            ur = [r for a, dx, dy in unit for r in _moved(geom.transform(rings, a, False)[0], dx, dy)]
             sx = uw + d + 10.0
             sx -= _slide_dist(_moved(ur, sx, 0.0), ur, (-1.0, 0.0), d, sx)
             sy = uh + d + 10.0
@@ -304,7 +312,7 @@ def blocks(payload: dict):
                 for u in range(k):
                     ox, oy = (u % c) * sx, (u // c) * sy
                     for a, dx, dy in unit:
-                        mem.append((pid, a, _moved(nest.transform(rings, a, False)[0], dx + ox, dy + oy)))
+                        mem.append((pid, a, _moved(geom.transform(rings, a, False)[0], dx + ox, dy + oy)))
                 bid = "blk:%s:%s:%d" % (key, pid, nb)
                 nb += 1
                 members[bid] = mem
@@ -328,7 +336,7 @@ def blocks(payload: dict):
                     row.append(q)
                     continue
                 a, mi = float(q["a"]), bool(q["mi"])
-                # mesmo giro e espelho do bloco (a conta do nest.transform, sem levar à origem):
+                # mesmo giro e espelho do bloco (a conta do geom.transform, sem levar à origem):
                 # o canto da peça sai da posição dela no bloco
                 c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
                 turn = lambda rs: [((-x if mi else x) * c - y * s, (-x if mi else x) * s + y * c) for r in rs for x, y in r]
@@ -389,30 +397,15 @@ def prepare(payload: dict):
     return payload, back
 
 
-def nest_all(payload: dict, pool=None, workers: int = 1, motor: str = "auto") -> dict:
-    """motor: "auto" (compilado se houver), "rust" (exige o compilado) ou "python"."""
+def nest_all(payload: dict, pool=None, workers: int = 1) -> dict:
     payload, back = prepare(_limits(payload, workers))
-    return back(_nest_all(payload, pool, workers, motor))
-
-
-def _nest_all(payload: dict, pool, workers: int, motor: str) -> dict:
-    tool = find_motor() if motor != "python" else None
-    if motor == "rust" and not tool:
-        raise RuntimeError("Motor compilado não encontrado. Rode `cargo build --release` na pasta motor/.")
-    if tool:
-        try:
-            return run_motor(tool, payload, workers)
-        except Exception as exc:
-            if motor == "rust":
-                raise
-            print("Motor compilado falhou (%s); usando o nest.py." % exc, file=sys.stderr)
-    return _python(payload, pool, workers)
+    return back(run_motor(_motor(), payload, workers))
 
 
 class Job:
     """Um encaixe em andamento. `best` é a melhor solução de cada grupo até agora."""
 
-    def __init__(self, payload: dict, pool, workers: int):
+    def __init__(self, payload: dict, workers: int):
         self.id = uuid.uuid4().hex
         self.seconds = float(payload.get("seconds", 20))
         self.started = None  # só ao sair da fila: o prazo e o elapsed não contam a espera
@@ -421,31 +414,19 @@ class Job:
         self.rev = 0
         self.result = None
         self.error = ""
-        self.engine = "python"
+        self.engine = "rust"
         self.proc = None
         self.timed_out = False
         self.stopping = False
         self.stop_file = Path(tempfile.gettempdir()) / ("nest-stop-%s" % self.id)
         self.lock = threading.Lock()
-        self.args = (payload, pool, workers)  # a thread só nasce quando a fila libera (_pump)
+        self.args = (payload, workers)  # a thread só nasce quando a fila libera (_pump)
         self.shared = False   # começou com outro encaixe rodando (_pump)
 
-    def _run(self, payload: dict, pool, workers: int) -> None:
+    def _run(self, payload: dict, workers: int) -> None:
         try:
             payload, self.back = prepare(payload)  # dentro do try: falha aqui também libera a vaga da fila
-            tool = find_motor()
-            if tool:
-                try:
-                    self.engine = "rust"
-                    self.result = self.back(self._rust(tool, payload, workers))
-                    return
-                except Exception as exc:
-                    if self.timed_out:  # estouro de prazo é final: não refaz tudo no nest.py
-                        raise
-                    print("Motor compilado falhou (%s); usando o nest.py." % exc, file=sys.stderr)
-                    self.engine = "python"
-            # o pool está ocupado pelo outro encaixe: na fila dele, este estouraria o prazo sem rodar
-            self.result = self.back(_python(payload, None if self.shared else pool, workers, str(self.stop_file)))
+            self.result = self.back(self._rust(_motor(), payload, workers))
         except Exception as exc:
             self.error = str(exc) or "falha no encaixe"
         finally:
@@ -516,7 +497,7 @@ class Job:
         return final
 
     def stop(self) -> None:
-        """Pede para fechar com o melhor até agora. O compilado e o nest.py leem este arquivo."""
+        """Pede para fechar com o melhor até agora. O motor lê este arquivo."""
         with JOBS_LOCK:
             if self in QUEUE:  # nem começou: sai da fila e termina sem resultado
                 QUEUE.remove(self)
@@ -554,7 +535,7 @@ class Job:
             return out
 
 
-def start(payload: dict, pool=None, workers: int = 1) -> Job:
+def start(payload: dict, workers: int = 1) -> Job:
     payload = _limits(payload, workers)
     now = time.time()
     with JOBS_LOCK:
@@ -562,7 +543,7 @@ def start(payload: dict, pool=None, workers: int = 1) -> Job:
             del JOBS[key]
         if len(QUEUE) >= MAX_QUEUED:
             raise Busy("Já há %d encaixes rodando e %d na fila: espere um terminar ou pare um deles." % (MAX_RUNNING, MAX_QUEUED))
-        job = Job(payload, pool, workers)
+        job = Job(payload, workers)
         JOBS[job.id] = job
         QUEUE.append(job)
     _pump()
@@ -578,8 +559,8 @@ def _pump() -> None:
             job = QUEUE.pop(0)
             job.started = time.time()  # marcado aqui: outro _pump já conta esta vaga como ocupada
             if running:   # já há encaixe rodando: este divide os núcleos em vez de disputar todos
-                p, pool, w = job.args
-                job.args = (dict(p, workers=max(1, int(p.get("workers") or w) // MAX_RUNNING)), pool, w)
+                p, w = job.args
+                job.args = (dict(p, workers=max(1, int(p.get("workers") or w) // MAX_RUNNING)), w)
                 job.shared = True
             go.append(job)
             running += 1

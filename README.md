@@ -61,7 +61,7 @@ Junta produtos e quantidades por lote (ex.: `PLANEJAMENTO-LOTE1010`), com client
 <img src="docs/marca/svg/modulo-encaixar.svg" width="40" align="left" alt="">
 
 **Encaixe**<br>
-Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no servidor em vários núcleos (motor Rust, com Python de reserva), de 10 s a 2 h, com prévia ao vivo e botão para parar e ficar com o melhor até ali.
+Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no servidor em vários núcleos (motor Rust), de 10 s a 2 h, com prévia ao vivo e botão para parar e ficar com o melhor até ali.
 
 </td>
 <td valign="top">
@@ -139,16 +139,16 @@ python server.py
 
 Abra http://127.0.0.1:8080. No Windows, basta dar dois cliques em `iniciar.bat`, que liga o servidor e abre o navegador.
 
-### Motor compilado (opcional, recomendado)
+### Motor de encaixe (obrigatório)
 
-O encaixe funciona só com Python, mas o motor em Rust testa muito mais arranjos no mesmo tempo. Com o [Rust](https://rustup.rs) instalado:
+O encaixe é feito pelo motor em Rust: sem ele o servidor sobe, mas o encaixe falha avisando. Com o [Rust](https://rustup.rs) instalado:
 
 ```bash
 cd motor
 cargo build --release
 ```
 
-O servidor encontra o executável sozinho em `motor/target/release/` e avisa no início qual motor está em uso. Os dois motores dão exatamente as mesmas posições para a mesma ordem de peças; a diferença é quantas ordens cada um testa no prazo.
+O servidor encontra o executável sozinho em `motor/target/release/` e avisa no início se não achou. Um executável mais velho que `motor/src/main.rs` é ignorado: recompile depois de mexer no motor.
 
 <details>
 <summary><b>DWG: conversor próprio e ODA de reserva</b></summary>
@@ -218,8 +218,7 @@ flowchart LR
     D["desktop/<br/>janela Electron"] -.->|abre| UI
     S --> ST["store.py<br/>JSON atômico + .bak"]
     S --> E["engine.py"]
-    E -->|compilado| R["motor/ (Rust)<br/>vários núcleos"]
-    E -->|reserva| P["nest.py<br/>Python"]
+    E --> R["motor/ (Rust)<br/>vários núcleos"]
     S --> X["eps.py<br/>EPS conferido"]
     S --> W["tools/dwgconv<br/>DWG (C#)"]
     UI -.->|opcional| ED["editor/<br/>solver WASM"]
@@ -236,9 +235,9 @@ flowchart LR
 | `index.html` | Interface (HTML e CSS) |
 | `app.js` | Lógica da página, leitura de DXF/SVG |
 | `server.py` | Servidor local e rotas da API |
-| `engine.py` | Escolhe o motor: o compilado quando existe, senão o `nest.py` |
-| `nest.py` | Algoritmo de encaixe em Python (reserva) |
-| `motor/` | O mesmo algoritmo em Rust, dezenas de vezes mais rápido |
+| `engine.py` | Prepara o encaixe (canto, sentido, corte comum), chama o motor e acompanha a tarefa |
+| `geom.py` | Geometria das peças: girar, espelhar, distância real entre contornos |
+| `motor/` | O algoritmo de encaixe, em Rust |
 | `eps.py` | Geração do EPS e conferência por releitura |
 | `store.py` | Gravação dos dados em JSON |
 | `editor/`, `esboco/` | Editor de Peças e o solver paramétrico (Rust → WASM) |
@@ -340,7 +339,7 @@ py -3 qa.py all
 
 Lint, checks de JavaScript e todos os testes (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
 
-**Testes do núcleo**: gravação de dados, EPS, DWG, segurança do servidor, acesso pela rede, concorrência, módulos locais, limites e fila do encaixe, Editor de Peças e paridade entre o motor Python e o compilado (este pula se o motor não estiver compilado). O GitHub Actions roda tudo a cada push e pull request, incluindo o build do motor Rust.
+**Testes do núcleo**: gravação de dados, EPS, DWG, segurança do servidor, acesso pela rede, concorrência, módulos locais, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado). O GitHub Actions compila o motor Rust antes de rodar a suíte, a cada push e pull request.
 
 <details>
 <summary><b>Testes de fluxo completo (Node.js)</b></summary>

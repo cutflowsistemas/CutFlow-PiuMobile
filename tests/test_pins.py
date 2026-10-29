@@ -4,7 +4,7 @@ import itertools, os, sys, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import engine, nest
+import engine, geom
 from test_part_gap import poly_dist
 
 R = [[[0, 0], [60, 0], [60, 40], [0, 40]]]
@@ -16,11 +16,11 @@ def pin(sheet, x, y):
 
 
 class PinTests(unittest.TestCase):
-    def run_case(self, motor, start):
+    def run_case(self, start):
         items = [{"id": "r", "rings": R, "area": 2400, "mirror": False, "rot": "0", "gid": ""}] * 20
         p = {"seconds": 1, "gap": 4, "mar": 5, "rot": 0, "cs": 2, "workers": 2, "start": start,
              "groups": {"G": {"w": 300, "h": 200, "items": items, "fixed": [pin(0, 120, 80), pin(2, 10, 10)]}}}
-        res = engine.nest_all(p, workers=2, motor=motor)["G"]
+        res = engine.nest_all(p, workers=2)["G"]
         sheets = res["sheets"]
         self.assertGreaterEqual(len(sheets), 3)   # a chapa 2 existe por causa da fixa
         self.assertEqual([(q["x"], q["y"]) for q in sheets[0] if q.get("fix")], [(120, 80)])
@@ -28,21 +28,18 @@ class PinTests(unittest.TestCase):
         self.assertEqual(sum(1 for s in sheets for q in s if q["id"] == "r"), 20)
         self.assertGreater(sum(1 for q in sheets[1] if q["id"] == "r"), 0)   # chapa do meio usada antes de abrir outra
         for s in sheets:
-            polys = [[[(x + q["x"], y + q["y"]) for x, y in r] for r in nest.transform(R, q["a"], q["mi"])[0]] for q in s]
+            polys = [[[(x + q["x"], y + q["y"]) for x, y in r] for r in geom.transform(R, q["a"], q["mi"])[0]] for q in s]
             if len(polys) > 1:
                 self.assertGreaterEqual(min(poly_dist(a, b) for a, b in itertools.combinations(polys, 2)), 4 - 0.05)
 
-    def check(self, motor):
+    def check(self):
         for start in ("bl", "tr"):
             with self.subTest(start=start):
-                self.run_case(motor, start)
-
-    def test_python(self):
-        self.check("python")
+                self.run_case(start)
 
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self.check("rust")
+    def test_encaixe(self):
+        self.check()
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ class EngineLimitsTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 engine.start({"seconds": bad, "groups": {}})
             with self.assertRaises(ValueError, msg=repr(bad)):
-                engine.nest_all({"seconds": bad, "groups": {}}, motor="python")
+                engine.nest_all({"seconds": bad, "groups": {}})
         for ok in (1, 7200, "30"):
             self.assertEqual(engine._limits({"seconds": ok}, 1)["seconds"], float(ok))
 
@@ -27,11 +27,11 @@ class EngineLimitsTests(unittest.TestCase):
     def test_third_job_queues_and_status_is_strict_json(self):
         gate = threading.Event()
 
-        def slow(payload, pool, workers, stop_file=None):  # segura o encaixe até o teste liberar
+        def slow(self, tool, payload, workers):  # segura o encaixe até o teste liberar
             gate.wait(10)
             return {}
 
-        with mock.patch.object(engine, "find_motor", return_value=None),                 mock.patch.object(engine, "_python", slow):
+        with mock.patch.object(engine, "find_motor", return_value="motor-de-teste"),                 mock.patch.object(engine.Job, "_rust", slow):
             a = engine.start({"seconds": 1, "groups": {}})
             b = engine.start({"seconds": 1, "groups": {}})
             jobs = [a, b]
@@ -62,6 +62,7 @@ class EngineLimitsTests(unittest.TestCase):
         for job in jobs:
             json.dumps(job.status(), allow_nan=False)
 
+    @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
     def test_many_groups_stay_near_requested_seconds(self):
         # antes: piso de 1 s por grupo, vezes dois critérios → 8 s para seconds=1
         rect = [[[0, 0], [30, 0], [30, 20], [0, 20]]]
@@ -74,11 +75,11 @@ class EngineLimitsTests(unittest.TestCase):
             ]}
         payload = {"seconds": 1, "gap": 2, "mar": 2, "rot": 90, "cs": 4, "workers": 1, "groups": groups}
         t0 = time.time()
-        with mock.patch.object(engine, "find_motor", return_value=None):
-            engine.nest_all(payload, workers=1, motor="python")
+        engine.nest_all(payload, workers=1)
         self.assertLess(time.time() - t0, 4.0)
 
-    def test_stop_file_cuts_python_during_pack(self):
+    @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
+    def test_stop_file_cuts_engine_during_pack(self):
         items = []
         for i in range(40):
             w, h = 80 + i * 10, 40 + (i % 5) * 10
@@ -86,15 +87,14 @@ class EngineLimitsTests(unittest.TestCase):
                           "area": w * h, "mirror": False, "rot": "auto", "gid": ""})
         payload = {"seconds": 20, "gap": 4, "mar": 5, "rot": -1, "cs": 2, "workers": 1,
                    "groups": {"G": {"w": 3000, "h": 1500, "items": items}}}
-        with mock.patch.object(engine, "find_motor", return_value=None):
-            job = engine.start(payload, workers=1)
-            time.sleep(0.15)
-            job.stop()
-            limit = time.time() + 3
-            while job.ended is None and time.time() < limit:
-                time.sleep(0.05)
-            self.assertIsNotNone(job.ended)
-            self.assertLess(job.ended - job.started, 3.0)
+        job = engine.start(payload, workers=1)
+        time.sleep(0.15)
+        job.stop()
+        limit = time.time() + 3
+        while job.ended is None and time.time() < limit:
+            time.sleep(0.05)
+        self.assertIsNotNone(job.ended)
+        self.assertLess(job.ended - job.started, 3.0)
 
     def test_exe_older_than_source_is_not_used(self):
         with tempfile.TemporaryDirectory() as d:

@@ -28,8 +28,8 @@ def sheets_of(res):
 
 
 class PlanNestTests(unittest.TestCase):
-    def check(self, motor):
-        res = engine.nest_all(payload(True, True), workers=1, motor=motor)
+    def check(self):
+        res = engine.nest_all(payload(True, True), workers=1)
         self.assertFalse(res["G"]["fail"])
         by, n = sheets_of(res)
         for prod, ss in by.items():
@@ -38,12 +38,9 @@ class PlanNestTests(unittest.TestCase):
         self.assertEqual(min(by["A"]), 0)
         self.assertLessEqual(min(by["B"]), min(by["C"]))
 
-    def test_python(self):
-        self.check("python")
-
     @unittest.skipUnless(engine.find_motor(), "motor compilado ausente")
-    def test_rust(self):
-        self.check("rust")
+    def test_encaixe(self):
+        self.check()
 
 
 if __name__ == "__main__":
