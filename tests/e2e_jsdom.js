@@ -152,6 +152,46 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     ok(!$('#carryHud').hidden&&!!$('#carryHud [data-hud="r"]'),'painel de giro aparece com a peça na mão');
     const ta=MAN.carry.a;$('#carryHud [data-hud="r"]').click();
     ok(MAN.carry.it.rot==='0'||MAN.carry.a!==ta,'botão ↻ do painel gira a peça na mão');$('#carryHud [data-hud="l"]').click();
+    // roda do mouse gira a peça na mão; botão do meio arrasta a vista; a barra sai da frente do cursor
+    {const wh=(o={})=>$('#stage').dispatchEvent(new w.WheelEvent('wheel',{deltaY:100,bubbles:true,cancelable:true,...o}));
+      const it0=MAN.carry.it,rot0=it0.rot;it0.rot='free';MAN.step=90;await sleep(130);
+      const a0=MAN.carry.a;let e1=wh();ok(MAN.carry.a===((a0-90)%360+360)%360&&!e1,'roda sozinha gira a peça na mão (e não rola a lista)');
+      wh();ok(MAN.carry.a===((a0-90)%360+360)%360,'duas voltas da roda em menos de 120 ms contam uma');
+      await sleep(130);wh({deltaY:-100,shiftKey:true});ok(MAN.carry.a===a0,'Shift+roda continua girando (para o outro lado)');
+      await sleep(130);const a1=MAN.carry.a;ok(wh({ctrlKey:true})&&MAN.carry.a===a1,'Ctrl+roda não gira (é o zoom)');
+      it0.rot=rot0;
+      const st=$('#stage'),cv=$('#stage .cv'),pe=(t,x,y,b)=>w.document.dispatchEvent(new w.MouseEvent(t,{bubbles:true,clientX:x,clientY:y,button:b})),pd=(el,x,y,b,t='pointerdown')=>el.dispatchEvent(new w.MouseEvent(t,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:b}));
+      const errs=[];w.addEventListener('error',e=>errs.push(e.message));cv.scrollLeft=40;cv.scrollTop=30;const carry0=MAN.carry,n1=gr().sheets[0].placed.length;
+      ok(pd(cv,100,100,0,'mousedown')===true&&pd(cv,100,100,1,'mousedown')===false,'botão do meio: mousedown cancelado (sem autoscroll do navegador), botão esquerdo não');
+      ok(pd(cv,100,100,0)===true&&!st.classList.contains('panning'),'botão esquerdo não inicia o arrasto da vista');
+      ok(pd(cv,100,100,1)===false&&st.classList.contains('panning'),'botão do meio inicia o arrasto da vista');
+      pe('pointermove',70,85,0);ok(cv.scrollLeft===70&&cv.scrollTop===45,'arrastar a vista move a chapa na direção do mouse: '+cv.scrollLeft+','+cv.scrollTop);
+      pe('pointerup',70,85,0);ok(st.classList.contains('panning'),'soltar outro botão não termina o arrasto');
+      pe('pointerup',70,85,1);ok(!st.classList.contains('panning'),'soltar o botão do meio termina o arrasto');
+      pe('pointermove',0,0,0);ok(cv.scrollLeft===70&&!errs.length,'sem arrasto o mouse não rola a vista nem dá erro: '+errs);
+      ok(MAN.carry===carry0&&gr().sheets[0].placed.length===n1,'o arrasto não pega nem solta peça');
+      {const de={scrollTop:100,scrollHeight:0,clientHeight:0},d0=100;Object.defineProperty(w.document,"scrollingElement",{configurable:true,value:de});let v=30;Object.defineProperty(cv,'scrollTop',{configurable:true,get:()=>v,set:x=>{v=Math.max(0,Math.min(50,x))}});
+        pd(cv,100,100,1);pe('pointermove',100,40,0);ok(v===50&&de.scrollTop===d0+40,'a chapa rola até o fim e o que sobra rola a lista: '+v+','+de.scrollTop);pe('pointerup',100,40,1);
+        de.scrollTop=d0;v=30;pd(st,100,100,1);pe("pointermove",100,70,0);ok(de.scrollTop===d0+30&&v===30,'fora da chapa o arrasto rola só a lista: '+de.scrollTop);pe('pointerup',100,70,1);
+        delete cv.scrollTop;cv.scrollTop=0;delete w.document.scrollingElement}
+      ok(/roda do mouse giram/.test($('.man-hint').textContent)&&/roda apertada arrasta/.test($('.man-hint').textContent),'dica com a peça na mão cita a roda e o arrasto da vista');
+      pd(cv,100,100,1);pe('pointercancel',100,100,1);ok(!st.classList.contains('panning'),'pointercancel termina o arrasto');
+      const hud=$('#carryHud'),box=(l,t,r,b)=>{hud.getBoundingClientRect=()=>({left:l,top:t,right:r,bottom:b,width:r-l,height:b-t})};
+      box(300,600,700,680);hud.classList.remove('top');
+      ev(sv(),'pointermove',100,300);ok(!hud.classList.contains('top'),'ponteiro longe da barra: ela fica embaixo');
+      ev(sv(),'pointermove',100,640);ok(!hud.classList.contains('top'),'ponteiro na altura da barra mas longe dela de lado: fica embaixo');
+      ev(sv(),'pointermove',500,560);ok(!hud.classList.contains('top'),'ponteiro a mais de 24 px acima da barra: fica embaixo');
+      ev(sv(),'pointermove',710,590);ok(hud.classList.contains('top'),'ponteiro a menos de 24 px ao lado da barra: ela sobe');hud.classList.remove('top');
+      ev(sv(),'pointermove',500,590);ok(hud.classList.contains('top'),'ponteiro chegando na barra: ela sobe');
+      box(300,72,700,152);ev(sv(),'pointermove',500,300);ok(hud.classList.contains('top'),'ponteiro longe da barra de cima: ela continua em cima');
+      ev(sv(),'pointermove',500,170);ok(!hud.classList.contains('top'),'ponteiro chegando na barra de cima: ela volta para baixo');
+      hud.classList.add("top");w.carryCancel();ok(hud.hidden&&!hud.classList.contains('top'),'sem peça na mão a barra some e volta para baixo');
+      {const S2=w.eval('S');let turned=0;const t0=w.turnSel;w.turnSel=()=>{turned++};ok(wh()===true&&!turned,'sem peça na mão a roda não gira nem é cancelada (segue rolando a lista)');w.turnSel=t0;
+        const man=S2.manual;S2.manual=false;const cv2=$('#stage .cv');ok(pd(cv2,100,100,1,'mousedown')===true&&pd(cv2,100,100,1)===true&&!st.classList.contains('panning'),'fora do ajuste manual o botão do meio não arrasta nem é cancelado');S2.manual=man;MAN.sel=null}
+      const css=require('fs').readFileSync(require('path').join(__dirname,'..','index.html'),'utf8');
+      ok(/\.carry-hud\{[^}]*pointer-events:none/.test(css)&&/\.carry-hud button\{[^}]*pointer-events:auto/.test(css)&&/\.carry-hud\.top\{[^}]*top:72px/.test(css),'CSS: barra não bloqueia o clique, botões sim, e sobe para 72px');
+      ok(/\.panning/.test(css),'CSS: cursor de arrasto');
+      ev(tb(),"pointerdown",0,0);ev(tb(),"pointerup",0,0)}
     const t=MAN.carry,ux=g.w-t.w-60,uy=g.h-t.h-60;ev(sv(),'pointermove',ux+t.ox,uy+t.oy);await sleep(60);
     ok($('#carryGhost').style.display==='none'&&!!$('#stage path.carry'),'sobre a chapa: some o fantasma, vale a prévia na chapa');ev(sv(),'pointerdown',ux+t.ox,uy+t.oy);ev(sv(),'pointerup',ux+t.ox,uy+t.oy);
     ok(!MAN.carry&&gr().sheets[0].placed.length===n0&&gr().fail.length===f0,'da bandeja para a chapa com dois cliques');

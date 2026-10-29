@@ -1370,7 +1370,7 @@ function manInfo(gr){const q=manTarget();if(!q)return'<span class="man-none">Nen
   return `<b title="${esc(q.it.name)}">${esc(q.it.name)}</b><span>${esc(a)}°${q.mi?' · espelhada':''}${q.fix?' · fixa':''}${MAN.carry?' · na mão':''}</span>`}
 function manualBar(gr){if(!S.snap)return'';const c=MAN.carry,q=S.manual&&manTarget();
   const tray=(gr.fail||[]).map((it,i)=>`<button type="button" class="tray-it${c&&c.src==='tray'&&c.from.i===i?' on':''}" data-tray="${i}" title="${esc(it.name)}"${S.manual?'':' disabled'}><svg viewBox="-2 ${esc(-it.h-2)} ${esc(it.w+4)} ${esc(it.h+4)}" aria-hidden="true"><path d="${path(it.rings)}" fill="${partColor(it)}" fill-rule="evenodd"/></svg><span>${esc(it.name)}</span></button>`).join('');
-  const hint=!S.manual?'':c?'<b>Clique</b> para soltar · <kbd>R</kbd> <kbd>Shift</kbd>+<kbd>R</kbd> ou <kbd>Shift</kbd>+roda giram · <kbd>M</kbd> espelha · <kbd>Esc</kbd> devolve · <kbd>Del</kbd> ou clique na bandeja guarda · encaixa na posição livre mais próxima · <kbd>Alt</kbd> solta livre'
+  const hint=!S.manual?'':c?'<b>Clique</b> para soltar · <kbd>R</kbd> <kbd>Shift</kbd>+<kbd>R</kbd> ou a roda do mouse giram · roda apertada arrasta a vista · <kbd>M</kbd> espelha · <kbd>Esc</kbd> devolve · <kbd>Del</kbd> ou clique na bandeja guarda · encaixa na posição livre mais próxima · <kbd>Alt</kbd> solta livre'
     :'<b>Clique</b> numa peça para pegar e clique de novo para soltar (arrastar também funciona) · <kbd>R</kbd> gira · <kbd>M</kbd> espelha · <kbd>F</kbd> fixa · <kbd>Del</kbd> tira';
   const fixed=q&&q.fix,dis=b=>b?' disabled':'';
   const bar=`<div class="manbar"><label class="man-sw"><input type="checkbox" role="switch" id="manOn" ${S.manual?'checked':''}><span>Ajuste manual</span></label>
@@ -1420,7 +1420,11 @@ function ghostDraw(){let el=$('#carryGhost');const c=MAN.carry;
   el.style.cssText=`display:block;left:${c.ptr.x-c.ox*k}px;top:${c.ptr.y-(c.h-c.oy)*k}px`;
   el.innerHTML=`<path d="${path(c.rings)}" fill="${partColor(c.it)}" fill-rule="evenodd" vector-effect="non-scaling-stroke"/>`}
 /* painel flutuante enquanto há peça na mão: girar, espelhar, devolver, guardar */
-function hudDraw(){let h=$('#carryHud');const c=MAN.carry;if(!c){if(h)h.hidden=true;return}
+/* a barra não fica na frente do cursor: sobe quando o ponteiro chega perto dela e desce quando ele chega perto de cima */
+function hudSide(c){const h=$('#carryHud');if(!h)return;const r=h.getBoundingClientRect(),m=24,x=c.ptr.x,y=c.ptr.y,top=h.classList.contains('top');
+  if(x<r.left-m||x>r.right+m)return;
+  if(!top&&y>r.top-m)h.classList.add('top');else if(top&&y<r.bottom+m)h.classList.remove('top')}
+function hudDraw(){let h=$('#carryHud');const c=MAN.carry;if(!c){if(h){h.hidden=true;h.classList.remove('top')}return}
   if(!h){h=document.createElement('div');h.id='carryHud';h.className='carry-hud';h.setAttribute('role','toolbar');h.setAttribute('aria-label','Peça na mão');document.body.appendChild(h);
     h.addEventListener('click',e=>{const b=e.target.closest('button[data-hud]');if(!b||!MAN.carry)return;const k=b.dataset.hud;
       if(k==='l')turnSel(1);else if(k==='r')turnSel(-1);else if(k==='m')mirrorSel();else if(k==='back')carryCancel();else if(k==='put')carryToTray()})}
@@ -1477,6 +1481,7 @@ document.addEventListener('pointermove',e=>{const c=MAN.carry;if(!c)return;
   const svg=e.target.closest&&e.target.closest('#stage svg[data-si]');c.ptr={x:e.clientX,y:e.clientY,over:!!svg};
   if(svg)c.last={si:+svg.dataset.si,cx:e.clientX,cy:e.clientY,alt:e.altKey};
   else{c.last=null;document.querySelectorAll('#stage path.carry').forEach(x=>x.remove())}   // fora das chapas: só o fantasma no cursor
+  hudSide(c);
   if(!c.raf)c.raf=requestAnimationFrame(()=>{c.raf=0;if(MAN.carry===c){carryDraw();ghostDraw()}})});
 document.addEventListener('pointerup',e=>{const c=MAN.carry;if(!c||!c.down||e.button!==0)return;c.down=false;
   if(c.justPicked&&!c.dragging){c.justPicked=false;return}   // o clique que pegou a peça
@@ -1484,10 +1489,22 @@ document.addEventListener('pointerup',e=>{const c=MAN.carry;if(!c||!c.down||e.bu
   const svg=e.target.closest&&e.target.closest('#stage svg[data-si]');
   if(svg){c.last={si:+svg.dataset.si,cx:e.clientX,cy:e.clientY,alt:e.altKey};carryDrop();return}
   if(e.target.closest&&e.target.closest('#stage .tray'))carryToTray()});   // arrastou e soltou fora: continua na mão
-/* Shift+roda gira a peça na mão (a roda sozinha continua rolando as chapas) */
+/* a roda gira a peça na mão (Ctrl+roda continua sendo o zoom; sem peça na mão ela rola as chapas) */
 let wheelAt=0;
-$('#stage').addEventListener('wheel',e=>{if(!MAN.carry||!e.shiftKey||e.ctrlKey)return;e.preventDefault();
+$('#stage').addEventListener('wheel',e=>{if(!MAN.carry||e.ctrlKey)return;e.preventDefault();
   const d=e.deltaY||e.deltaX,now=Date.now();if(!d||now-wheelAt<120)return;wheelAt=now;turnSel(d>0?-1:1)},{passive:false});
+/* botão do meio apertado e arrastado move a vista: rola a chapa ampliada e, no que ela não absorve, a lista (também com peça na mão) */
+let PAN=null;
+function panEnd(){PAN=null;$('#stage').classList.remove('panning')}
+$('#stage').addEventListener('mousedown',e=>{if(e.button===1&&S.manual&&S.res)e.preventDefault()});   // tira o autoscroll do navegador
+$('#stage').addEventListener('pointerdown',e=>{if(e.button!==1||!S.manual||!S.res)return;e.preventDefault();
+  const cv=e.target.closest('.cv'),sc=stageScroller();
+  PAN={x:e.clientX,y:e.clientY,cv,cl:cv?cv.scrollLeft:0,ct:cv?cv.scrollTop:0,sc,st:sc?sc.scrollTop:0};$('#stage').classList.add('panning')});
+document.addEventListener('pointermove',e=>{if(!PAN)return;const dx=e.clientX-PAN.x,dy=e.clientY-PAN.y;
+  if(PAN.cv){PAN.cv.scrollLeft=PAN.cl-dx;PAN.cv.scrollTop=PAN.ct-dy}
+  if(PAN.sc)PAN.sc.scrollTop=PAN.st+(PAN.cv?PAN.ct-dy-PAN.cv.scrollTop:-dy)});
+document.addEventListener('pointerup',e=>{if(PAN&&e.button===1)panEnd()});
+document.addEventListener('pointercancel',panEnd);
 /* teclado: R gira (passo do giro da peça), M espelha, Delete tira da chapa, Esc solta, Ctrl+Z/Y */
 document.addEventListener('keydown',e=>{if(!S.manual||!S.res||mainEl.dataset.view==='produtos')return;const tg=e.target;if(tg&&(tg.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName)))return;
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==='z'||e.key==='y'||e.key==='Z')){e.preventDefault();if(MAN.carry)MAN.carry=null;if(e.key==='y'||e.shiftKey)manRestore(MAN.redo,MAN.undo);else manRestore(MAN.undo,MAN.redo);return}
