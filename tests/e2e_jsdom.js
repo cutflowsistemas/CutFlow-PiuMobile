@@ -241,6 +241,35 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      for(const v of['export','presets','sistema']){sv(v);sv(v,true);ok(m.dataset.view===v&&!m.classList.contains('nopanel'),v+': clicar de novo no menu não esconde o painel')}
      ok(!$('#xClose')&&!/ev-export|ev-presets|ev-sistema/.test(w.document.documentElement.innerHTML),'sem botão de fechar painel nem avisos do visualizador por tela');
      sv('encaixe');sv('encaixe',true);ok(m.classList.contains('nopanel'),'encaixe: o painel continua recolhível');sv('encaixe',true);sv('produtos')}
+    // resultado do encaixe (kpi) só no módulo Encaixar; materiais nascem recolhidos e a expansão é lembrada
+    {const sv=w.eval('showView');
+     for(const v of['produtos','planejamento','export'])sv(v),ok(['#kpi','#saved','#go'].every(s=>$(s).hidden),'kpi, "salvo" e botão Encaixar ocultos em '+v);
+     sv('encaixe');ok(['#kpi','#saved','#go'].every(s=>!$(s).hidden),'kpi, "salvo" e botão visíveis em encaixe');
+     const gs=[...w.document.querySelectorAll('#groups .grp')];
+     ok(gs.length>0&&gs.every(g=>g.classList.contains('min')&&g.querySelector('[data-gmin]').getAttribute('aria-expanded')==='false'),'materiais nascem recolhidos');
+     const k=gs[0].dataset.k;gs[0].querySelector('[data-gmin]').click();ok(!gs[0].classList.contains('min'),'seta expande o material');
+     w.eval('render()');ok(!w.document.querySelector('#groups .grp[data-k="'+k+'"]').classList.contains('min'),'material expandido continua expandido ao redesenhar');
+     w.document.querySelector('#groups .grp[data-k="'+k+'"] [data-gmin]').click();sv('produtos')}
+    // relatório econômico: fundo branco, cotas maiores e peças só com contorno (espessura escolhida)
+    {const calls=[],mk=()=>new Proxy({},{get:(t,k)=>k in t?t[k]:(k==='measureText'?()=>({width:100}):(...a)=>{calls.push([k,...a])}),set:(t,k,v)=>{t[k]=v;calls.push(['set:'+k,v]);return true}});
+     const real=w.document.createElement.bind(w.document);let ctxs=[];
+     w.document.createElement=t=>{if(t!=='canvas')return real(t);const c=real('canvas');c.getContext=()=>{const x=mk();ctxs.push(x);return x};return c};
+     const sheet={placed:[{x:0,y:0,rings:[[[0,0],[10,0],[10,10]]],it:{A:50,color:'#ff6a1a'}}]},g={w:1850,h:2750};
+     const run=()=>{calls.length=0;w.eval('drawSheet')(sheet,g,20,null,true,1140);return calls.map(c=>c.join(':')).join('|')};
+     const off=run();
+     ok(/set:fillStyle:#ffffff\|fillRect:0:0/.test(off),'fundo do desenho da chapa é branco');
+     ok(/fill:evenodd/.test(off),'sem a opção: peças preenchidas');
+     $('#pdfOutline').checked=true;$('#pdfLw').value='8';
+     const on=run();
+     ok(!/fill:evenodd/.test(on),'só contorno: peças sem preenchimento');
+     ok(/set:lineWidth:8/.test(on),'só contorno: espessura escolhida (8)');
+     ok(w.eval('pdfOpts')().outline&&w.eval('pdfOpts')().lw===8,'pdfOpts lê opção e espessura');
+     w.eval('S').pdf={bytes:1,name:'x',fingerprint:'x'};$('#pdfOutline').checked=false;$('#pdfOutline').dispatchEvent(new w.Event('change'));
+     ok(w.eval('S').pdf===null&&$('#pdfLwBox').hidden,'mudar a opção invalida o PDF e esconde a espessura');
+     $('#pdfOutline').checked=true;$('#pdfOutline').dispatchEvent(new w.Event('change'));ok(!$('#pdfLwBox').hidden,'espessura aparece com a opção marcada');
+     const fa=w.eval('fingerprint')({job:'j',preset:{},opt:{},rulesText:'',totals:{},legend:[],groups:[]});$('#pdfOutline').checked=false;
+     ok(fa!==w.eval('fingerprint')({job:'j',preset:{},opt:{},rulesText:'',totals:{},legend:[],groups:[]}),'a opção entra no fingerprint do PDF');
+     w.document.createElement=real;$('#pdfLw').value='5';$('#pdfOutline').dispatchEvent(new w.Event('change'))}
     // CDR: o navegador manda para /api/cdr e lê o DXF de volta (aqui, a saída real do conversor para tests/fixtures/amostra.cdr)
     {const cdrDxf=fs.readFileSync(path.join(__dirname,'fixtures','amostra_cdr.dxf'),'utf8'),real=w.fetch,sent=[];
      w.fetch=(u,o)=>{if(u==='/api/cdr'){sent.push(o);return Promise.resolve(new Response(cdrDxf))}return real(u,o)};

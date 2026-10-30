@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s);
 // módulos de local/<nome> (fora do Git): registram a tela <nome> com {open, hold, held, rev, refresh}
 const NestLocal=window.NestLocal={views:{}};
 // blocos de material recolhidos (só nesta sessão)
-const GMIN=new Set();
+const GOPEN=new Set();
 // destaca por um instante o item que acabou de ser salvo
 const flash=sel=>{const el=document.querySelector(sel);if(!el)return;el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),800)};
 const PALETTE=['#ff6a1a','#4cc9f0','#7dce4a','#f7d154','#c792ea','#ff5d8f','#2dd4bf','#60a5fa','#fb923c','#f472b6','#a3e635','#e879f9'];
@@ -1143,7 +1143,7 @@ function renderCore(){
   const G=groupsOf();
   Object.keys(G).forEach(k=>{if(!S.groups[k]){const mem=S.sheetMemory&&S.sheetMemory[k];if(mem&&+mem.w>0&&+mem.h>0)S.groups[k]={w:+mem.w,h:+mem.h,...(mem.shape?{shape:mem.shape}:{})};else if(presetOfGroup(k)&&+presetOfGroup(k).w>0&&+presetOfGroup(k).h>0){const p=presetOfGroup(k);S.groups[k]={w:+p.w,h:+p.h,presetId:p.id}}else{const t=+k.split('· ')[1].replace(' mm','');const mdf=/mdf|mdp|compens/i.test(k);S.groups[k]=mdf?{w:2750,h:1840}:{w:3000,h:t>=6?1500:1250}}}});
   $('#groups').innerHTML=Object.keys(G).map(k=>{const g=S.groups[k],q=G[k].reduce((s,p)=>s+p.qty,0),a=G[k].reduce((s,p)=>s+p.A*p.qty,0)/1e6;
-   const mn=GMIN.has(k),m=gmOf(k);
+   const mn=!GOPEN.has(k),m=gmOf(k);
    return`<div class="grp${mn?' min':''}" data-k="${esc(k)}"><div class="t">${esc(k)} <span>${q} un · ${a.toFixed(2)} m²</span><button type="button" class="icon grp-min" data-gmin aria-expanded="${!mn}" aria-label="Mostrar ou recolher ${esc(k)}"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button></div><div class="grp-sum">Chapa ${esc(g.w)} × ${esc(g.h)} mm · espaço ${esc(m.gap)} mm · margem ${esc(m.mar)} mm</div><label class="f">Chapa padrão<select data-preset>${sheetOptions(k,g)}</select></label><div class="row3"><label class="f">Comprimento<input type="number" data-g="w" value="${esc(g.w)}"${g.shape?' readonly':''} aria-label="Comprimento da chapa ${esc(k)}"></label><label class="f">Largura<input type="number" data-g="h" value="${esc(g.h)}"${g.shape?' readonly':''} aria-label="Largura da chapa ${esc(k)}"></label></div>
      ${gmCard(k)}
      <div class="grp-sh">${g.shape?`<span>Desenhada: ${esc(g.shape.name)} · ${esc(nfmt(sheetArea(g)/1e6,2))} m² úteis</span><button type="button" data-sh-edit>Editar desenho</button>${sheetModels().some(x=>x.id===g.shape.id)?'<button type="button" data-sh-del>Excluir desenho</button>':''}`:''}${MODS.editor?'<button type="button" data-sh-new>Desenhar chapa…</button><button type="button" data-sh-imp>Importar contorno…</button>':''}</div></div>`}).join('')||'<div class="msg">Sem grupos ainda.</div>';
@@ -1247,7 +1247,7 @@ const shapeOf=m=>{const xs=m.outline.map(p=>p[0]),ys=m.outline.map(p=>p[1]);retu
 function gmCard(k){const m=gmOf(k),ro=m.locked?' readonly':'',p=m.preset;
   return `<div class="grp-gm-hd"><span>${p?(m.locked?'Espaço e margem do preset “'+esc(p.name)+'”':'Editado neste encaixe (preset: '+esc(+p.gap)+' / '+esc(+p.mar)+' mm)'):'Sem preset para este material: valores deste encaixe'}</span>${p?`<button type="button" data-gm-edit>${m.locked?'Editar':'Voltar ao preset'}</button>`:''}</div>
     <div class="row3 grp-gm"><label class="f">Espaço entre peças (mm)<input type="number" min="0" step="0.5" data-gm="gap" value="${esc(m.gap)}"${ro} aria-label="Espaço entre peças em ${esc(k)}"></label><label class="f">Margem da chapa (mm)<input type="number" min="0" step="1" data-gm="mar" value="${esc(m.mar)}"${ro} aria-label="Margem da chapa em ${esc(k)}"></label></div>`}
-$('#groups').addEventListener('click',async e=>{const mb=e.target.closest('[data-gmin]');if(mb){const gc=mb.closest('.grp'),on=gc.classList.toggle('min');GMIN[on?'add':'delete'](gc.dataset.k);mb.setAttribute('aria-expanded',!on);return}const ed=e.target.closest('[data-gm-edit]'),gc=ed&&ed.closest('.grp');
+$('#groups').addEventListener('click',async e=>{const mb=e.target.closest('[data-gmin]');if(mb){const gc=mb.closest('.grp'),on=gc.classList.toggle('min');GOPEN[on?'delete':'add'](gc.dataset.k);mb.setAttribute('aria-expanded',!on);return}const ed=e.target.closest('[data-gm-edit]'),gc=ed&&ed.closest('.grp');
   if(gc){const k=gc.dataset.k,g=S.groups[k],m=gmOf(k);if(m.locked){g.edit=true;g.gap=m.gap;g.mar=m.mar}else{delete g.edit;delete g.gap;delete g.mar}
     S.res=null;S.snap=null;S.pdf=null;render();if(g.edit){const el=gc.isConnected?gc:document.querySelector(`#groups .grp[data-k="${CSS.escape(k)}"]`);const i=el&&el.querySelector('[data-gm="gap"]');if(i){i.focus();i.select()}}return}const b=e.target.closest('[data-sh-new],[data-sh-edit],[data-sh-imp],[data-sh-del]'),gr=b&&b.closest('.grp');if(!gr)return;
   const k=gr.dataset.k,g=S.groups[k];
@@ -1686,41 +1686,45 @@ function rulesParagraph(rules){
   return bits.join(' ');
 }
 function fingerprint(m){
-  return JSON.stringify({job:m.job,preset:m.preset,opt:m.opt,rules:m.rulesText,totals:m.totals,legend:m.legend,groups:m.groups.map(g=>({key:g.key,w:g.w,h:g.h,occ:g.occ,waste:g.waste,util:g.util,parts:g.parts,fail:g.fail,sheets:g.sheets.map(s=>({n:s.n,pcs:s.pcs,occ:s.occ,waste:s.waste,util:s.util,extent:s.extent,counts:s.counts}))}))});
+  return JSON.stringify({pdfOpts:pdfOpts(),job:m.job,preset:m.preset,opt:m.opt,rules:m.rulesText,totals:m.totals,legend:m.legend,groups:m.groups.map(g=>({key:g.key,w:g.w,h:g.h,occ:g.occ,waste:g.waste,util:g.util,parts:g.parts,fail:g.fail,sheets:g.sheets.map(s=>({n:s.n,pcs:s.pcs,occ:s.occ,waste:s.waste,util:s.util,extent:s.extent,counts:s.counts}))}))});
 }
 function modelHtml(m){return mapHtml(m,true)}
 /* Cota no canvas: linha com traços nas pontas e o valor no meio (em pé na vertical). */
-function cota(ctx,x1,y1,x2,y2,txt,col){const v=Math.abs(x1-x2)<1e-6;ctx.save();ctx.strokeStyle=col;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);
-  for(const[x,y]of[[x1,y1],[x2,y2]]){if(v){ctx.moveTo(x-14,y);ctx.lineTo(x+14,y)}else{ctx.moveTo(x,y-14);ctx.lineTo(x,y+14)}}ctx.stroke();
-  ctx.font='bold 40px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.translate((x1+x2)/2,(y1+y2)/2);if(v)ctx.rotate(-Math.PI/2);
-  const w=ctx.measureText(txt).width+16;ctx.fillStyle='#fff';ctx.fillRect(-w/2,-23,w,46);ctx.fillStyle=col;ctx.fillText(txt,0,0);ctx.restore()}
+function cota(ctx,x1,y1,x2,y2,txt,col){const v=Math.abs(x1-x2)<1e-6;ctx.save();ctx.strokeStyle=col;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);
+  for(const[x,y]of[[x1,y1],[x2,y2]]){if(v){ctx.moveTo(x-18,y);ctx.lineTo(x+18,y)}else{ctx.moveTo(x,y-18);ctx.lineTo(x,y+18)}}ctx.stroke();
+  ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.translate((x1+x2)/2,(y1+y2)/2);if(v)ctx.rotate(-Math.PI/2);
+  const w=ctx.measureText(txt).width+16;ctx.fillStyle='#fff';ctx.fillRect(-w/2,-28,w,56);ctx.fillStyle=col;ctx.fillText(txt,0,0);ctx.restore()}
+/* Opções do desenho da chapa no relatório: peças só com contorno (economia de tinta) e a espessura dele, em px do canvas de 1200. */
+const pdfOpts=()=>{const o=$('#pdfOutline');return{outline:!!(o&&o.checked),lw:+($('#pdfLw')||{}).value||5}};
 function drawSheet(sh,g,mar,rem,dims,extent){
-  const maxW=1200,pad=dims?84:36,sc=(maxW-pad*2)/g.w,H=Math.round(g.h*sc+pad*2);
+  const maxW=1200,pad=dims?100:36,sc=(maxW-pad*2)/g.w,H=Math.round(g.h*sc+pad*2),po=pdfOpts();
   const c=document.createElement('canvas');c.width=maxW;c.height=Math.max(180,H);
   const ctx=c.getContext('2d');
-  ctx.fillStyle=dims?'#f5f7fa':'#ffffff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,c.width,c.height);
   const X=x=>pad+x*sc,Y=y=>pad+(g.h-y)*sc;
-  ctx.strokeStyle='#222';ctx.lineWidth=2;
+  ctx.strokeStyle='#222';ctx.lineWidth=3;
   if(g.shape){ctx.beginPath();[g.shape.outline,...(g.shape.holes||[])].forEach(r=>{r.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.closePath()});ctx.stroke()}
   else ctx.strokeRect(X(0),Y(g.h),g.w*sc,g.h*sc);
   if(!g.shape&&mar>0&&g.w>2*mar&&g.h>2*mar){ctx.save();ctx.strokeStyle='#b7b1a6';ctx.setLineDash([5,4]);ctx.lineWidth=1;ctx.strokeRect(X(mar),Y(g.h-mar),(g.w-2*mar)*sc,(g.h-2*mar)*sc);ctx.restore()}
   for(const p of sh.placed){
     ctx.beginPath();
     p.rings.forEach(r=>{r.forEach((pt,i)=>{const x=X(p.x+pt[0]),y=Y(p.y+pt[1]);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});ctx.closePath()});
-    const col=partColor(p.it);ctx.fillStyle=col;ctx.fill('evenodd');ctx.strokeStyle='#1a1c20';ctx.lineWidth=1;ctx.stroke();
+    const col=partColor(p.it);
+    if(po.outline){ctx.strokeStyle=col;ctx.lineWidth=po.lw;ctx.lineJoin='round';ctx.stroke();ctx.lineJoin='miter'}
+    else{ctx.fillStyle=col;ctx.fill('evenodd');ctx.strokeStyle='#1a1c20';ctx.lineWidth=1;ctx.stroke()}
   }
   if(rem&&rem.cut.length){ctx.save();ctx.strokeStyle='#d33';ctx.lineWidth=2;ctx.setLineDash([8,5]);
     for(const l of rem.cut){ctx.beginPath();l.forEach((p,k)=>k?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.stroke()}
     ctx.fillStyle='#b22';ctx.font='bold 14px sans-serif';ctx.textAlign='center';if(!dims)ctx.fillText(rem.text,X(rem.lab[0]),Y(rem.lab[1]));ctx.restore()}
-  if(dims){cota(ctx,X(0),Y(g.h)-56,X(g.w),Y(g.h)-56,mmxt(g.w),'#1f4fbf');cota(ctx,X(0)-56,Y(0),X(0)-56,Y(g.h),mmxt(g.h),'#1f4fbf');
-    for(const[x0,y0,x1,y1,col='#c62828']of(rem&&rem.rects)||[]){if((x1-x0)*sc>90)cota(ctx,X(x0),Y(y1)+44,X(x1),Y(y1)+44,mmxt(x1-x0),col);if((y1-y0)*sc>90)cota(ctx,X(x1)-44,Y(y0),X(x1)-44,Y(y1),mmxt(y1-y0),col)}
+  if(dims){cota(ctx,X(0),Y(g.h)-64,X(g.w),Y(g.h)-64,mmxt(g.w),'#12399a');cota(ctx,X(0)-64,Y(0),X(0)-64,Y(g.h),mmxt(g.h),'#12399a');
+    for(const[x0,y0,x1,y1,col='#b71c1c']of(rem&&rem.rects)||[]){if((x1-x0)*sc>90)cota(ctx,X(x0),Y(y1)+44,X(x1),Y(y1)+44,mmxt(x1-x0),col);if((y1-y0)*sc>90)cota(ctx,X(x1)-44,Y(y0),X(x1)-44,Y(y1),mmxt(y1-y0),col)}
     if(extent!=null&&S.snap){const o=S.snap.opt,sx=o.start==='br'||o.start==='tr',sy=o.start==='tl'||o.start==='tr';
-      if(o.dir==='row'){const yA=sy?g.h:0,yB=sy?g.h-extent:extent,xp=X(g.w)+56;cota(ctx,xp,Y(yA),xp,Y(yB),mmxt(extent),'#2e7d32')}
-      else{const xA=sx?g.w:0,xB=sx?g.w-extent:extent,yp=Y(0)+56;cota(ctx,X(xA),yp,X(xB),yp,mmxt(extent),'#2e7d32')}}}
+      if(o.dir==='row'){const yA=sy?g.h:0,yB=sy?g.h-extent:extent,xp=X(g.w)+64;cota(ctx,xp,Y(yA),xp,Y(yB),mmxt(extent),'#1b5e20')}
+      else{const xA=sx?g.w:0,xB=sx?g.w-extent:extent,yp=Y(0)+64;cota(ctx,X(xA),yp,X(xB),yp,mmxt(extent),'#1b5e20')}}}
   return c;
 }
 const pdfSimple=()=>$('#pdfKind').value==='simple';
-$('#pdfKind').onchange=$('#pdfPer').onchange=()=>{S.pdf=null;$('#pdfDl').disabled=true;$('#modalDl').disabled=true};
+$('#pdfKind').onchange=$('#pdfPer').onchange=$('#pdfOutline').onchange=$('#pdfLw').onchange=()=>{$('#pdfLwBox').hidden=!$('#pdfOutline').checked;S.pdf=null;$('#pdfDl').disabled=true;$('#modalDl').disabled=true};
 function showModel(m){$('#modalBody').innerHTML=pdfSimple()?simpleHtml(m):modelHtml(m);mountSimple(m)}
 function openPreview(){
   try{const m=reportModel();showModel(m);showModal('modal','#modalX')}
@@ -2010,7 +2014,7 @@ function showView(v,toggle){
   if(NestLocal.views[v])NestLocal.views[v].open();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
   mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same&&!SO_PAINEL.includes(v));
-  $('#go').classList.toggle('pri',v==='encaixe'||v==='export');
+  $('#go').classList.toggle('pri',v==='encaixe'||v==='export');['#kpi','#saved','#go'].forEach(s=>{$(s).hidden=v!=='encaixe'});
   const open=!mainEl.classList.contains('nopanel');
   document.querySelectorAll('.sec[data-view]').forEach(el=>{el.hidden=el.dataset.view!==v});
   document.querySelectorAll('.nav[data-view]').forEach(b=>{const on=open&&b.dataset.view===v;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
@@ -2347,8 +2351,7 @@ function simpleCard(o,im,x,top,w,h,fs,full){const pad=6,bh=fs*2.2,num=o.nn+' / '
   const show=lines.slice(0,2),hidden=lines.slice(2).reduce((a,r)=>a+r.length,0);
   show.forEach(row=>{let lx=x+pad;row.forEach(([l,t],k)=>{const last=k===row.length-1&&hidden&&row===show[show.length-1];
     s+=hexRgb(l.color).map(v=>v.toFixed(3)).join(' ')+' rg\n'+lx.toFixed(2)+' '+(y-ls).toFixed(2)+' '+ls.toFixed(2)+' '+ls.toFixed(2)+' re f\n'+RGB.ink+' rg\n'+T(lx+ls+3,y-ls+1,t+(last?'  +'+hidden:''),ls,'F1');lx+=ls+3+tw(t,ls)+8});y-=lh});
-  const ih=Math.max(12,y-(top-h)-pad),iw=w-2*pad;s+=rect(x+pad,top-h+pad,iw,ih,RGB.soft);
-  let dw=iw,dh=im.h*(dw/im.w);if(dh>ih){dh=ih;dw=im.w*(dh/im.h)}
+  const ih=Math.max(12,y-(top-h)-pad),iw=w-2*pad;  let dw=iw,dh=im.h*(dw/im.w);if(dh>ih){dh=ih;dw=im.w*(dh/im.h)}
   return s+`q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${(x+pad+(iw-dw)/2).toFixed(2)} ${(top-h+pad+(ih-dh)/2).toFixed(2)} cm /Im${im.idx} Do Q\n`}
 function canvasJpeg(canvas){
   const url=canvas.toDataURL('image/jpeg',0.84),bin=atob(url.split(',')[1]),data=new Uint8Array(bin.length);

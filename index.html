@@ -45,7 +45,7 @@ body{background:var(--bg);color:var(--tx);font:var(--t-base)/1.45 var(--sans);fo
 .projbar{display:flex;align-items:center;gap:var(--s2);min-width:0}.top button{white-space:nowrap}.projbar select{width:clamp(160px,22vw,300px);font-weight:600}
 .top .sp{flex:1}
 .kpi{font-size:var(--t-md);color:var(--mu);white-space:nowrap;padding:5px 12px;border:1px solid var(--ln);border-radius:var(--pill);background:var(--sf)}.kpi b{color:var(--tx);font-weight:650;font-size:var(--t-lg)}
-.saved{display:flex;align-items:center;gap:6px;font-size:var(--t-sm);color:var(--mu);white-space:nowrap}
+.top [hidden]{display:none!important}.saved{display:flex;align-items:center;gap:6px;font-size:var(--t-sm);color:var(--mu);white-space:nowrap}
 .robar{display:flex;align-items:center;gap:var(--s2);padding:4px 4px 4px 12px;border:1px solid var(--warn);border-radius:var(--pill);color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent);font-size:var(--t-sm)}.robar button{padding:3px 10px;font-size:var(--t-sm)}
 /* só leitura (outro aparelho edita o projeto): o que muda dados fica inerte; navegar, ver e exportar continuam */
 body.readonly :is(#drop,#setName,#newSet,#legend .mhead>:not(.mrow),#legend .mitem>:not(.mhead),#mix,#fa,#fb,#forbidAdd,#forbids,#parts input,#parts select,#parts button,#actbar,#groups,#go,#nestSave,.man-sw){pointer-events:none;opacity:var(--dis)}
@@ -555,8 +555,8 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   <span class="tag inf" id="linkTag" hidden></span>
   <div class="robar" id="roBar" role="status" hidden><span id="roWho"></span><button type="button" id="roTake">Assumir edição</button></div>
   <div class="sp"></div>
-  <div class="saved" id="saved" role="status"></div><div class="kpi" id="kpi">sem peças</div>
-  <button id="go" type="button" disabled>Encaixar</button>
+  <div class="saved" id="saved" role="status" hidden></div><div class="kpi" id="kpi" hidden>sem peças</div>
+  <button id="go" type="button" disabled hidden>Encaixar</button>
 </header>
 <main data-view="produtos">
 <aside class="panel" id="panel" aria-label="Painel de apoio">
@@ -651,6 +651,8 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
       <p class="msg">Escolha o tipo de relatório para o arquivo PDF.</p>
       <label class="f">Tipo de relatório<select id="pdfKind"><option value="full">Detalhado: peça por peça</option><option value="simple">Simples: produtos, chapas e perdas</option></select></label>
       <label class="f">Chapas por página<select id="pdfPer"><option value="auto" selected>Automático (até 8 por folha)</option><option value="1">1 por folha</option><option value="2">2 por folha</option><option value="4">4 por folha</option><option value="6">6 por folha</option><option value="8">8 por folha</option></select></label>
+      <label class="f chk" title="Economiza tinta: as peças saem só com a borda na cor do modelo e o miolo branco"><input type="checkbox" id="pdfOutline"> Peças só com contorno (economiza tinta)</label>
+      <label class="f" id="pdfLwBox" hidden>Espessura do contorno das peças<select id="pdfLw"><option value="3">Fina</option><option value="5" selected>Média</option><option value="8">Grossa</option><option value="12">Extra grossa</option></select></label>
       <div class="btns"><button type="button" id="pdfPrev" disabled>Prévia</button><button type="button" id="pdfDl" disabled>Baixar</button></div>
     </div>
     </div>
