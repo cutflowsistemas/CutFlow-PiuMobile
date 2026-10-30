@@ -6,6 +6,9 @@ import * as G from './sketch.js';
 
 /* ---------- carga do solver ---------- */
 const ST={ready:false,initErr:'',open:false};
+// com tema do CutFlow (Sistema › Tema) o editor segue o tema do app: escuro nos temas escuros, claro no Claro; sem tema vale o botão de modo escuro
+const peDark=()=>{const t=document.documentElement.dataset.tema;return t?t!=='claro':!!ST.dark};
+document.addEventListener('cf-tema',()=>{if(ST.open&&ST.R)ST.R.root.classList.toggle('pe-dark',peDark())});
 const ready=(async()=>{try{await init();ST.ready=true}catch(e){ST.initErr=String(e&&e.message||e)}})();
 
 /* ---------- utilidades ---------- */
@@ -892,7 +895,7 @@ const RUN={
   repair:()=>{ST.ptab='pm';clearSel();ST.pmMode='repair';refresh({force:true})},
   rel:()=>{ST.ptab='pm';clearSel();ST.pmMode='rels';refresh({force:true})},
   addrel:()=>{ST.ptab='pm';ST.pmMode=null;ST.selDim=null;ST.selCons=null;refresh({force:true});if(!selEnts().length)toast('Selecione uma ou mais entidades para ver as relações possíveis.')},
-  dark:()=>{ST.dark=!ST.dark;saveCfg();ST.R.root.classList.toggle('pe-dark',ST.dark);refresh();toast(ST.dark?'Modo escuro ligado.':'Modo escuro desligado.')},
+  dark:()=>{ST.dark=!ST.dark;saveCfg();ST.R.root.classList.toggle('pe-dark',peDark());refresh();toast(ST.dark?'Modo escuro ligado.':'Modo escuro desligado.')},
   dynmirror:()=>dynMirror(),
   showdim:()=>{ST.showDim=!ST.showDim;refresh()},dimname:()=>{ST.showNames=!ST.showNames;refresh()},showrel:()=>{ST.showRel=!ST.showRel;refresh()},
   grid:()=>{ST.showGrid=!ST.showGrid;ST.snap.grid=ST.showGrid;saveCfg();refresh();toast(ST.showGrid?`Grade de ${fmt(ST.grid)} mm visível; snap na grade ligado.`:'Grade oculta; snap na grade desligado.')},
@@ -1424,11 +1427,11 @@ function loadCfg(){let raw=null,old=null;try{raw=localStorage.getItem('pe-cfg');
   return c}
 function saveCfg(){const c=ST.cfg;if(!c)return;Object.assign(c,{grid:ST.grid,nudge:ST.nudge,step:ST.step,snapOn:ST.snapOn,snap:{...ST.snap},dark:!!ST.dark});try{localStorage.setItem('pe-cfg',JSON.stringify(c))}catch(e){}}
 function applyCfg(){const c=ST.cfg;Object.assign(ST,{grid:c.grid,nudge:c.nudge,step:c.step,snapOn:c.snapOn,snap:{...c.snap},showGrid:c.snap.grid,dark:c.dark,ang:c.ang});
-  Object.assign(ST.tp,{rtol:String(c.rtol),ftol:String(c.ftol),rmode:c.rmode});if(ST.open&&ST.R)ST.R.root.classList.toggle('pe-dark',ST.dark)}
+  Object.assign(ST.tp,{rtol:String(c.rtol),ftol:String(c.ftol),rmode:c.rmode});if(ST.open&&ST.R)ST.R.root.classList.toggle('pe-dark',peDark())}
 function setOpt(o,t){const c=ST.cfg,v=+t.value,pos=(lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
   if(o==='grid'||o==='step'||o==='nudge'){if(pos(o==='grid'?0.01:0.001,1000))ST[o]=v;else{toast('Valor fora da faixa.');t.value=ST[o]}}
   else if(o==='rtol'||o==='ftol'){if(pos(1e-4,100)){c[o]=v;ST.tp[o]=String(v)}else{toast('Tolerância entre 0,0001 e 100 mm.');t.value=c[o]}}
-  else if(o==='snapOn')ST.snapOn=t.checked;else if(o==='dark'){ST.dark=t.checked;ST.R.root.classList.toggle('pe-dark',ST.dark)}
+  else if(o==='snapOn')ST.snapOn=t.checked;else if(o==='dark'){ST.dark=t.checked;ST.R.root.classList.toggle('pe-dark',peDark())}
   else if(o==='repeat')c.repeat=t.checked;else if(o==='rmode'){if(t.value==='exact'||t.value==='max')c.rmode=ST.tp.rmode=t.value}
   else if(o==='dynMirror'){if(Object.hasOwn(DYNAX,t.value))c.dynMirror=t.value}
   else if(o==='ang'){c.ang=t.value==='rad'?'rad':'deg';saveCfg();return setAng(c.ang)}
@@ -1982,7 +1985,7 @@ async function open(o){
   let host=document.getElementById('partEditor');if(!host){host=document.createElement('div');host.id='partEditor';host.className='part-editor';document.body.appendChild(host)}
   ST.host=host;ST.prevFocus=document.activeElement;host.innerHTML=skeleton();host.hidden=false;
   ST.R={root:host.querySelector('#pe')};host.querySelectorAll('[data-r]').forEach(el=>{ST.R[el.dataset.r]=el});ST.open=true;
-  ST.R.root.classList.toggle('pe-dark',ST.dark);
+  ST.R.root.classList.toggle('pe-dark',peDark());
   bindAll();fit();refresh({force:true});setPrompt(IDLE);ST.R.root.setAttribute('tabindex','-1');try{ST.R.root.focus()}catch(e){}
   if(part.sketch==null)toast('Peça sem esboço: o contorno foi convertido em linhas livres. Use Reconhecer retas e arcos (Ferramentas) ou cote as entidades.');
   return true}

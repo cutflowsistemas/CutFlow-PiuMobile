@@ -6,6 +6,7 @@
 <title>CutFlow</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%231b2633'/%3E%3Cpath d='M32 16 40 24 32 32 24 24Z' fill='%2338bdf8'/%3E%3Cpath d='M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32' fill='none' stroke='%23f1f5f9' stroke-width='2.5' stroke-linejoin='round'/%3E%3Cg fill='%23f1f5f9'%3E%3Ccircle cx='16' cy='16' r='2.4'/%3E%3Ccircle cx='32' cy='16' r='2.4'/%3E%3Ccircle cx='16' cy='32' r='2.4'/%3E%3Ccircle cx='32' cy='32' r='2.4'/%3E%3Ccircle cx='24' cy='24' r='2.4'/%3E%3C/g%3E%3C/svg%3E">
 <meta name="theme-color" content="#101720">
+<script>try{var t=localStorage.getItem('cf-tema');if(/^(lima|ambar|rubi|violeta|esmeralda|claro)$/.test(t)){document.documentElement.dataset.tema=t;document.querySelector('meta[name=theme-color]').content={lima:'#0c0c0d',ambar:'#231a11',rubi:'#200c13',violeta:'#15102c',esmeralda:'#091c16',claro:'#ffffff'}[t]}}catch(e){}</script>
 <style>
 /* ---------- tokens ---------- */
 :root{--bg:#0b0f14;--bg2:#101720;--sf:#151d27;--sf2:#1b2633;--sf3:#243244;--ln:#283444;--ln2:#3a4a60;--fld:#0d131b;--sheet:#1b2633;
@@ -13,8 +14,21 @@
 --r:8px;--r2:6px;--r1:4px;--r3:12px;--pill:999px;
 --t-xs:11px;--t-sm:12px;--t-md:13px;--t-base:14px;--t-lg:16px;--t-xl:20px;--t-2xl:24px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;
 --rail:216px;--railmin:64px;--panel:380px;--top:56px;
---ease:cubic-bezier(.2,.8,.2,1);--s6:32px;--focus:2px solid var(--ac);--dis:.4;--motion-fast:.12s;--motion-base:.2s;--motion-slow:.28s;--sh:0 16px 40px rgba(0,0,0,.45);
+--ease:cubic-bezier(.2,.8,.2,1);--s6:32px;--focus:2px solid var(--ac);--dis:.4;--motion-fast:.12s;--motion-base:.2s;--motion-slow:.28s;--sh:0 16px 40px rgba(0,0,0,.45);--shp:rgba(0,0,0,.5);--scrim:rgba(4,8,12,.72);
 --sans:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color-scheme:dark}
+/* ---------- temas (Sistema › Tema): cada um só troca os tokens de cor; layout e animações são os mesmos ---------- */
+html[data-tema="lima"]{--bg:#000000;--bg2:#0c0c0d;--sf:#141416;--sf2:#1f1f21;--sf3:#29292c;--ln:#2b2b2e;--ln2:#3b3b40;--fld:#060607;--tx:#ffffff;--mu:#949494;--ac:#c6f91f;--alt:#d7fb62;--on:#0b0b0b;--sheet:#1f1f21}
+html[data-tema="ambar"]{--bg:#17110b;--bg2:#231a11;--sf:#2b2014;--sf2:#352719;--sf3:#3f2e1e;--ln:#41301f;--ln2:#503b26;--fld:#1d150e;--tx:#fdf3e3;--mu:#9c9488;--ac:#f59e0b;--alt:#f7b84c;--on:#0b0b0b;--sheet:#352719}
+html[data-tema="rubi"]{--bg:#14080d;--bg2:#200c13;--sf:#280f18;--sf2:#33121d;--sf3:#3d1622;--ln:#3f1623;--ln2:#4f1c2c;--fld:#1a0a10;--tx:#ffe9ef;--mu:#9c8b90;--ac:#ff3d6e;--alt:#ff7195;--on:#0b0b0b;--sheet:#33121d}
+html[data-tema="violeta"]{--bg:#0e0a1f;--bg2:#15102c;--sf:#1a1435;--sf2:#201840;--sf3:#261d4b;--ln:#281e4d;--ln2:#31265e;--fld:#120d26;--tx:#ede9fe;--mu:#8f8ba0;--ac:#a78bfa;--alt:#bca7fb;--on:#0b0b0b;--sheet:#201840}
+html[data-tema="esmeralda"]{--bg:#06140f;--bg2:#091c16;--sf:#0b221a;--sf2:#0e2920;--sf3:#103025;--ln:#113126;--ln2:#153d2f;--fld:#081812;--tx:#e6fff6;--mu:#889c95;--ac:#22d39a;--alt:#5de0b6;--on:#0b0b0b;--sheet:#0e2920}
+html[data-tema="claro"]{--bg:#f5f6f8;--bg2:#ffffff;--sf:#ffffff;--sf2:#eceff4;--sf3:#e2e6ed;--ln:#d9dee6;--ln2:#c3cad5;--fld:#ffffff;--tx:#111827;--mu:#555b66;--ac:#4f46e5;--alt:#3c38ac;--on:#ffffff;--sheet:#eceff4;--sh:0 16px 40px rgba(15,23,42,.16);--shp:rgba(15,23,42,.10);--scrim:rgba(15,23,42,.45);color-scheme:light}
+.temas{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:var(--s2)}
+.tema-c{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;text-align:left;padding:var(--s2);background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);color:var(--tx);cursor:pointer}
+.tema-c:hover{border-color:var(--ln2)}.tema-c[aria-pressed=true]{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+.tema-c.pick{animation:pop var(--motion-slow) var(--ease)}.tema-c .sw{display:flex;width:100%;height:22px;border-radius:var(--r2);overflow:hidden}.tema-c .sw i{flex:1}
+.tema-c span{font-size:var(--t-sm);font-weight:600}
+html.tema-anim,html.tema-anim *{transition:background-color .25s,border-color .25s,color .25s,fill .25s,stroke .25s!important}
 /* ---------- base ---------- */
 [hidden]{display:none!important}
 *{box-sizing:border-box;margin:0}html,body{height:100%}
@@ -53,7 +67,7 @@ body.readonly :is(#drop,#setName,#newSet,#legend .mhead>:not(.mrow),#legend .mit
 #go{padding:8px 22px;font-size:var(--t-base)}
 main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel);min-height:0}main.nopanel{grid-template-columns:minmax(0,1fr)}
 .panel,.mid{min-height:0;overflow:auto}.mid{min-width:0;scroll-margin-top:64px;display:flex;flex-direction:column}
-.panel{order:2;background:var(--bg2);border-left:1px solid var(--ln);box-shadow:-12px 0 24px -16px rgba(0,0,0,.5);padding:var(--s4);display:flex;flex-direction:column;gap:var(--s5)}main.nopanel .panel{display:none}
+.panel{order:2;background:var(--bg2);border-left:1px solid var(--ln);box-shadow:-12px 0 24px -16px var(--shp);padding:var(--s4);display:flex;flex-direction:column;gap:var(--s5)}main.nopanel .panel{display:none}
 .sec{display:flex;flex-direction:column;gap:var(--s3);min-width:0;flex:0 0 auto}
 .sh{display:flex;align-items:center;gap:var(--s2);min-height:28px}.sh .ic{color:var(--ac)}
 .sh h2{font-size:var(--t-lg);font-weight:650;letter-spacing:-.01em}
@@ -72,7 +86,7 @@ button,select,input{font:inherit;font-variant-numeric:inherit;color:inherit}
 button{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);background:var(--sf2);border:1px solid var(--ln);border-radius:var(--r2);padding:7px 12px;cursor:pointer;font-weight:500;touch-action:manipulation;transition:background-color var(--motion-fast),border-color var(--motion-fast),color var(--motion-fast),transform var(--motion-fast)}
 button:hover:not(:disabled){background:var(--sf3);border-color:var(--ln2)}button:active:not(:disabled){transform:scale(.97)}
 button.pri{background:var(--ac);border-color:var(--ac);color:var(--on);font-weight:650}
-button.pri:hover:not(:disabled){background:#7dd3fc;border-color:#7dd3fc}button:disabled{opacity:var(--dis);cursor:not-allowed}
+button.pri:hover:not(:disabled){background:color-mix(in srgb,var(--ac),var(--tx) 30%);border-color:color-mix(in srgb,var(--ac),var(--tx) 30%)}button:disabled{opacity:var(--dis);cursor:not-allowed}
 /* botão discreto: ações de linha e de navegação */
 button.ghost{background:transparent;border-color:transparent}button.ghost:hover:not(:disabled){background:var(--sf2);border-color:transparent}
 /* destaque breve do item recém-salvo (só opacidade) */
@@ -105,7 +119,7 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .sw{display:inline-block;width:10px;height:10px;border-radius:var(--r1);margin-right:7px;flex:0 0 auto}
 .tag{display:inline-block;font-size:var(--t-sm);font-weight:500;line-height:1.55;padding:0 7px;border-radius:var(--pill);background:var(--sf2);border:1px solid var(--ln);color:var(--mu);margin-left:6px}
 .tag.pend{color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent);border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
-.tag.inf{color:#a5b4fc;background:color-mix(in srgb,var(--alt) 14%,transparent);border-color:color-mix(in srgb,var(--alt) 40%,transparent)}
+.tag.inf{color:var(--alt);background:color-mix(in srgb,var(--alt) 14%,transparent);border-color:color-mix(in srgb,var(--alt) 40%,transparent)}
 /* ---------- cartões do painel: peças, modelos, chapas, presets ---------- */
 .parts{display:flex;flex-direction:column;gap:var(--s2)}
 .grp,.setcard,.pair{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r)}
@@ -180,7 +194,7 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .tray.drop{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 8%,var(--bg));cursor:pointer}
 .tray-list{display:flex;flex-wrap:wrap;gap:6px;width:100%}.tray-it{display:flex;align-items:center;gap:6px;padding:4px 8px;max-width:200px}.tray-it svg{width:34px;height:24px;flex:none}.tray-it span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.manual .tray-it{cursor:grab}.tray-it.on{outline:2px solid var(--ac);opacity:.5}
 .manual .cv svg{touch-action:none;user-select:none}.manual .cv svg path.pc{cursor:grab}.manual .carrying~.sheetbox .cv svg{cursor:grabbing}.manual .carrying~.sheetbox .cv svg path.pc{cursor:inherit}
-.cv svg path.pc.fix{stroke:#ffd166;stroke-width:2.5;stroke-dasharray:6 4}.cv svg path.pc.sel{stroke:#fff;stroke-width:2.5;fill-opacity:1}.cv svg path.pc.bad{fill:#e5484d;fill-opacity:.9}
+.cv svg path.pc.fix{stroke:#ffd166;stroke-width:2.5;stroke-dasharray:6 4}.cv svg path.pc.sel{stroke:var(--tx);stroke-width:2.5;fill-opacity:1}.cv svg path.pc.bad{fill:#e5484d;fill-opacity:.9}
 .panning,.panning *{cursor:grabbing!important}
 .cv svg path.pc.held{fill-opacity:.18;stroke-dasharray:4 4}
 .cv svg path.carry{pointer-events:none;fill-opacity:.75;stroke:var(--ok);stroke-width:2.5;stroke-dasharray:8 4}.cv svg path.carry.bad{fill:#e5484d;fill-opacity:.85;stroke:#e5484d}
@@ -192,7 +206,7 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 /* ---------- modais, tabela de revisão, relatório e avisos ---------- */
 #staleMsg[hidden]{display:none}/* aviso fixo de produto alterado depois do envio: a linha de status do encaixe não o apaga */
 .part-editor{position:fixed;inset:0;z-index:35;background:var(--bg);overflow:hidden}.part-editor[hidden]{display:none}/* Editor de Peças: abaixo dos modais (40) e do aviso (60) */
-.modal{position:fixed;inset:0;z-index:40;background:rgba(4,8,12,.72);display:grid;place-items:center;padding:16px;overscroll-behavior:contain;animation:fade var(--motion-base)}.modal[hidden]{display:none}
+.modal{position:fixed;inset:0;z-index:40;background:var(--scrim);display:grid;place-items:center;padding:16px;overscroll-behavior:contain;animation:fade var(--motion-base)}.modal[hidden]{display:none}
 .modal .box{width:min(980px,100%);max-height:min(92vh,980px);overflow:auto;overscroll-behavior:contain;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s5);display:flex;flex-direction:column;gap:var(--s4);box-shadow:var(--sh);animation:pop var(--motion-base) var(--ease)}
 .modal .box.ask{width:min(480px,100%)}.modal .box.sm{width:min(460px,100%)}
 .modal-hd{display:flex;justify-content:space-between;align-items:center;gap:8px}.modal h2{font-size:var(--t-xl);font-weight:650;letter-spacing:-.01em;text-wrap:balance}
@@ -682,6 +696,9 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <div class="msg">Os presets ficam gravados no servidor, na pasta data/.</div><div class="msg" id="pmsg"></div>
   </div></section>
   <section class="sec" data-view="sistema" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-sys"/></svg><h2>Sistema</h2></header><div class="body">
+    <div class="net" id="tema"><header class="sh"><h2>Tema</h2></header>
+      <div class="msg">Muda as cores do sistema e dos módulos neste computador. O layout continua o mesmo.</div>
+      <div class="temas" id="temaGrid" role="group" aria-label="Tema de cores"></div></div>
     <div class="net" id="net" hidden><header class="sh"><h2>Acesso pela rede</h2></header>
       <label class="f chk"><input type="checkbox" id="netOn"> Outros computadores e celulares do mesmo Wi-Fi podem usar o programa, com PIN</label>
       <div class="net-info net-pin" id="netPins" hidden>

@@ -387,3 +387,6 @@
 #pe .pe-kt td:last-child{white-space:nowrap;text-align:right}
 #pe .pe-kcap{min-width:64px;padding:1px 6px!important;border:1px solid var(--pe-line)!important;border-radius:3px!important;background:var(--pe-chrome2)!important;font-family:var(--pe-num)}
 #pe .pe-kcap.pe-on{background:var(--pe-c-cfe2fa)!important;border-color:var(--pe-c-7fb0ea)!important}
+/* tema do CutFlow ativo (Sistema › Tema): fundo, painéis, linhas e acento vêm dos tokens do app; cores de desenho ficam */
+html[data-tema] #pe{--pe-accent:var(--ac);--pe-hl:var(--ac)}
+html[data-tema] #pe.pe-dark{--pe-page:var(--bg);--pe-chrome:var(--bg2);--pe-chrome2:var(--bg);--pe-panel:var(--sf);--pe-line:var(--ln);--pe-line2:var(--sf2);--pe-sel:color-mix(in srgb,var(--ac) 22%,var(--bg));--pe-ib:var(--ac)}

@@ -270,6 +270,23 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      const fa=w.eval('fingerprint')({job:'j',preset:{},opt:{},rulesText:'',totals:{},legend:[],groups:[]});$('#pdfOutline').checked=false;
      ok(fa!==w.eval('fingerprint')({job:'j',preset:{},opt:{},rulesText:'',totals:{},legend:[],groups:[]}),'a opção entra no fingerprint do PDF');
      w.document.createElement=real;$('#pdfLw').value='5';$('#pdfOutline').dispatchEvent(new w.Event('change'))}
+    // temas de cor (Sistema › Tema): aplicar, persistir, voltar ao padrão, ignorar valor inválido; contraste de cada tema
+    {const sv=w.eval('showView'),html=w.document.documentElement,grid=()=>[...w.document.querySelectorAll('#temaGrid [data-tema-id]')];
+     sv('sistema');const T=w.eval('TEMAS');
+     ok(grid().length===T.length&&T.length===7&&grid().filter(b=>b.getAttribute('aria-pressed')==='true').length===1,'aba Sistema lista Padrão + 6 temas, um marcado');
+     const pick=id=>{grid().find(b=>b.dataset.temaId===id).click()};
+     pick('lima');ok(html.dataset.tema==='lima'&&w.localStorage.getItem('cf-tema')==='lima'&&grid().find(b=>b.dataset.temaId==='lima').getAttribute('aria-pressed')==='true','tema Lima aplicado e guardado');
+     ok(w.document.querySelector('meta[name=theme-color]').content==='#0c0c0d','theme-color acompanha o tema');
+     pick('');ok(!html.dataset.tema&&w.localStorage.getItem('cf-tema')===null,'Padrão remove o atributo e o valor guardado');
+     html.dataset.tema='invalido';ok(w.eval('temaAtual')()==='','tema inválido é tratado como Padrão');delete html.dataset.tema;
+     let ev=0;w.document.addEventListener('cf-tema',()=>ev++);pick('claro');ok(ev===1,'troca de tema avisa os módulos (cf-tema)');pick('');
+     const src=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'),h2=c=>[1,3,5].map(i=>parseInt(c.substr(i,2),16)),
+       Lm=c=>{const r=h2(c).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*r[0]+.7152*r[1]+.0722*r[2]},
+       cr=(a,b)=>{const x=Lm(a),y=Lm(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+     for(const t of T.filter(x=>x.id)){const m=src.match(new RegExp('html\\[data-tema="'+t.id+'"\\]\\{([^}]*)\\}')),v={};
+       ok(!!m,'tokens do tema '+t.id+' existem em index.html');if(!m)continue;m[1].split(';').forEach(p=>{const i=p.indexOf(':');if(i>0)v[p.slice(0,i).replace('--','')]=p.slice(i+1)});
+       ok(v.bg===t.cores[0]&&v.ac===t.cores[2]&&v.tx===t.cores[3],t.id+': cores do cartão batem com os tokens');
+       ok(cr(v.tx,v.bg)>=7&&cr(v.mu,v.bg)>=4.5&&cr(v.mu,v.sf)>=4.5&&cr(v.on,v.ac)>=4.5&&cr(v.ac,v.bg)>=3&&cr(v.ac,v.sf)>=3,t.id+': contraste do texto, texto suave e acento')}}
     // CDR: o navegador manda para /api/cdr e lê o DXF de volta (aqui, a saída real do conversor para tests/fixtures/amostra.cdr)
     {const cdrDxf=fs.readFileSync(path.join(__dirname,'fixtures','amostra_cdr.dxf'),'utf8'),real=w.fetch,sent=[];
      w.fetch=(u,o)=>{if(u==='/api/cdr'){sent.push(o);return Promise.resolve(new Response(cdrDxf))}return real(u,o)};

@@ -20,6 +20,12 @@ main[data-view="demandas"] .viewbar,main[data-view="demandas"] .runbar,main[data
   --dm-s-new:#6C8BFF;--dm-s-prog:#22C08B;--dm-s-pause:#E0A63A;--dm-s-late:#EF5B67;--dm-s-done:#9B7BF2;--dm-s-canc:#8591AD;
   --dm-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 22px rgba(0,0,0,.25);color-scheme:dark
 }
+/* tema do CutFlow ativo (Sistema › Tema): superfícies, texto e acento vêm dos tokens do app; as cores de status do tema claro/escuro ficam */
+#dmboard[data-app-tema]{
+  --dm-bg:var(--bg);--dm-surface:var(--sf);--dm-surface2:var(--sf2);--dm-ink:var(--tx);--dm-muted:var(--mu);--dm-line:var(--ln);
+  --dm-brand:var(--ac);--dm-brand-ink:var(--on);--dm-track:var(--bg2);
+  --dm-shadow:0 1px 2px color-mix(in srgb,var(--bg) 40%,transparent),0 8px 22px color-mix(in srgb,var(--bg) 45%,transparent)
+}
 /* base: neutraliza o estilo global do CutFlow (button/input/select e *{margin:0}) dentro do módulo */
 #dmboard *,#dmboard *::before,#dmboard *::after{box-sizing:border-box}
 #dmboard [hidden]{display:none!important}

@@ -2010,7 +2010,7 @@ function showView(v,toggle){
   if(v==='encaixe'&&changed)checkProdStale();
   if(bd&&changed){bd.classList.add('enter');clearTimeout(bd._t);bd._t=setTimeout(()=>bd.classList.remove('enter'),900)}
   if(v==='presets')prefillPreset();
-  if(v==='sistema'){loadNet();loadMaq()}
+  if(v==='sistema'){renderTemas();loadNet();loadMaq()}
   if(NestLocal.views[v])NestLocal.views[v].open();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
   mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same&&!SO_PAINEL.includes(v));
@@ -2026,6 +2026,27 @@ $('.rail').addEventListener('click',e=>{const b=e.target.closest('.nav[data-view
   const back=(b.dataset.view==='produtos'&&!!PR.id)||(b.dataset.view==='planejamento'&&!!PL.id);
   if(b.dataset.view==='produtos'&&PR.id)openProduct(null).catch(x=>toast(x.message,'bad'));
   if(b.dataset.view==='planejamento'&&PL.id){PL.id=null;renderPlan()}
+/* Temas de cor (Sistema › Tema): só trocam os tokens de cor em index.html (html[data-tema]); guardado por navegador em localStorage. cores = fundo, tom, acento, texto. */
+const TEMAS=[
+  {id:'',nome:'Padrão',cores:['#0b0f14','#283444','#38bdf8','#f1f5f9'],bar:'#101720'},
+  {id:'lima',nome:'Lima',cores:['#000000','#66666e','#c6f91f','#ffffff'],bar:'#0c0c0d'},
+  {id:'ambar',nome:'Âmbar',cores:['#17110b','#7a5a3a','#f59e0b','#fdf3e3'],bar:'#231a11'},
+  {id:'rubi',nome:'Rubi',cores:['#14080d','#7a2a42','#ff3d6e','#ffe9ef'],bar:'#200c13'},
+  {id:'violeta',nome:'Violeta',cores:['#0e0a1f','#4b3a8c','#a78bfa','#ede9fe'],bar:'#15102c'},
+  {id:'esmeralda',nome:'Esmeralda',cores:['#06140f','#1f5a46','#22d39a','#e6fff6'],bar:'#091c16'},
+  {id:'claro',nome:'Claro',cores:['#f5f6f8','#cdd3dc','#4f46e5','#111827'],bar:'#ffffff'}];
+const temaAtual=()=>{const t=document.documentElement.dataset.tema||'';return TEMAS.some(x=>x.id===t)?t:''};
+function aplicarTema(id){
+  const t=TEMAS.find(x=>x.id===id)||TEMAS[0],el=document.documentElement;
+  const anim=!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
+  if(anim){el.classList.add('tema-anim');clearTimeout(el._ta);el._ta=setTimeout(()=>el.classList.remove('tema-anim'),400)}
+  if(t.id)el.dataset.tema=t.id;else delete el.dataset.tema;
+  try{t.id?localStorage.setItem('cf-tema',t.id):localStorage.removeItem('cf-tema')}catch(e){}
+  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.bar;
+  document.dispatchEvent(new CustomEvent('cf-tema',{detail:t.id}));renderTemas(true)}
+function renderTemas(pick){const g=$('#temaGrid');if(!g)return;const cur=temaAtual();
+  g.innerHTML=TEMAS.map(t=>`<button type="button" class="tema-c${pick&&t.id===cur?' pick':''}" data-tema-id="${t.id}" aria-pressed="${t.id===cur}"><div class="sw">${t.cores.map(c=>`<i style="background:${c}"></i>`).join('')}</div><span>${esc(t.nome)}</span></button>`).join('')}
+$('#temaGrid').addEventListener('click',e=>{const b=e.target.closest('[data-tema-id]');if(b)aplicarTema(b.dataset.temaId)});
   showView(b.dataset.view,!back)});   // voltando para a lista: não recolhe o painel
 $('#go').addEventListener('click',()=>{if(['pecas','produtos','planejamento'].includes(mainEl.dataset.view))showView('encaixe')},true);
 $('#panelToggle').onclick=()=>showView(mainEl.dataset.view,true);

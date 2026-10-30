@@ -1276,7 +1276,19 @@ const SKELETON = '<div class="dm-scroll" id="dm-scroll"><div class="dm-wrap">'
   const main = document.querySelector('main');
   root = document.createElement('section');
   root.className = 'board'; root.id = 'dmboard'; root.setAttribute('aria-label', 'Demandas');
-  root.dataset.theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  // com tema do CutFlow ativo (Sistema › Tema) o quadro segue o tema do app; sem tema, segue o sistema operacional
+  const dmTheme = () => {
+    const t = document.documentElement.dataset.tema;
+    if(t) return t === 'claro' ? 'light' : 'dark';
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  };
+  const dmApply = () => {
+    root.dataset.theme = dmTheme();
+    const t = document.documentElement.dataset.tema;
+    if(t) root.dataset.appTema = t; else delete root.dataset.appTema;
+  };
+  dmApply();
+  document.addEventListener('cf-tema', dmApply);
   root.innerHTML = SKELETON;
   const plan = document.getElementById('planboard');
   if(plan && plan.parentNode) plan.parentNode.insertBefore(root, plan);
