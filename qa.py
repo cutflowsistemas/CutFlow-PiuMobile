@@ -164,7 +164,7 @@ def _js() -> tuple:
     node = shutil.which("node")
     if not node:
         return 1, ["js: node não encontrado"]
-    arquivos = [ROOT / "app.js", *sorted((ROOT / "desktop").glob("*.js")), *sorted((ROOT / "editor").glob("*.js")),
+    arquivos = [ROOT / "app.js", ROOT / "geomopt.js", ROOT / "geomopt.worker.js", *sorted((ROOT / "desktop").glob("*.js")), *sorted((ROOT / "editor").glob("*.js")),
                 *[f for m in modulos() for f in sorted(m.glob("*.js"))]]
     linhas = []
     for f in arquivos:
@@ -176,7 +176,7 @@ def _js() -> tuple:
     linhas.append("js: sintaxe de %d arquivos %s" % (len(arquivos), "OK" if not erro else "com erro"))
     tem_jsdom = subprocess.call([node, "-e", "require.resolve('jsdom')"], cwd=ROOT,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
-    checks = ["tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
+    checks = ["tests/geomopt_check.js", "tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
                                            "tests/editor_e2e.js", "tests/producao_check.js",
                                            "tests/modulos_locais_check.js",
                                            "tests/demandas_check.js"] if tem_jsdom else [])
@@ -577,6 +577,74 @@ def cmd_mutate(a) -> int:
     return 0 if total_ok else 1
 
 
+# ---------- mutação de JS (geomopt.js): o `mutate` acima só enxerga Python ----------
+JS_ALVOS = {"geomopt.js": "tests/geomopt_check.js"}
+_JS_TROCAS = [(r"<=", "<"), (r"(?<![<=!>])<(?![<=])", "<="), (r">=", ">"), (r"(?<![-=>])>(?![>=])", ">="), (r"===", "!=="),
+              (r"!==", "==="), (r"&&", "||"), (r"\|\|", "&&"), (r"(?<=\s)\+(?=\s)", "-"), (r"(?<=\s)-(?=\s)", "+"),
+              (r"(?<=\s)\*(?=\s)", "/"), (r"\btrue\b", "false"), (r"\bfalse\b", "true"), (r"Math\.max", "Math.min"),
+              (r"Math\.min", "Math.max"), (r"\.some\(", ".every("), (r"\.every\(", ".some(")]
+
+
+def _js_mutantes(texto: str):
+    """(linha 1-based, trecho antes, linha mutada). Só código: pula comentários de linha e o que vem depois de ' // '."""
+    for n, ln in enumerate(texto.splitlines(), 1):
+        if ln.lstrip().startswith(("//", "/*", "*", "import ", "export const DEFAULTS")):
+            continue
+        cod = ln.split("   // ")[0].split(" // ")[0]
+        resto = ln[len(cod):]
+        for rx, nov in _JS_TROCAS:
+            for m in re.finditer(rx, cod):
+                yield n, m.group(0), cod[:m.start()] + nov + cod[m.end():] + resto
+
+
+def _js_um(alvo: str, teste: str, n: int, antes: str, linha: str, texto: str):
+    linhas = texto.splitlines(keepends=True)
+    linhas[n - 1] = linha + ("\n" if linhas[n - 1].endswith("\n") else "")
+    with tempfile.TemporaryDirectory(prefix="mutjs-") as d:
+        (Path(d) / "tests").mkdir()
+        (Path(d) / alvo).write_text("".join(linhas), encoding="utf-8")
+        shutil.copy(ROOT / teste, Path(d) / teste)
+        try:
+            p = subprocess.run([shutil.which("node"), teste], cwd=d, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=120)
+        except subprocess.TimeoutExpired:
+            return n, antes, True
+        return n, antes, p.returncode != 0 or "FAIL" in p.stdout
+
+
+def cmd_mutate_js(a) -> int:
+    """Mutação dos módulos JS de JS_ALVOS: cada mutante roda o teste do módulo numa cópia; vivo = o teste não percebeu."""
+    alvos = [x for x in (a.arquivos or JS_ALVOS) if x in JS_ALVOS]
+    if not alvos or not shutil.which("node"):
+        print("mutate-js: sem alvo (use um de %s) ou sem node" % ", ".join(JS_ALVOS))
+        return 1
+    OUT.mkdir(exist_ok=True)
+    res, vivos_total = {}, 0
+    for alvo in alvos:
+        texto = (ROOT / alvo).read_text(encoding="utf-8")
+        ms = list(_js_mutantes(texto))
+        with cf.ThreadPoolExecutor(a.j) as ex:
+            out = list(ex.map(lambda m: _js_um(alvo, JS_ALVOS[alvo], m[0], m[1], m[2], texto), ms))
+        vivos = [(n, antes) for n, antes, morto in out if not morto]
+        vivos_total += len(vivos)
+        res[alvo] = {"mutantes": len(out), "mortos": len(out) - len(vivos), "vivos": [{"linha": n, "trecho": t} for n, t in vivos]}
+        print("%s: %d mutantes, %d mortos, %d vivos (%.1f%%)" % (alvo, len(out), len(out) - len(vivos), len(vivos),
+                                                               100 * (len(out) - len(vivos)) / max(1, len(out))))
+        for n, t in vivos:
+            print("  vivo: linha %d  %r  %s" % (n, t, texto.splitlines()[n - 1].strip()[:110]))
+    (OUT / "mutacao-js.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 0
+
+
+def cmd_bench_geomopt(_a) -> int:
+    """Linha de base da importação e custo do otimizador (geomopt.js): pequeno, médio e pesado."""
+    node = shutil.which("node")
+    if not node:
+        print("bench-geomopt: node não encontrado")
+        return 1
+    return subprocess.call([node, "tests/bench_import.js"], cwd=ROOT)
+
+
 def cmd_all(a) -> int:
     """lint, depois js e motor (em segundo plano) junto com a cobertura, que já roda todos os testes uma vez só."""
     lint = cmd_lint(a)
@@ -592,7 +660,7 @@ def cmd_all(a) -> int:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # console do Windows em cp1252
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["unit", "js", "lint", "cover", "mutate", "all"])
+    ap.add_argument("cmd", choices=["unit", "js", "lint", "cover", "mutate", "mutate-js", "bench-geomopt", "all"])
     ap.add_argument("arquivos", nargs="*", help="mutate: arquivos do escopo crítico (padrão: o que mudou desde o último commit)")
     ap.add_argument("-j", type=int, default=max(1, (os.cpu_count() or 2) - 1), help="processos em paralelo (testes e mutação)")
     ap.add_argument("--funcoes", type=lambda s: [x for x in s.split(",") if x.strip()], default=None,
@@ -601,7 +669,8 @@ def main() -> int:
     ap.add_argument("--sem-cache", action="store_true", help="mutate: ignora .qa/mutacao-cache.json")
     ap.add_argument("--estrito", action="store_true", help="cover: falha se o escopo crítico ficar abaixo da meta")
     a = ap.parse_args()
-    return {"unit": cmd_unit, "js": cmd_js, "lint": cmd_lint, "cover": cmd_cover, "mutate": cmd_mutate, "all": cmd_all}[a.cmd](a)
+    return {"unit": cmd_unit, "js": cmd_js, "lint": cmd_lint, "cover": cmd_cover, "mutate": cmd_mutate, "mutate-js": cmd_mutate_js,
+            "bench-geomopt": cmd_bench_geomopt, "all": cmd_all}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -232,6 +232,29 @@ async function openProject(id){
 /* ---------- importação em lote com revisão ---------- */
 const sha256=async buf=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const thFromName=n=>{const m=n.match(/(\d+(?:[.,]\d+)?)\s*mm/i);return m?+m[1].replace(',','.'):null};
+/* ---------- otimização de geometria (Modo 1, sem perda; geomopt.js) ----------
+   Roda num Worker enquanto o usuário revisa a importação; ao confirmar, as peças recebem os anéis otimizados. Sem Worker, com falha ou
+   fora do prazo, a peça segue com a geometria original e a revisão informa o motivo. Desligar: localStorage 'nest-geomopt' = 'off'. */
+const GO_KEY='nest-geomopt',GO_MS=5500;
+const goOn=()=>{try{return localStorage.getItem(GO_KEY)!=='off'}catch(e){return true}};
+function goRun(parts){return new Promise(res=>{
+  let w,done=false,to;
+  const end=r=>{if(done)return;done=true;clearTimeout(to);try{w&&w.terminate()}catch(e){}res(r)};
+  to=setTimeout(()=>end({err:'tempo esgotado'}),GO_MS);
+  try{w=new Worker('/geomopt.worker.js',{type:'module'})}catch(e){return end({err:'Worker indisponível'+(e&&e.message?' ('+e.message+')':'')})}
+  w.onmessage=e=>end(e.data||{err:'resposta vazia'});w.onerror=()=>end({err:'o otimizador não carregou'});
+  try{w.postMessage({parts:parts.map(p=>({rings:p.rings,at:p.at})),cfg:{mode:1}})}catch(e){end({err:'falha ao enviar as peças'})}})}
+function goNote(row){const r=row.goRes;if(!r)return;let t='';
+  if(r.err)t='otimizador de geometria indisponível ('+r.err+'): peças com a geometria original';
+  else{const p=r.report,why=[...new Set(p.reverted.map(x=>x.reason))].join('; ');
+    if(p.changed)t=`geometria otimizada: ${p.before} → ${p.after} nós (−${String(p.pct).replace('.',',')}%) · desvio máx. ${p.maxDev.toFixed(6).replace('.',',')} mm`+(p.reverted.length?` · ${p.reverted.length} peça(s) mantida(s) como no arquivo (${why})`:'');
+    else if(p.reverted.length)t=`geometria mantida como no arquivo em ${p.reverted.length} peça(s) (${why})`}
+  if(t)row.warn.push(t);
+  if(IMP&&IMP.rows.includes(row)&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#impBody')))impRender()}
+async function goApply(rows){for(const r of rows){if(!r.go)continue;const res=await r.go;r.go=null;
+  if(!res||res.err||!res.parts||res.parts.length!==r.parts.length)continue;
+  res.parts.forEach((q,i)=>{if(res.report.parts[i].status==='otimizada')r.parts[i].rings=q.rings});
+  const p=res.report;if(p.changed)hist('geomopt',{file:r.name,before:p.before,after:p.after,pct:p.pct,maxDev:p.maxDev,reverted:p.reverted.length,ms:p.ms})}}
 async function analyze(f){
   const ext=f.name.split('.').pop().toLowerCase(),row={f,name:f.name,ext,size:f.size,include:true,warn:[],parts:[],err:'',model:'',dup:'',contours:0,unitKnown:true};
   try{
@@ -250,6 +273,7 @@ async function analyze(f){
     if(r.skipped)row.warn.push(r.skipped+' texto(s)/cota(s) ignorado(s)');
     if(!row.unitKnown)row.warn.push('unidade ausente no arquivo: assumido mm');
     if(!row.parts.length)row.err='nenhuma peça fechada encontrada';
+    if(!row.err&&row.parts.length&&goOn())row.go=goRun(row.parts).then(r=>{row.goRes=r;goNote(row);return r});
   }catch(e){row.err=e.message||String(e)}
   const th=thFromName(f.name);
   row.mat=$('#defMat').value||'Material';row.matSrc='padrão';
@@ -320,6 +344,7 @@ $('#impOk').onclick=async()=>{
   const part=use.filter(r=>r.geo);
   if(part.length&&!await ask('Parte do desenho não foi lida e as peças podem sair incompletas (sem um furo ou um contorno):\n'+part.map(r=>'• '+r.name+': '+r.geo).join('\n')+'\n\nNo CAD, exploda os blocos (INSERT) antes de exportar o DXF. Importar mesmo assim?','Importar mesmo assim',true))return;
   if(!IMP)return;
+  await goApply(use);if(!IMP)return;
   if(IMP_TARGET==='product'){prodCommit(use,part);return}
   const done=[];
   for(const r of use){const id=nid('f'),before=S.parts.length,grupos=sepGrupos(r);
@@ -2015,6 +2040,27 @@ function operTabs(telas){
 /* ---------- interface: navegação, painel e zoom (só aparência; não toca em dados nem no encaixe) ---------- */
 const mainEl=$('main'),appEl=$('#app');
 function kickView(){mainEl.classList.remove('view-in');void mainEl.offsetWidth;mainEl.classList.add('view-in');clearTimeout(mainEl._vin);mainEl._vin=setTimeout(()=>mainEl.classList.remove('view-in'),280)}
+/* Temas de cor (Sistema › Tema): só trocam os tokens de cor em index.html (html[data-tema]); guardado por navegador em localStorage. cores = fundo, tom, acento, texto. */
+const TEMAS=[
+  {id:'',nome:'Padrão',cores:['#0b0f14','#283444','#38bdf8','#f1f5f9'],bar:'#101720'},
+  {id:'lima',nome:'Lima',cores:['#000000','#66666e','#c6f91f','#ffffff'],bar:'#0c0c0d'},
+  {id:'ambar',nome:'Âmbar',cores:['#17110b','#7a5a3a','#f59e0b','#fdf3e3'],bar:'#231a11'},
+  {id:'rubi',nome:'Rubi',cores:['#14080d','#7a2a42','#ff3d6e','#ffe9ef'],bar:'#200c13'},
+  {id:'violeta',nome:'Violeta',cores:['#0e0a1f','#4b3a8c','#a78bfa','#ede9fe'],bar:'#15102c'},
+  {id:'esmeralda',nome:'Esmeralda',cores:['#06140f','#1f5a46','#22d39a','#e6fff6'],bar:'#091c16'},
+  {id:'claro',nome:'Claro',cores:['#f5f6f8','#cdd3dc','#4f46e5','#111827'],bar:'#ffffff'}];
+const temaAtual=()=>{const t=document.documentElement.dataset.tema||'';return TEMAS.some(x=>x.id===t)?t:''};
+function aplicarTema(id){
+  const t=TEMAS.find(x=>x.id===id)||TEMAS[0],el=document.documentElement;
+  const anim=!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
+  if(anim){el.classList.add('tema-anim');clearTimeout(el._ta);el._ta=setTimeout(()=>el.classList.remove('tema-anim'),400)}
+  if(t.id)el.dataset.tema=t.id;else delete el.dataset.tema;
+  try{t.id?localStorage.setItem('cf-tema',t.id):localStorage.removeItem('cf-tema')}catch(e){}
+  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.bar;
+  document.dispatchEvent(new CustomEvent('cf-tema',{detail:t.id}));renderTemas(true)}
+function renderTemas(pick){const g=$('#temaGrid');if(!g)return;const cur=temaAtual();
+  g.innerHTML=TEMAS.map(t=>`<button type="button" class="tema-c${pick&&t.id===cur?' pick':''}" data-tema-id="${t.id}" aria-pressed="${t.id===cur}"><div class="sw">${t.cores.map(c=>`<i style="background:${c}"></i>`).join('')}</div><span>${esc(t.nome)}</span></button>`).join('')}
+$('#temaGrid').addEventListener('click',e=>{const b=e.target.closest('[data-tema-id]');if(b)aplicarTema(b.dataset.temaId)});
 const SO_PAINEL=['export','presets','sistema'];   // telas sem visualizador: o painel é a tela, não recolhe
 function showView(v,toggle){
   const changed=mainEl.dataset.view!==v;
@@ -2040,27 +2086,6 @@ $('.rail').addEventListener('click',e=>{const b=e.target.closest('.nav[data-view
   const back=(b.dataset.view==='produtos'&&!!PR.id)||(b.dataset.view==='planejamento'&&!!PL.id);
   if(b.dataset.view==='produtos'&&PR.id)openProduct(null).catch(x=>toast(x.message,'bad'));
   if(b.dataset.view==='planejamento'&&PL.id){PL.id=null;renderPlan()}
-/* Temas de cor (Sistema › Tema): só trocam os tokens de cor em index.html (html[data-tema]); guardado por navegador em localStorage. cores = fundo, tom, acento, texto. */
-const TEMAS=[
-  {id:'',nome:'Padrão',cores:['#0b0f14','#283444','#38bdf8','#f1f5f9'],bar:'#101720'},
-  {id:'lima',nome:'Lima',cores:['#000000','#66666e','#c6f91f','#ffffff'],bar:'#0c0c0d'},
-  {id:'ambar',nome:'Âmbar',cores:['#17110b','#7a5a3a','#f59e0b','#fdf3e3'],bar:'#231a11'},
-  {id:'rubi',nome:'Rubi',cores:['#14080d','#7a2a42','#ff3d6e','#ffe9ef'],bar:'#200c13'},
-  {id:'violeta',nome:'Violeta',cores:['#0e0a1f','#4b3a8c','#a78bfa','#ede9fe'],bar:'#15102c'},
-  {id:'esmeralda',nome:'Esmeralda',cores:['#06140f','#1f5a46','#22d39a','#e6fff6'],bar:'#091c16'},
-  {id:'claro',nome:'Claro',cores:['#f5f6f8','#cdd3dc','#4f46e5','#111827'],bar:'#ffffff'}];
-const temaAtual=()=>{const t=document.documentElement.dataset.tema||'';return TEMAS.some(x=>x.id===t)?t:''};
-function aplicarTema(id){
-  const t=TEMAS.find(x=>x.id===id)||TEMAS[0],el=document.documentElement;
-  const anim=!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches);
-  if(anim){el.classList.add('tema-anim');clearTimeout(el._ta);el._ta=setTimeout(()=>el.classList.remove('tema-anim'),400)}
-  if(t.id)el.dataset.tema=t.id;else delete el.dataset.tema;
-  try{t.id?localStorage.setItem('cf-tema',t.id):localStorage.removeItem('cf-tema')}catch(e){}
-  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.bar;
-  document.dispatchEvent(new CustomEvent('cf-tema',{detail:t.id}));renderTemas(true)}
-function renderTemas(pick){const g=$('#temaGrid');if(!g)return;const cur=temaAtual();
-  g.innerHTML=TEMAS.map(t=>`<button type="button" class="tema-c${pick&&t.id===cur?' pick':''}" data-tema-id="${t.id}" aria-pressed="${t.id===cur}"><div class="sw">${t.cores.map(c=>`<i style="background:${c}"></i>`).join('')}</div><span>${esc(t.nome)}</span></button>`).join('')}
-$('#temaGrid').addEventListener('click',e=>{const b=e.target.closest('[data-tema-id]');if(b)aplicarTema(b.dataset.temaId)});
   showView(b.dataset.view,!back)});   // voltando para a lista: não recolhe o painel
 $('#go').addEventListener('click',()=>{if(['pecas','produtos','planejamento'].includes(mainEl.dataset.view))showView('encaixe')},true);
 $('#panelToggle').onclick=()=>showView(mainEl.dataset.view,true);
@@ -2353,6 +2378,14 @@ function detailLines(m){return detailRaw(m).flatMap(s=>wrapText(s,8,CW))}
 function sumVals(m){const t=m.totals,st=simpleStats(t.occ,t.sheetArea);return [['ÁREA DE CHAPA UTILIZADA',st.occ+' de '+m2txt(t.sheetArea),'blue'],['APROVEITAMENTO',st.util,'green'],['REFUGO',st.ref,'orange']]}
 function cardVals(o){const st=simpleStats(o.occ,o.area);return [['USADO',st.occ,'blue'],['APROVEITAMENTO',st.util,'green'],['REFUGO',st.ref,'orange']]}
 function statHtml(vals){return `<div class="rmap-stats">${vals.map(([lab,val,k])=>`<div class="rs rs-${k}"><small>${esc(lab)}</small><b title="${esc(val)}">${esc(val)}</b></div>`).join('')}</div>`}
+/* Páginas do relatório: a mesma divisão na prévia e no PDF (chapas por folha = pdfPer). Cada página é a lista de posições em m.order. */
+function pageModel(m,full){const per=pdfPer(),n=m.order.length,pages=[];
+  for(let i=0;i<n||i===0;i+=per){const ix=[];for(let k=i;k<Math.min(i+per,n);k++)ix.push(k);pages.push(ix)}
+  return{per,extra:full?detailLines(m):[],pages}}
+const pvFs=n=>n>4?7:n>2?8:10;
+function pvOptTxt(m,full){const o=pdfOpts(),pm=pageModel(m,full);
+  return[full?'Detalhado':'Simples',pm.per+' por folha',pm.pages.length+(pm.pages.length===1?' folha':' folhas'),o.outline?'peças só contorno':''].filter(Boolean).join(' · ')}
+/* Prévia em folhas A4 (595×842 pt, como no PDF): cabeçalho, resumo na 1ª folha, grade de chapas e rodapé com a página. */
 function mapHtml(m,full){
   const pm=pageModel(m,full),N=pm.pages.length;
   const head=`<div class="pv-sum"><h2>${esc(m.plan||m.job)}</h2><p class="rmap-sub">${esc(mapSub(m))}</p>${statHtml(sumVals(m))}${pm.extra.map(l=>`<p class="pv-ex">${esc(l)}</p>`).join('')}</div>`;
@@ -2377,14 +2410,6 @@ function headRoom(extra){return SUMH+(extra&&extra.length?extra.length*12+8:0)}
 function simpleCard(o,im,x,top,w,h,fs,full){const pad=6,bh=fs*2.2,num=o.nn+' / '+o.total;
   let s=rect(x,top-h,w,h,'1 1 1')+rect(x,top-h,w,h,RGB.line,true)+rect(x,top-bh,w,bh,RGB.dark)+'1 1 1 rg\n'+T(x+pad,top-bh/2-fs*0.38,clipText(o.file,w-tw(num,fs)-3*pad,fs*1.05),fs*1.05,'F2')+T(x+w-pad-tw(num,fs),top-bh/2-fs*0.38,num,fs,'F2');
   let y=top-bh-pad,cs=Math.max(6,fs*0.8);
-/* Páginas do relatório: a mesma divisão na prévia e no PDF (chapas por folha = pdfPer). Cada página é a lista de posições em m.order. */
-function pageModel(m,full){const per=pdfPer(),n=m.order.length,pages=[];
-  for(let i=0;i<n||i===0;i+=per){const ix=[];for(let k=i;k<Math.min(i+per,n);k++)ix.push(k);pages.push(ix)}
-  return{per,extra:full?detailLines(m):[],pages}}
-const pvFs=n=>n>4?7:n>2?8:10;
-function pvOptTxt(m,full){const o=pdfOpts(),pm=pageModel(m,full);
-  return[full?'Detalhado':'Simples',pm.per+' por folha',pm.pages.length+(pm.pages.length===1?' folha':' folhas'),o.outline?'peças só contorno':''].filter(Boolean).join(' · ')}
-/* Prévia em folhas A4 (595×842 pt, como no PDF): cabeçalho, resumo na 1ª folha, grade de chapas e rodapé com a página. */
   s+=RGB.mute+' rg\n'+T(x+pad,y-cs,clipText(sheetCaption(o),w-2*pad,cs),cs,'F1');y-=cs+3;
   const ex=extentLine(o);if(ex){s+=RGB.ink+' rg\n'+T(x+pad,y-cs,clipText(ex,w-2*pad,cs),cs,'F1');y-=cs+3}
   const sh=fs*2.6;s+=statBoxes(x+pad,y,w-2*pad,sh,fs,cardVals(o));y-=sh+pad;

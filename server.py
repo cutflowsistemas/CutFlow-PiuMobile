@@ -1059,7 +1059,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
             self._cacheavel = True
             return True
-        if path == "/app.js":  # o script da página; nada mais sai da pasta
+        if path in ("/app.js", "/geomopt.js", "/geomopt.worker.js"):  # o script da página e o otimizador de geometria (Worker); nada mais sai da pasta
             self._cacheavel = True
             return True
         if path in EDITOR_FILES and editor_available():

@@ -41,10 +41,12 @@ if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $srv "editor") | Out-Null
 foreach ($f in "index.html", "README.md") { Copy-Item (Join-Path $root $f) $srv }
 # JS/CSS minificados so na copia do build (o repositorio fica como esta); a pagina vai para navegadores, entao
-# isto so encurta o codigo, nao esconde. Mesmos arquivos que o server.py serve (app.js e EDITOR_FILES).
+# isto so encurta o codigo, nao esconde. Mesmos arquivos que o server.py serve (app.js, geomopt e EDITOR_FILES).
 $esbuild = "esbuild@0.28.2"
 & npx -y $esbuild (Join-Path $root "app.js") --minify --charset=utf8 "--outfile=$(Join-Path $srv 'app.js')"
 if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (app.js)." }
+& npx -y $esbuild (Join-Path $root "geomopt.js") (Join-Path $root "geomopt.worker.js") --minify --charset=utf8 "--outdir=$srv"
+if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (geomopt)." }
 $ed = Join-Path $root "editor"
 & npx -y $esbuild (Join-Path $ed "editor.js") (Join-Path $ed "sketch.js") (Join-Path $ed "esboco.js") (Join-Path $ed "editor.css") `
     --minify --charset=utf8 "--outdir=$(Join-Path $srv 'editor')"

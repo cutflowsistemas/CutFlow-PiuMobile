@@ -463,6 +463,35 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      $('#impBody').querySelector('[data-sep]').click();tecla('a');tecla('3');$('#sepOk').click();$('#impOk').click();await sleep(300);
      const novos=W('S').parts.slice(s0);
      ok(novos.length&&novos.every(q=>q.mat==='MDF'&&q.th===6&&q.matSrc==='seleção'),'área de encaixe: todas as peças no preset da tecla 3 (MDF 6) — '+novos.length+' registro(s)')}
+    /* ---- otimizador de geometria (Modo 1): Worker simulado, Worker ausente, desligado e Worker que falha ---- */
+    {const W=s=>w.eval(s),pl=pts=>'0\nLWPOLYLINE\n8\n0\n90\n'+pts.length+'\n70\n1\n'+pts.map(([x,y])=>'10\n'+x+'\n20\n'+y+'\n').join('');
+     const dens=[[0,0],[50,0],[100,0],[200,0],[200,50],[200,100],[100,100],[0,100],[0,50]],txt=dxf([pl(dens)]),area0=20000;
+     const nR=r=>r.parts[0].rings[0].length;
+     // 1) sem Worker (o jsdom não tem): a peça fica como no arquivo e o aviso diz por quê
+     ok(typeof w.Worker==='undefined','jsdom não tem Worker');
+     const r0=await W('analyze')(new w.File([txt],'Denso_1.dxf'));await r0.go;
+     ok(r0.parts.length===1&&nR(r0)===9&&r0.warn.some(x=>/otimizador de geometria indisponível/.test(x)),'sem Worker: importa com a geometria original e informa: '+JSON.stringify(r0.warn));
+     await W('goApply')([r0]);ok(nR(r0)===9,'sem Worker: confirmar não muda a peça');
+     // 2) Worker simulado que roda o geomopt de verdade
+     const M=await import('../geomopt.js');
+     w.Worker=class{postMessage(d){const r=JSON.parse(JSON.stringify(M.optimizeParts(d.parts,d.cfg)));setTimeout(()=>this.onmessage&&this.onmessage({data:r}),5)}terminate(){}};
+     const r1=await W('analyze')(new w.File([txt],'Denso_2.dxf'));
+     ok(nR(r1)===9,'antes de confirmar, a peça mostra a geometria original');
+     await r1.go;ok(r1.warn.some(x=>/geometria otimizada: 9 → 4 nós \(−55,6%\)/.test(x)),'relatório na revisão: '+JSON.stringify(r1.warn));
+     await W('goApply')([r1]);
+     const q=r1.parts[0],ar=Math.abs(w.eval('area')(q.rings[0]));
+     ok(q.rings[0].length===4&&Math.abs(ar-area0)<1e-6&&q.w===200&&q.h===100&&q.A===area0,'ao confirmar: 4 nós, mesma área, caixa e A da peça: '+JSON.stringify(q.rings[0]));
+     await W('goApply')([r1]);ok(q.rings[0].length===4,'aplicar de novo não faz nada');
+     // 3) desligado: nem chama o Worker
+     w.localStorage.setItem('nest-geomopt','off');let chamou=0;const Wk=w.Worker;w.Worker=class extends Wk{constructor(...a){super(...a);chamou++}};
+     const r2=await W('analyze')(new w.File([txt],'Denso_3.dxf'));
+     ok(!r2.go&&chamou===0&&r2.warn.every(x=>!/geometria/.test(x))&&nR(r2)===9,'desligado: caminho antigo, sem Worker nem aviso');
+     w.localStorage.removeItem('nest-geomopt');
+     // 4) Worker que falha no carregamento
+     w.Worker=class{postMessage(){setTimeout(()=>this.onerror&&this.onerror({}),5)}terminate(){}};
+     const r3=await W('analyze')(new w.File([txt],'Denso_4.dxf'));await r3.go;
+     ok(r3.warn.some(x=>/o otimizador não carregou/.test(x))&&nR(r3)===9,'Worker que não carrega: importação segue com a geometria original');
+     delete w.Worker}
     await w.flush?.();w.close();
   }finally{killTree(srv)}
 })().catch(e=>{console.log('FAIL erro: '+(e&&e.stack||e));process.exitCode=1}).finally(()=>process.exit());   // janela jsdom aberta não pode prender o processo
