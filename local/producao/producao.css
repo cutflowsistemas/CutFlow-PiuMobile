@@ -148,7 +148,7 @@ main[data-view="producao"] .pd-svg .pd-pc{stroke-width:1.5;vector-effect:non-sca
 main[data-view="producao"] .pd-stage .pd-pc{cursor:pointer}
 main[data-view="producao"] .pd-svg .pd-pc.pd-dim{opacity:.18}
 main[data-view="producao"] .pd-svg.pd-hl .pd-pc:not(.pd-dim){stroke-width:2.5;fill-opacity:.45}
-main[data-view="producao"] .pd-svg .pd-n{fill:var(--tx);font-family:var(--sans);font-weight:650;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:2px;vector-effect:non-scaling-stroke}
+main[data-view="producao"] .pd-svg .pd-n{fill:var(--tx);font-family:var(--sans);font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 /* OPs */
 main[data-view="producao"] .pd-opgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--s3)}
 main[data-view="producao"] .pd-opc{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:var(--s3);text-align:left;border-color:var(--ln);padding:var(--s4)}

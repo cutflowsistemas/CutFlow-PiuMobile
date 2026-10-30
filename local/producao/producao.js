@@ -160,16 +160,49 @@ const pdInGroup = (p, H, leg) => {
 };
 const pdNorm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-function pdLabelAt(ring, h){
-  let a = 0, cx = 0, cy = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  ring.forEach((p, i) => {
-    const q = ring[(i + 1) % ring.length], x = +p[0] || 0, y = +p[1] || 0, xn = +q[0] || 0, yn = +q[1] || 0, k = x * yn - xn * y;
-    a += k; cx += (x + xn) * k; cy += (y + yn) * k;
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-  });
-  const ok = Math.abs(a) > 1e-6;
-  return {x: ok ? cx / (3 * a) : (x0 + x1) / 2, y: h - (ok ? cy / (3 * a) : (y0 + y1) / 2), s: Math.min(x1 - x0, y1 - y0)};
+// Número da peça: tamanho único (fração do maior lado da chapa) e posição no ponto mais interno do material.
+const PD_FS = .032;
+// distância assinada até a borda do material (anéis com regra par-ímpar: contorno e furos): positiva dentro, negativa fora
+function pdDistMat(rings, x, y){
+  let d2 = Infinity, dentro = false;
+  for(const r of rings){
+    for(let i = 0, j = r.length - 1; i < r.length; j = i++){
+      const ax = +r[j][0] || 0, ay = +r[j][1] || 0, bx = +r[i][0] || 0, by = +r[i][1] || 0;
+      if((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) dentro = !dentro;
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+      const ex = ax + t * dx - x, ey = ay + t * dy - y;
+      d2 = Math.min(d2, ex * ex + ey * ey);
+    }
+  }
+  return (dentro ? 1 : -1) * Math.sqrt(d2);
 }
+// ponto do material mais longe de qualquer borda (polylabel): fica dentro mesmo em peça em L/U ou com furo. Devolve {x, y, r} com y para cima.
+function pdPolo(rings){
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for(const r of rings) for(const p of r){
+    const x = +p[0] || 0, y = +p[1] || 0;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const w = x1 - x0, h = y1 - y0, lado = Math.min(w, h);
+  if(!(lado > 0)) return {x: (x0 + x1) / 2 || 0, y: (y0 + y1) / 2 || 0, r: 0};
+  const cel = (x, y, m) => {const d = pdDistMat(rings, x, y); return {x, y, m, d, max: d + m * Math.SQRT2}};
+  const fila = [];
+  for(let x = x0; x < x1; x += lado) for(let y = y0; y < y1; y += lado) fila.push(cel(x + lado / 2, y + lado / 2, lado / 2));
+  let melhor = cel(x0 + w / 2, y0 + h / 2, 0);
+  const prec = Math.max(lado / 200, .05);
+  for(let n = 0; fila.length && n < 5000; n++){
+    let k = 0;
+    for(let i = 1; i < fila.length; i++) if(fila[i].max > fila[k].max) k = i;
+    const c = fila.splice(k, 1)[0];
+    if(c.d > melhor.d) melhor = c;
+    if(c.max - melhor.d <= prec) continue;
+    const m = c.m / 2;
+    fila.push(cel(c.x - m, c.y - m, m), cel(c.x + m, c.y - m, m), cel(c.x - m, c.y + m, m), cel(c.x + m, c.y + m, m));
+  }
+  return {x: melhor.x, y: melhor.y, r: melhor.d};
+}
+const pdLabelAt = (rings, h) => {const p = pdPolo(rings); return {x: p.x, y: h - p.y, r: p.r}};
 
 function pdSvg(d, thumb){
   const w = +d.w || 1, h = +d.h || 1, pad = Math.max(w, h) * .02;
@@ -189,8 +222,8 @@ function pdSvg(d, thumb){
     const c = pdCor(p.cor);
     svg.append(ps('path', {class: 'pd-pc', 'data-i': i, 'fill-rule': 'evenodd', fill: c, 'fill-opacity': '.25', stroke: c, d: pdPath(rings, h)}));
     if(!thumb){
-      const L = pdLabelAt(rings[0], h);
-      svg.append(ps('text', {class: 'pd-n', x: L.x, y: L.y, 'font-size': Math.max(fs0 * .008, Math.min(L.s * .45, fs0 * .03))}, String(p.n)));
+      const L = pdLabelAt(rings, h);
+      svg.append(ps('text', {class: 'pd-n', x: L.x, y: L.y, 'font-size': fs0 * PD_FS}, String(p.n)));
     }
   });
   return svg;
