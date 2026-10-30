@@ -37,6 +37,29 @@ html[data-tema="claro"]{--bg:#f5f6f8;--bg2:#ffffff;--sf:#ffffff;--sf2:#eceff4;--
 .pv-page .rc-cap{font-size:calc(var(--fs)*.8);margin-bottom:3px}.pv-page .rs small{font-size:calc(var(--fs)*.68)}.pv-page .rs b{font-size:calc(var(--fs)*1.1)}
 .pv-page .sheet-leg{font-size:calc(var(--fs)*.85);max-height:calc(2*(var(--fs)*.85 + 4px));overflow:hidden;gap:2px 10px}
 .pv-fig{flex:1;min-height:0;display:flex;margin:4px 6px 0}.pv-page .pv-fig .sheetcanvas{margin:0;width:100%;height:100%;object-fit:contain;border:0;border-radius:0;background:#fff}
+/* ---------- redesenho de Exportar, Presets e Sistema: grades em vez de coluna única ---------- */
+.g2,.g3,.g4{display:grid;gap:var(--s2) var(--s3);align-items:end}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.xd-lock{margin:0 var(--s4) var(--s2)}.pr-read{border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s2) var(--s3);background:var(--bg)}.pr-read .msg{margin-top:var(--s2)}
+.pr-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);align-items:start}.pr-list,.pr-form{display:flex;flex-direction:column;gap:var(--s3);min-width:0;border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s3);background:var(--bg)}
+.pr-name{grid-column:span 2}.pr-act{border-top:1px solid var(--ln);padding-top:var(--s3);margin-top:auto}.btns.pr-act button{flex:1 1 0;min-width:0;padding-inline:6px}
+@media(max-width:760px){.g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.pr-name{grid-column:1/-1}}
+.g2>*,.g3>*,.g4>*{min-width:0}.g2 select,.g3 select,.g4 select,.g2 input,.g3 input,.g4 input{width:100%;min-width:0;text-overflow:ellipsis}
+.pr-read .g4{margin-top:var(--s2)}.pin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
+.pin-card{display:flex;flex-direction:column;gap:6px;min-width:0;border:1px solid var(--ln);border-radius:var(--r2);padding:var(--s2) var(--s3);background:var(--bg2)}.pin-card .btns{margin-top:auto}.pin-card b{font-size:var(--t-xl)}
+.xs-sheets .xsh-grp{display:flex;flex-direction:column;gap:6px}.xs-sheets .xsh-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:2px 12px;max-height:200px}
+@media(max-width:1099px){.xdock .g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:900px){
+main[data-view="export"] .xdock .body{display:grid;grid-auto-flow:column;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);grid-template-rows:auto auto auto;gap:12px;align-content:start;padding:0 var(--s4) var(--s3)}
+main[data-view="export"] .xdock .xstep{border:1px solid var(--ln);border-radius:var(--r3);padding:12px;background:var(--bg);gap:8px;min-width:0}
+main[data-view="export"] .xdock .xs-sheets{grid-column:1/-1;grid-row:3}
+.pr-grid{grid-template-columns:280px minmax(0,1fr);align-items:stretch}.pr-list .preset-list{max-height:calc(100vh - 300px);min-height:120px;flex:1}
+main[data-view="sistema"] .sec .body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3);align-items:stretch}
+main[data-view="sistema"] .sec .net{border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s3);margin:0;background:var(--bg);min-width:0}
+main[data-view="sistema"] .sec .net>.btns{margin-top:auto}main[data-view="sistema"] .sec .net .preset-list{flex:1;min-height:0}
+main[data-view="sistema"] #tema,main[data-view="sistema"] #maqNote{grid-column:1/-1}
+main[data-view="sistema"] .temas{grid-template-columns:repeat(7,minmax(0,1fr))}
+}
+@media(max-width:899px){.xdock .xstep{border-top:1px solid var(--ln)}.pin-grid{grid-template-columns:1fr}}
 .temas{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:var(--s2)}
 .tema-c{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;text-align:left;padding:var(--s2);background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);color:var(--tx);cursor:pointer}
 .tema-c:hover{border-color:var(--ln2)}.tema-c[aria-pressed=true]{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
@@ -319,7 +342,7 @@ button.sep-chip:hover:not(:disabled){border-color:var(--c,var(--ln2));background
 main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]){grid-template-columns:minmax(0,1fr)}
 main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .mid{display:none}
 main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .panel{display:flex;background:var(--bg);border-left:0;box-shadow:none;padding:var(--s5)}
-main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .panel>.sec{width:100%;max-width:760px;margin:0 auto;background:var(--bg2);border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s4)}
+main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .panel>.sec{width:100%;max-width:1280px;margin:0 auto;background:var(--bg2);border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s4)}
 main[data-view="export"] .panel>.sec{padding:0;overflow:hidden}
 @media(max-width:760px){main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .panel{padding:var(--s3)}}
 /* Painel de Exportar: só esta tela. Os outros painéis não usam estas classes. */
@@ -640,18 +663,19 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
       <svg class="ic" aria-hidden="true"><use href="#i-export"/></svg>
       <div class="xd-title"><h2>Exportar</h2><p>Realize o encaixe e exporte os arquivos de corte no formato desejado.</p></div>
     </header>
+    <div class="msg w xd-lock" id="xLock">Encaixe as peças para liberar a exportação.</div>
     <div class="body">
-    <div class="msg w" id="xLock">Encaixe as peças para liberar a exportação.</div>
     <div class="xstep">
       <h3><span class="xn" aria-hidden="true">1</span> Seleção do Trabalho</h3>
-      <label class="f">Trabalho<input id="job" autocomplete="off" maxlength="120" placeholder="Nome do trabalho"></label>
+      <div class="row">
+        <label class="f">Trabalho<input id="job" autocomplete="off" maxlength="120" placeholder="Nome do trabalho"></label>
+        <label class="f" title="Sempre NN-espessuraMM-material-planejamento. NN é a ordem de corte do planejamento.">Nome do arquivo (padrão)<b class="xd-name" id="patPrev"></b></label>
+      </div>
       <input type="hidden" id="namePat" value="{projeto}_{material}_{espessura}MM_{seq}">
-      <label class="f">Nome do arquivo (padrão)<b class="xd-name" id="patPrev"></b></label>
-      <p class="msg">Sempre NN-espessuraMM-material-planejamento. NN é a ordem de corte do planejamento.</p>
+      <label class="f chk"><input type="checkbox" id="xScope"> Todas as espessuras (todas as abas do encaixe)</label>
     </div>
     <div class="xstep">
       <h3><span class="xn" aria-hidden="true">2</span> Formato de Arquivo</h3>
-      <p class="msg">Escolha o formato de saída.</p>
       <div class="xseg" role="group" aria-label="Formato de saída">
         <button type="button" data-fmt="eps" aria-pressed="true">EPS</button>
         <button type="button" data-fmt="dxf" aria-pressed="false">DXF</button>
@@ -662,26 +686,32 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     </div>
     <div class="xstep">
       <h3><span class="xn" aria-hidden="true">3</span> Configurações de Corte</h3>
-      <p class="msg">Personalize as seções de corte e exportação.</p>
-      <label class="f chk"><input type="checkbox" id="xScope"> Todas as espessuras (todas as abas do encaixe)</label>
-      <label class="f chk"><input type="checkbox" id="epsColors"> EPS com cores (por chapa)</label>
-      <label class="f chk"><input type="checkbox" id="epsFrame"> EPS com contorno da chapa</label>
-      <div class="row">
+      <div class="g3">
         <label class="f">Chapas por arquivo<select id="xMode"><option value="each" selected>1 por arquivo</option><option value="one">Todas em um arquivo</option></select></label>
         <label class="f">Corte da sobra<select id="remMode"><option value="">Não seccionar</option><option value="reto">Corte reto</option><option value="L">Corte em L (degrau)</option><option value="perfil">Contorno das peças (degraus)</option></select></label>
+        <label class="f">Sobra mínima (mm)<input id="remMin" type="number" min="1" step="10" value="300"></label>
       </div>
-      <label class="f">Sobra mínima (mm)<input id="remMin" type="number" min="1" step="10" value="300"></label>
-      <p class="msg">“Todas em um arquivo” empilha as chapas com 200 mm entre elas. A sobra sai na camada CORTE_SOBRA. Sobra menor que a mínima não é cortada.</p>
-      <div class="xsheets" id="xSheets" role="group" aria-label="Chapas a exportar"></div>
+      <div class="g2">
+        <label class="f chk"><input type="checkbox" id="epsColors"> EPS com cores (por chapa)</label>
+        <label class="f chk"><input type="checkbox" id="epsFrame"> EPS com contorno da chapa</label>
+      </div>
+      <p class="msg">“Todas em um arquivo” empilha as chapas com 200 mm entre elas. A sobra sai na camada CORTE_SOBRA e sobra menor que a mínima não é cortada.</p>
     </div>
     <div class="xstep">
       <h3><span class="xn" aria-hidden="true">4</span> Relatório</h3>
-      <p class="msg">Escolha o tipo de relatório para o arquivo PDF.</p>
-      <label class="f">Tipo de relatório<select id="pdfKind"><option value="full">Detalhado: peça por peça</option><option value="simple">Simples: produtos, chapas e perdas</option></select></label>
-      <label class="f">Chapas por página<select id="pdfPer"><option value="auto" selected>Automático (até 8 por folha)</option><option value="1">1 por folha</option><option value="2">2 por folha</option><option value="4">4 por folha</option><option value="6">6 por folha</option><option value="8">8 por folha</option></select></label>
-      <label class="f chk" title="Economiza tinta: as peças saem só com a borda na cor do modelo e o miolo branco"><input type="checkbox" id="pdfOutline"> Peças só com contorno (economiza tinta)</label>
-      <label class="f" id="pdfLwBox" hidden>Espessura do contorno das peças<select id="pdfLw"><option value="3">Fina</option><option value="5" selected>Média</option><option value="8">Grossa</option><option value="12">Extra grossa</option></select></label>
+      <div class="g2">
+        <label class="f">Tipo de relatório<select id="pdfKind"><option value="full">Detalhado: peça por peça</option><option value="simple">Simples: produtos, chapas e perdas</option></select></label>
+        <label class="f">Chapas por página<select id="pdfPer"><option value="auto" selected>Automático (até 8 por folha)</option><option value="1">1 por folha</option><option value="2">2 por folha</option><option value="4">4 por folha</option><option value="6">6 por folha</option><option value="8">8 por folha</option></select></label>
+      </div>
+      <div class="g2">
+        <label class="f chk" title="Economiza tinta: as peças saem só com a borda na cor do modelo e o miolo branco"><input type="checkbox" id="pdfOutline"> Peças só com contorno (economiza tinta)</label>
+        <label class="f" id="pdfLwBox" hidden>Espessura do contorno<select id="pdfLw"><option value="3">Fina</option><option value="5" selected>Média</option><option value="8">Grossa</option><option value="12">Extra grossa</option></select></label>
+      </div>
       <div class="btns"><button type="button" id="pdfPrev" disabled>Prévia</button><button type="button" id="pdfDl" disabled>Baixar</button></div>
+    </div>
+    <div class="xstep xs-sheets">
+      <h3>Chapas a exportar</h3>
+      <div class="xsheets" id="xSheets" role="group" aria-label="Chapas a exportar"></div>
     </div>
     </div>
     <div class="xd-ft">
@@ -690,24 +720,37 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     </div>
   </section>
   <section class="sec" data-view="presets" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-presets"/></svg><h2>Presets de encaixe</h2></header><div class="body">
-    <details open><summary class="sub">Leitura de arquivos (importação de peças)</summary>
-      <div class="row subbody">
+    <details class="pr-read"><summary class="sub">Leitura de arquivos (importação de peças)</summary>
+      <div class="g4">
         <label class="f">Unidade do arquivo<select id="unit"><option value="auto">Automática</option><option value="1">mm</option><option value="10">cm</option><option value="1000">m</option><option value="25.4">polegada</option></select></label>
         <label class="f">Tolerância de ligação (mm)<input id="tol" type="number" value="0.05" step="0.01" min="0.001"></label>
         <label class="f">Material padrão<select id="defMat"></select></label>
         <label class="f">Espessura padrão (mm)<span id="defThBox" style="display:contents"><input id="defTh" type="number" value="3" step="0.1"></span></label>
       </div>
       <div class="msg" id="defMatHint"></div></details>
-    <div class="xcard-hd"><b>Presets salvos</b><span>clique em um para carregar no formulário</span></div>
-    <div class="preset-list" id="presetList"></div>
-    <div class="xcard-hd"><b>Preset</b><span>novo ou o selecionado</span></div>
-    <label class="f">Nome do preset<input id="presetName" autocomplete="off" maxlength="80" placeholder="Ex.: MDF 15 mm"></label>
-    <div class="row"><label class="f">Material<input id="presetMat" list="mats" autocomplete="off" maxlength="60" placeholder="Ex.: MDF"></label><label class="f">Espessura (mm)<input id="presetTh" type="number" step="0.1" min="0.1"></label></div>
-    <div class="row"><label class="f">Comprimento da chapa (mm)<input id="presetW" type="number" step="1" min="1"></label><label class="f">Largura da chapa (mm)<input id="presetH" type="number" step="1" min="1"></label></div>
-    <div class="row"><label class="f">Espaço entre peças (mm)<input id="presetGap" type="number" step="0.5" min="0"></label><label class="f">Margem da chapa (mm)<input id="presetMar" type="number" step="1" min="0"></label></div>
-    <div class="msg">O preset guarda a chapa deste material e espessura e os parâmetros de Encaixar: espaço entre peças, margem, rotação, tempo, resolução e encaixe nos furos. Modelos e cores não entram.</div>
-    <div class="btns"><button type="button" id="presetSave">Salvar</button><button type="button" id="presetApply" disabled>Aplicar</button><button type="button" id="presetUpdate" disabled>Atualizar</button><button type="button" id="presetDup" disabled>Duplicar</button><button type="button" id="presetDel" disabled>Excluir</button></div>
-    <div class="msg">Os presets ficam gravados no servidor, na pasta data/.</div><div class="msg" id="pmsg"></div>
+    <div class="pr-grid">
+      <div class="pr-list">
+        <div class="xcard-hd"><b>Presets salvos</b><span>clique para carregar</span></div>
+        <div class="preset-list" id="presetList"></div>
+      </div>
+      <div class="pr-form">
+        <div class="xcard-hd"><b>Preset</b><span>novo ou o selecionado</span></div>
+        <div class="g4">
+          <label class="f pr-name">Nome do preset<input id="presetName" autocomplete="off" maxlength="80" placeholder="Ex.: MDF 15 mm"></label>
+          <label class="f">Material<input id="presetMat" list="mats" autocomplete="off" maxlength="60" placeholder="Ex.: MDF"></label>
+          <label class="f">Espessura (mm)<input id="presetTh" type="number" step="0.1" min="0.1"></label>
+        </div>
+        <div class="g4">
+          <label class="f">Comprimento da chapa (mm)<input id="presetW" type="number" step="1" min="1"></label>
+          <label class="f">Largura da chapa (mm)<input id="presetH" type="number" step="1" min="1"></label>
+          <label class="f">Espaço entre peças (mm)<input id="presetGap" type="number" step="0.5" min="0"></label>
+          <label class="f">Margem da chapa (mm)<input id="presetMar" type="number" step="1" min="0"></label>
+        </div>
+        <div class="msg">O preset guarda a chapa deste material e espessura e os parâmetros de Encaixar: espaço entre peças, margem, rotação, tempo, resolução e encaixe nos furos. Modelos e cores não entram. Os presets ficam gravados no servidor, na pasta data/.</div>
+        <div class="msg" id="pmsg"></div>
+        <div class="btns pr-act"><button type="button" id="presetSave">Salvar</button><button type="button" id="presetApply" disabled>Aplicar</button><button type="button" id="presetUpdate" disabled>Atualizar</button><button type="button" id="presetDup" disabled>Duplicar</button><button type="button" id="presetDel" disabled>Excluir</button></div>
+      </div>
+    </div>
   </div></section>
   <section class="sec" data-view="sistema" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-sys"/></svg><h2>Sistema</h2></header><div class="body">
     <div class="net" id="tema"><header class="sh"><h2>Tema</h2></header>
@@ -715,21 +758,20 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
       <div class="temas" id="temaGrid" role="group" aria-label="Tema de cores"></div></div>
     <div class="net" id="net" hidden><header class="sh"><h2>Acesso pela rede</h2></header>
       <label class="f chk"><input type="checkbox" id="netOn"> Outros computadores e celulares do mesmo Wi-Fi podem usar o programa, com PIN</label>
-      <div class="net-info net-pin" id="netPins" hidden>
-        <span>PIN completo (escritório)</span><b id="netPinV"></b><span class="net-why">Abre o programa inteiro. Use só nos computadores do escritório.</span>
-        <div class="btns"><button type="button" id="netPin">Gerar PIN novo</button></div>
-        <span>PIN do chão de fábrica (operadores)</span><b id="netPinChaoV"></b><span class="net-why">Abre só o Chão de fábrica e a tela de operador das Demandas, para o tablet dos operadores. Não mexe em produtos, encaixe nem cadastros.</span>
-        <div class="btns"><button type="button" id="netPinChao">Gerar PIN do chão novo</button></div></div>
+      <div class="net-info net-pin" id="netPins" hidden><div class="pin-grid">
+        <div class="pin-card"><span>PIN completo (escritório)</span><b id="netPinV"></b><span class="net-why">Abre o programa inteiro. Use só nos computadores do escritório.</span>
+          <div class="btns"><button type="button" id="netPin">Gerar PIN novo</button></div></div>
+        <div class="pin-card"><span>PIN do chão de fábrica (operadores)</span><b id="netPinChaoV"></b><span class="net-why">Abre só o Chão de fábrica e a tela de operador das Demandas, para o tablet dos operadores. Não mexe em produtos, encaixe nem cadastros.</span>
+          <div class="btns"><button type="button" id="netPinChao">Gerar PIN do chão novo</button></div></div></div></div>
       <div class="net-info" id="netInfo"></div>
       <div class="msg" id="netMsg"></div></div>
     <div class="net" id="bk" hidden><header class="sh"><h2>Backup</h2></header>
       <label class="f chk"><input type="checkbox" id="bkAuto"> Backup automático</label>
-      <div class="row"><label class="f">A cada (horas)<input id="bkInt" type="number" step="1" min="1" max="720"></label><label class="f">Manter últimos<input id="bkKeep" type="number" step="1" min="1" max="365"></label></div>
+      <div class="g3"><label class="f">A cada (horas)<input id="bkInt" type="number" step="1" min="1" max="720"></label><label class="f">Manter últimos<input id="bkKeep" type="number" step="1" min="1" max="365"></label><label class="f">Senha do backup<input id="bkPw" type="password" autocomplete="new-password" maxlength="200"></label></div>
       <div class="f"><label for="bkDir">Pasta</label><div class="addrow"><input id="bkDir" autocomplete="off" maxlength="260" placeholder="Ex.: E:\Backup CutFlow"><button type="button" id="bkPick" hidden>Escolher…</button></div></div>
-      <label class="f">Senha do backup<input id="bkPw" type="password" autocomplete="new-password" maxlength="200"></label>
-      <div class="btns"><button type="button" id="bkSave">Salvar</button><button type="button" id="bkNow">Fazer backup agora</button></div>
+      <div class="preset-list" id="bkList"></div>
       <div class="msg" id="bkMsg" aria-live="polite"></div>
-      <div class="preset-list" id="bkList"></div></div>
+      <div class="btns"><button type="button" id="bkSave">Salvar</button><button type="button" id="bkNow">Fazer backup agora</button></div></div>
     <div class="net" id="mods" hidden><header class="sh"><h2>Módulos</h2></header>
       <div class="preset-list" id="modList"></div>
       <input id="modFile" type="file" accept=".cfmod" multiple hidden>

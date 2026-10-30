@@ -319,6 +319,15 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      const bad=await w.analyze(new w.File(['x'],'Ruim.cdr'));
      ok(/Não foi possível ler este CDR/.test(bad.err)&&!bad.parts.length,'CDR ilegível mostra o erro do servidor na revisão');
      w.fetch=real}
+    // redesenho de Exportar, Presets e Sistema: grades que usam a largura, ids de sempre nos blocos novos
+    {const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'),sec=v=>w.document.querySelector('.sec[data-view="'+v+'"]'),inn=(v,id)=>!!sec(v).querySelector('#'+id);
+     ok(!/\.panel>\.sec\{width:100%;max-width:760px/.test(html)&&/\.panel>\.sec\{width:100%;max-width:1280px/.test(html),'as 3 telas usam até 1280 px (não mais 760)');
+     ok(/main\[data-view="export"\] \.xdock \.body\{display:grid/.test(html)&&/\.pr-grid\{grid-template-columns:280px/.test(html)&&/main\[data-view="sistema"\] \.sec \.body\{display:grid/.test(html),'grades de Exportar, Presets e Sistema definidas');
+     const steps=[...sec('export').querySelectorAll('.xstep')];
+     ok(steps.length===5&&steps[4].querySelector('#xSheets')&&!steps[1].querySelector('#xSheets')&&steps[0].querySelector('#job,#xScope')&&steps[2].querySelector('#remMode,#xMode')&&steps[3].querySelector('#pdfKind,#pdfOutline')&&steps[3].querySelector('.g2 #pdfPer'),'Exportar: 4 passos e cartão próprio de chapas a exportar (largura total)');
+     ok(!html.includes('class="g4 subbody"')&&html.includes('.pin-grid{display:grid')&&!!sec('sistema').querySelector('#netPins .pin-grid .pin-card #netPinV')&&html.includes('grid-template-rows:auto auto auto')&&html.includes('main[data-view="sistema"] .sec .body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3);align-items:stretch}'),'sem classe subbody forçando coluna, PINs em mini-cartões e linhas da grade automáticas');
+     ok(['presetList','presetName','presetSave','unit','defMat'].every(i=>inn('presets',i))&&!!sec('presets').querySelector('.pr-grid .pr-list #presetList')&&!!sec('presets').querySelector('.pr-grid .pr-form #presetSave'),'Presets: lista e formulário lado a lado, ids mantidos');
+     ok(['temaGrid','net','bk','mods','lic','bkPw','bkInt'].every(i=>inn('sistema',i))&&!!sec('sistema').querySelector('#bk .g3 #bkPw'),'Sistema: blocos e ids mantidos, backup com 3 campos na linha')}
     // Piques: linhas abertas dentro da peça (no perímetro e soltas no meio) vão com ela até a exportação
     {const W=s=>w.eval(s),L=(a,b)=>`0\nLINE\n8\n0\n10\n${a[0]}\n20\n${a[1]}\n11\n${b[0]}\n21\n${b[1]}\n`,J=JSON.stringify,R=v=>J(v,(k,x)=>typeof x==='number'?+x.toFixed(6):x);
      const openPoly=p=>'0\nLWPOLYLINE\n8\n0\n90\n'+p.length+'\n70\n0\n'+p.map(([x,y])=>'10\n'+x+'\n20\n'+y+'\n').join('');
