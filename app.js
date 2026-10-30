@@ -1724,8 +1724,22 @@ function drawSheet(sh,g,mar,rem,dims,extent){
   return c;
 }
 const pdfSimple=()=>$('#pdfKind').value==='simple';
-$('#pdfKind').onchange=$('#pdfPer').onchange=$('#pdfOutline').onchange=$('#pdfLw').onchange=()=>{$('#pdfLwBox').hidden=!$('#pdfOutline').checked;S.pdf=null;$('#pdfDl').disabled=true;$('#modalDl').disabled=true};
-function showModel(m){$('#modalBody').innerHTML=pdfSimple()?simpleHtml(m):modelHtml(m);mountSimple(m)}
+$('#pdfKind').onchange=$('#pdfPer').onchange=$('#pdfOutline').onchange=$('#pdfLw').onchange=()=>{$('#pdfLwBox').hidden=!$('#pdfOutline').checked;S.pdf=null;$('#pdfDl').disabled=true;$('#modalDl').disabled=true;if(!$('#modal').hidden)try{showModel(reportModel())}catch(e){status(e.message,true)}};
+/* Prévia em folhas A4: zoom (ajustar à largura, 100%, 150%), página atual e navegação */
+const PVW={z:'fit'};
+function pvPage(){const b=$('#modalBody'),pgs=[...b.querySelectorAll('.pv-page')];if(!pgs.length)return;
+  const top=b.getBoundingClientRect().top+b.clientHeight/3;let cur=0;pgs.forEach((p,i)=>{if(p.getBoundingClientRect().top<=top)cur=i});
+  $('#pvPg').textContent='Página '+(cur+1)+' de '+pgs.length;$('#pvPrev').disabled=cur<=0;$('#pvNext').disabled=cur>=pgs.length-1;return cur}
+function pvZoom(){const b=$('#modalBody'),el=$('#pvPages');if(!el)return;
+  const z=PVW.z==='fit'?Math.min(1.6,Math.max(.3,(b.clientWidth-32)/595)):+PVW.z;el.style.setProperty('--pvz',String(Math.round(z*100)/100));
+  document.querySelectorAll('#pvBar [data-z]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.z===String(PVW.z))));pvPage()}
+function pvGo(d){const pgs=[...$('#modalBody').querySelectorAll('.pv-page')],i=Math.max(0,Math.min(pgs.length-1,(pvPage()||0)+d));if(pgs[i]&&pgs[i].scrollIntoView)pgs[i].scrollIntoView({block:'start',behavior:'smooth'})}
+$('#pvPrev').onclick=()=>pvGo(-1);$('#pvNext').onclick=()=>pvGo(1);
+$('#pvBar').addEventListener('click',e=>{const b=e.target.closest('[data-z]');if(b){PVW.z=b.dataset.z;pvZoom()}});
+$('#modalBody').addEventListener('scroll',pvPage,{passive:true});
+window.addEventListener('resize',()=>{if(!$('#modal').hidden&&PVW.z==='fit')pvZoom()});
+function showModel(m){const full=!pdfSimple(),b=$('#modalBody'),keep=b.scrollTop;b.innerHTML=full?modelHtml(m):simpleHtml(m);mountSimple(m);
+  $('#pvOpt').textContent=pvOptTxt(m,full);pvZoom();b.scrollTop=keep}
 function openPreview(){
   try{const m=reportModel();showModel(m);showModal('modal','#modalX')}
   catch(e){status(e.message,true)}
@@ -2340,12 +2354,11 @@ function sumVals(m){const t=m.totals,st=simpleStats(t.occ,t.sheetArea);return [[
 function cardVals(o){const st=simpleStats(o.occ,o.area);return [['USADO',st.occ,'blue'],['APROVEITAMENTO',st.util,'green'],['REFUGO',st.ref,'orange']]}
 function statHtml(vals){return `<div class="rmap-stats">${vals.map(([lab,val,k])=>`<div class="rs rs-${k}"><small>${esc(lab)}</small><b title="${esc(val)}">${esc(val)}</b></div>`).join('')}</div>`}
 function mapHtml(m,full){
-  let h=`<div class="paper rmap"><h2>${esc(m.plan||m.job)}</h2><p class="rmap-sub">${esc(mapSub(m))}</p>${statHtml(sumVals(m))}`;
-  if(full) h+=detailRaw(m).map(s=>`<p class="note">${esc(s)}</p>`).join('');
-  h+=`<div class="sgrid" style="--c:${m.order.length>2?2:1}">`;
-  for(const o of m.order){const num=o.nn+' / '+o.total,ex=extentLine(o);
-    h+=`<article class="rcard"><header><b>${esc(o.file)}</b><span>${esc(num)}</span></header><p class="rc-cap">${esc(sheetCaption(o))}</p>${statHtml(cardVals(o))}${ex?`<p class="rc-cap">${esc(ex)}</p>`:''}<p class="sheet-leg">${cardLegend(o,full).map(l=>`<span><i class="sw" style="background:${esc(l.color)}"></i>${esc(chipTxt(l,full))}</span>`).join('')}</p><div data-sfig="${esc(o.nn)}"></div></article>`}
-  return h+'</div></div>'}
+  const pm=pageModel(m,full),N=pm.pages.length;
+  const head=`<div class="pv-sum"><h2>${esc(m.plan||m.job)}</h2><p class="rmap-sub">${esc(mapSub(m))}</p>${statHtml(sumVals(m))}${pm.extra.map(l=>`<p class="pv-ex">${esc(l)}</p>`).join('')}</div>`;
+  return`<div class="pv-pages" id="pvPages">${pm.pages.map((ix,pi)=>{const [cols,rows]=gridFor(ix.length),cards=ix.map(k=>{const o=m.order[k],num=o.nn+' / '+o.total,ex=extentLine(o);
+      return`<article class="rcard"><header><b>${esc(o.file)}</b><span>${esc(num)}</span></header><p class="rc-cap">${esc(sheetCaption(o))}</p>${statHtml(cardVals(o))}${ex?`<p class="rc-cap">${esc(ex)}</p>`:''}<p class="sheet-leg">${cardLegend(o,full).map(l=>`<span><i class="sw" style="background:${esc(l.color)}"></i>${esc(chipTxt(l,full))}</span>`).join('')}</p><div class="pv-fig" data-sfig="${esc(o.nn)}"></div></article>`}).join('');
+    return`<section class="pv-page" data-pg="${pi+1}" style="--cols:${cols};--rows:${rows};--fs:${pvFs(ix.length)}px"><div class="pv-hd"><b>ENCAIXE / CHAPA</b><span>Relatório de encaixe</span></div>${pi===0?head:''}<div class="pv-grid">${cards}</div><div class="pv-ft"><span>${esc(m.whenLabel)}</span><span>Página ${pi+1} de ${N}</span></div></section>`}).join('')}</div>`}
 function simpleHtml(m){return mapHtml(m,false)}
 function mountSimple(m){for(const o of m.order){const host=document.querySelector('[data-sfig="'+CSS.escape(String(o.nn))+'"]');if(!host)continue;const c=drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true,o.extent);c.className='sheetcanvas';host.appendChild(c)}}
 /* Resumo do topo da 1ª folha: nome, data/pedido e três caixas (área usada, aproveitamento, refugo). */
@@ -2364,6 +2377,14 @@ function headRoom(extra){return SUMH+(extra&&extra.length?extra.length*12+8:0)}
 function simpleCard(o,im,x,top,w,h,fs,full){const pad=6,bh=fs*2.2,num=o.nn+' / '+o.total;
   let s=rect(x,top-h,w,h,'1 1 1')+rect(x,top-h,w,h,RGB.line,true)+rect(x,top-bh,w,bh,RGB.dark)+'1 1 1 rg\n'+T(x+pad,top-bh/2-fs*0.38,clipText(o.file,w-tw(num,fs)-3*pad,fs*1.05),fs*1.05,'F2')+T(x+w-pad-tw(num,fs),top-bh/2-fs*0.38,num,fs,'F2');
   let y=top-bh-pad,cs=Math.max(6,fs*0.8);
+/* Páginas do relatório: a mesma divisão na prévia e no PDF (chapas por folha = pdfPer). Cada página é a lista de posições em m.order. */
+function pageModel(m,full){const per=pdfPer(),n=m.order.length,pages=[];
+  for(let i=0;i<n||i===0;i+=per){const ix=[];for(let k=i;k<Math.min(i+per,n);k++)ix.push(k);pages.push(ix)}
+  return{per,extra:full?detailLines(m):[],pages}}
+const pvFs=n=>n>4?7:n>2?8:10;
+function pvOptTxt(m,full){const o=pdfOpts(),pm=pageModel(m,full);
+  return[full?'Detalhado':'Simples',pm.per+' por folha',pm.pages.length+(pm.pages.length===1?' folha':' folhas'),o.outline?'peças só contorno':''].filter(Boolean).join(' · ')}
+/* Prévia em folhas A4 (595×842 pt, como no PDF): cabeçalho, resumo na 1ª folha, grade de chapas e rodapé com a página. */
   s+=RGB.mute+' rg\n'+T(x+pad,y-cs,clipText(sheetCaption(o),w-2*pad,cs),cs,'F1');y-=cs+3;
   const ex=extentLine(o);if(ex){s+=RGB.ink+' rg\n'+T(x+pad,y-cs,clipText(ex,w-2*pad,cs),cs,'F1');y-=cs+3}
   const sh=fs*2.6;s+=statBoxes(x+pad,y,w-2*pad,sh,fs,cardVals(o));y-=sh+pad;
@@ -2380,11 +2401,11 @@ function canvasJpeg(canvas){
   if(data[0]!==0xFF||data[1]!==0xD8) throw Error('Falha ao desenhar a chapa para o PDF.');
   return {w:canvas.width,h:canvas.height,data};
 }
-function mapPdf(m,full){const images=[],blocks=[],per=pdfPer(),extra=full?detailLines(m):[],room=headRoom(extra);
+function mapPdf(m,full){const images=[],blocks=[],extra=full?detailLines(m):[],room=headRoom(extra);
   const cells=m.order.map(o=>{const im=canvasJpeg(drawSheet(o.raw,{w:o.w,h:o.h,shape:o.shape},o.mar,o.rem,true,o.extent));im.idx=images.length;images.push(im);return{o,im}});
-  for(let i=0;i<cells.length||i===0;i+=per){const pc=cells.slice(i,i+per),first=i===0,[cols,rows]=gridFor(pc.length),fs=pc.length>4?7:pc.length>2?8:10;
+  pageModel(m,full).pages.forEach((ix,pi)=>{const pc=ix.map(k=>cells[k]),first=pi===0,[cols,rows]=gridFor(pc.length),fs=pc.length>4?7:pc.length>2?8:10;
     blocks.push({h:PH-MT-MB-1,draw(top){let o=first?simpleHead(m,top,extra):'';const t0=top-(first?room:0),gap=8,cw=(CW-gap*(cols-1))/cols,ch=(t0-MB-2-gap*(rows-1))/rows;
-      pc.forEach((c,k)=>{o+=simpleCard(c.o,c.im,ML+(k%cols)*(cw+gap),t0-Math.floor(k/cols)*(ch+gap),cw,ch,fs,full)});return o}})}
+      pc.forEach((c,k)=>{o+=simpleCard(c.o,c.im,ML+(k%cols)*(cw+gap),t0-Math.floor(k/cols)*(ch+gap),cw,ch,fs,full)});return o}})})
   return paintPages(blocks,images,m.whenLabel)}
 function simplePdf(m){return mapPdf(m,false)}
 /* Módulos opcionais: módulo de local/<nome> registra a tela em NestLocal.views[<nome>] (definido no topo). */

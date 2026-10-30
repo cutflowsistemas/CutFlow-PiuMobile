@@ -75,6 +75,26 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     $('[data-x=eps][data-xm=each]').click();await sleep(1500);
     console.log('DBG toast',$('#toast').textContent);console.log(askText.split('\n').slice(0,6).join(' | '));
     ok((w.__dl||[]).some(n=>/^01-1[58]MM-Aco_carbono-ENCAIXE\.eps$/.test(n)),'EPS com nome padrão chapa-espessura-material-planejamento: '+JSON.stringify(w.__dl));
+    // prévia do PDF em folhas A4: mesma divisão do PDF (chapas por folha), cabeçalho/rodapé, navegação e ao vivo
+    {const real=w.document.createElement.bind(w.document),mkc=()=>new Proxy({},{get:(t,k)=>k in t?t[k]:(k==='measureText'?()=>({width:100}):()=>{}),set:(t,k,v)=>{t[k]=v;return true}});
+     w.document.createElement=t=>{if(t!=='canvas')return real(t);const c=real('canvas');c.getContext=mkc;return c};
+     let m;try{m=w.eval('reportModel')()}catch(e){ok(false,'reportModel: '+e.message)}
+     if(m){const n=m.order.length,sh=w.eval('showModel'),pm=w.eval('pageModel');
+       for(const per of['1','2','4','8']){$('#pdfPer').value=per;const P=pm(m,true);
+         ok(P.per===+per&&P.pages.length===Math.max(1,Math.ceil(n/+per))&&P.pages.flat().length===n&&P.pages.every(p=>p.length<=+per),'pageModel '+per+' por folha: '+P.pages.length+' folha(s) para '+n+' chapa(s)')}
+       $('#pdfPer').value='1';sh(m);
+       const pgs=[...$('#modalBody').querySelectorAll('.pv-page')];
+       ok(pgs.length===n&&pgs.every((p,i)=>p.querySelector('.pv-ft').textContent.includes('Página '+(i+1)+' de '+n)),'prévia: uma folha A4 por chapa, com "Página i de n"');
+       ok(pgs.every(p=>p.querySelector('.pv-hd'))&&pgs.filter(p=>p.querySelector('.pv-sum')).length===1&&!!pgs[0].querySelector('.pv-sum'),'prévia: cabeçalho em todas e resumo só na 1ª folha');
+       ok($('#pvPg').textContent.endsWith(' de '+n)&&/1 por folha/.test($('#pvOpt').textContent),'prévia: indicador de página e resumo das opções: '+$('#pvPg').textContent+' / '+$('#pvOpt').textContent);
+       $('#modal').hidden=false;$('#pdfPer').value='8';$('#pdfPer').dispatchEvent(new w.Event('change'));
+       ok($('#modalBody').querySelectorAll('.pv-page').length===Math.max(1,Math.ceil(n/8)),'prévia ao vivo: trocar chapas por folha redesenha');
+       $('#pdfOutline').checked=true;$('#pdfOutline').dispatchEvent(new w.Event('change'));
+       ok(/só contorno/.test($('#pvOpt').textContent),'prévia ao vivo: "só contorno" aparece no resumo');
+       $('#pdfOutline').checked=false;$('#pdfOutline').dispatchEvent(new w.Event('change'));
+       $('#pvBar [data-z="1.5"]').click();ok($('#pvPages').style.getPropertyValue('--pvz')==='1.5','zoom 150%');
+       $('#pvBar [data-z="fit"]').click();$('#modal').hidden=true;$('#pdfPer').value='auto'}
+     w.document.createElement=real}
     const blob=w.__blobs[w.__blobs.length-1],blobText=await new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>r(fr.result);fr.onerror=()=>r('');fr.readAsText(blob)});// o Blob do jsdom não tem .text()
     ok(/^%!PS-Adobe-3.0 EPSF-3.0/.test(blobText||''),'conteúdo EPS válido');
     ok(/pendentes de classificação/.test(askText),'aviso de peças sem modelo na revisão antes de exportar');

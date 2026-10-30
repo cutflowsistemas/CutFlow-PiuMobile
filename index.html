@@ -23,6 +23,20 @@ html[data-tema="rubi"]{--bg:#14080d;--bg2:#200c13;--sf:#280f18;--sf2:#33121d;--s
 html[data-tema="violeta"]{--bg:#0e0a1f;--bg2:#15102c;--sf:#1a1435;--sf2:#201840;--sf3:#261d4b;--ln:#281e4d;--ln2:#31265e;--fld:#120d26;--tx:#ede9fe;--mu:#8f8ba0;--ac:#a78bfa;--alt:#bca7fb;--on:#0b0b0b;--sheet:#201840}
 html[data-tema="esmeralda"]{--bg:#06140f;--bg2:#091c16;--sf:#0b221a;--sf2:#0e2920;--sf3:#103025;--ln:#113126;--ln2:#153d2f;--fld:#081812;--tx:#e6fff6;--mu:#889c95;--ac:#22d39a;--alt:#5de0b6;--on:#0b0b0b;--sheet:#0e2920}
 html[data-tema="claro"]{--bg:#f5f6f8;--bg2:#ffffff;--sf:#ffffff;--sf2:#eceff4;--sf3:#e2e6ed;--ln:#d9dee6;--ln2:#c3cad5;--fld:#ffffff;--tx:#111827;--mu:#555b66;--ac:#4f46e5;--alt:#3c38ac;--on:#ffffff;--sheet:#eceff4;--sh:0 16px 40px rgba(15,23,42,.16);--shp:rgba(15,23,42,.10);--scrim:rgba(15,23,42,.45);color-scheme:light}
+#modal .box{width:min(1100px,100%);height:min(92vh,980px);max-height:none;overflow:hidden;padding:var(--s4);gap:var(--s3)}
+.pv-bar{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;font-size:var(--t-sm)}.pv-bar .sp{flex:1}.pv-bar #pvOpt{color:var(--mu)}.pv-bar #pvPg{min-width:96px;text-align:center}
+.pv-bar button[aria-pressed=true]{border-color:var(--ac);color:var(--ac)}
+#modalBody{flex:1;min-height:0;overflow:auto;background:#2b2f36;border-radius:var(--r2);padding:16px;scroll-behavior:smooth}
+.pv-pages{display:flex;flex-direction:column;align-items:center;gap:16px;zoom:var(--pvz,1)}
+.pv-page{position:relative;flex:none;width:595px;height:842px;background:#fff;color:#16181b;box-shadow:0 6px 24px rgba(0,0,0,.45);padding:74px 40px 44px;display:flex;flex-direction:column;font-family:Helvetica,Arial,sans-serif;overflow:hidden}
+.pv-hd{position:absolute;left:40px;right:40px;top:14px;height:14px;border-bottom:1.3px solid #e26a1a;font-size:8px;line-height:1}.pv-hd b{color:#e26a1a}.pv-hd span{position:absolute;left:290px;color:#403b33}
+.pv-ft{position:absolute;left:40px;right:40px;bottom:14px;border-top:.4px solid #bfb8a8;display:flex;justify-content:space-between;font-size:8px;color:#59544d;padding-top:3px}
+.pv-sum{flex:none;margin-bottom:8px}.pv-sum h2{font-size:18px;margin:0 0 2px;color:#212630}.pv-sum .rmap-sub{font-size:8px;margin:0 0 6px}.pv-ex{font-size:8px;margin:0 0 2px;color:#212630}
+.pv-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-template-rows:repeat(var(--rows),minmax(0,1fr));gap:8px}
+.pv-page .rcard{display:flex;flex-direction:column;min-height:0;overflow:hidden;font-size:var(--fs)}.pv-page .rcard header b{font-size:calc(var(--fs)*1.05)}.pv-page .rcard header span{font-size:var(--fs)}
+.pv-page .rc-cap{font-size:calc(var(--fs)*.8);margin-bottom:3px}.pv-page .rs small{font-size:calc(var(--fs)*.68)}.pv-page .rs b{font-size:calc(var(--fs)*1.1)}
+.pv-page .sheet-leg{font-size:calc(var(--fs)*.85);max-height:calc(2*(var(--fs)*.85 + 4px));overflow:hidden;gap:2px 10px}
+.pv-fig{flex:1;min-height:0;display:flex;margin:4px 6px 0}.pv-page .pv-fig .sheetcanvas{margin:0;width:100%;height:100%;object-fit:contain;border:0;border-radius:0;background:#fff}
 .temas{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:var(--s2)}
 .tema-c{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;text-align:left;padding:var(--s2);background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);color:var(--tx);cursor:pointer}
 .tema-c:hover{border-color:var(--ln2)}.tema-c[aria-pressed=true]{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
@@ -816,6 +830,7 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
 <div class="modal" id="modal" hidden>
   <div class="box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-hd"><h2 id="modalTitle">Prévia do relatório</h2><button type="button" id="modalX">Fechar</button></div>
+    <div class="pv-bar" id="pvBar"><button type="button" id="pvPrev" aria-label="Folha anterior">‹</button><span id="pvPg">Página 1 de 1</span><button type="button" id="pvNext" aria-label="Próxima folha">›</button><span id="pvOpt"></span><span class="sp"></span><button type="button" data-z="fit" aria-pressed="true">Ajustar</button><button type="button" data-z="1" aria-pressed="false">100%</button><button type="button" data-z="1.5" aria-pressed="false">150%</button></div>
     <div id="modalBody"></div>
     <div class="btns"><button type="button" class="pri" id="modalPdf">Gerar PDF</button><button type="button" id="modalDl" disabled>Baixar</button></div>
   </div>
