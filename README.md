@@ -19,6 +19,7 @@ e exporte os arquivos prontos para a máquina de corte.
 ![Saída](https://img.shields.io/badge/exporta-EPS%20%C2%B7%20DXF%20%C2%B7%20DWG%20%C2%B7%20SVG%20%C2%B7%20PDF-6366f1)
 
 [Recursos](#-recursos) ·
+[Módulos](#-módulos) ·
 [Telas](#️-telas) ·
 [Como rodar](#-como-rodar) ·
 [Como usar](#-como-usar) ·
@@ -95,6 +96,75 @@ Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros apar
 </table>
 
 **E também:** importação com revisão (peças, material, espessura e avisos de cada arquivo; camadas `REBAIXO_x` e `FURO_x` viram rebaixo e furo cego) · [otimizador de geometria](#-otimizador-de-geometria) que enxuga os nós do desenho sem mudar a peça · detecção de duplicados por SHA-256 · **chapas desenhadas**, não retangulares e com furos, desenhadas no editor ou importadas de um contorno · **corte da sobra** reto, em L ou acompanhando o contorno das peças, com a sobra mínima que você definir · **corte comum** para fresa (pelo diâmetro) ou laser e faca · relatório PDF que economiza tinta (fundo branco, peças só com contorno e espessura de linha à escolha) · encaixe salvo no planejamento com toda a configuração usada · histórico de importações, alterações e exportações · **licença por máquina** e **módulos `.cfmod` assinados**, conferidos a cada carga · layout responsivo para desktop, tablet e celular.
+
+---
+
+## 🧩 Módulos
+
+Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o CutFlow tem quatro módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (ou, no programa instalado, com uma licença válida que os libere). O núcleo funciona inteiro sem nenhum deles.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Produção**<br>
+Transforma o planejamento em ordem de produção e acompanha o chão de fábrica. Abas: Chão de fábrica, Ordens de produção, Cronoanálise, Cadastros.
+
+- A OP nasce do planejamento; o operador aponta início, pausa (com motivo) e conclusão por chapa, com cronômetro.
+- Cada chapa mostra a miniatura do encaixe e o botão **Ver encaixe**, com o número de cada peça dentro do contorno real.
+- A fila ordena por prazo e marca atrasadas, vencendo hoje e em andamento.
+- Cronoanálise grava o tempo padrão por produto × etapa, usado depois em Custos.
+- Abre no tablet do chão pelo PIN de operador, com login por nome e código de 4 dígitos.
+
+</td>
+<td width="50%" valign="top">
+
+**Demandas**<br>
+Pedidos entre setores: abrir, aceitar, pausar, comentar e concluir, com o escritório acompanhando o atraso. Abas do escritório: Painel, Solicitações, Histórico, Cronoanálise, Administração. No tablet: Recebidas e Enviadas.
+
+- Solicitação com setor, responsável, prioridade (Baixa a Urgente) e prazo.
+- Aceitar, pausar com motivo, retomar, comentar, anexar foto ou PDF e concluir.
+- Painel do escritório com fila por criticidade: atrasada, urgente, pausada há tempo, sem aceite.
+- Entra no mesmo PIN de operador que a Produção, numa aba separada.
+- Usa fonte e tema próprios, sincronizados com o tema do CutFlow.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Custos**<br>
+Quanto custou (ou vai custar) um pedido: material consumido mais horas de trabalho. Abas: Custo do pedido, Preços e taxas, Como é calculado.
+
+- Separa o custo em material e em mão de obra e máquina, por produto, por etapa e por chapa.
+- Usa o tempo real apontado no tablet quando a Produção existe; senão, o estimado da cronoanálise.
+- "Sobra que volta ao estoque", em %, sai do custo do pedido.
+- Preço de chapa por material × espessura e custo-hora por etapa, cadastrados à parte.
+- Exporta CSV. Só grava `data/custos.json` — lê o resto sem alterar.
+
+</td>
+<td valign="top">
+
+**Indicadores**<br>
+Painel gerencial, só de leitura, sobre planejamentos, encaixes, exportações e, se a Produção existir, o chão de fábrica. Tela única, sem abas.
+
+- Período (hoje, 7 dias, 30 dias ou personalizado) com filtro por material e por cliente.
+- Funil planejado → encaixado → em corte → cortado → entregue, aproveitamento médio e refugo em m².
+- Com a Produção ligada: quem está fazendo o quê ao vivo, eficiência por operador e por etapa, paradas por motivo.
+- Atualiza sozinho a cada 5 s. **Não grava nada.**
+- Exporta CSV e imprime.
+
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="34%"><img src="docs/img/producao.png" alt="Tela de Produção, chão de fábrica"><p align="center"><sub><b>Produção</b>: fila do chão de fábrica por operador</sub></p></td>
+<td width="33%"><img src="docs/img/custos.png" alt="Tela de Custos"><p align="center"><sub><b>Custos</b>: material, mão de obra e custo por produto</sub></p></td>
+<td width="33%"><img src="docs/img/indicadores.png" alt="Tela de Indicadores"><p align="center"><sub><b>Indicadores</b>: cartões do período e aproveitamento por material</sub></p></td>
+</tr>
+</table>
 
 ---
 
@@ -298,9 +368,11 @@ flowchart LR
 
 <br>
 
-Uma pasta `local/<nome>/` com `api.py` vira um módulo próprio, que fica fora do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`.
+Uma pasta `local/<nome>/` com `api.py` vira um módulo próprio, que fica fora do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`. O que cada um faz está em [Módulos](#-módulos); aqui só o funcionamento técnico.
 
-Quatro módulos vão no repositório e entram nos testes: **Produção** (chão de fábrica, com o número da peça desenhado dentro do contorno), **Demandas**, **Custos** e **Indicadores**. Os demais ficam só na máquina de quem os usa — o `.gitignore` ignora `local/*` e abre exceção para esses quatro. Quem clonar o projeto recebe os quatro e precisa pedir os outros a quem os tem.
+Quatro módulos vão no repositório e entram nos testes: **Produção**, **Demandas**, **Custos** e **Indicadores**. Os demais ficam só na máquina de quem os usa — o `.gitignore` ignora `local/*` e abre exceção para esses quatro. Quem clonar o projeto recebe os quatro e precisa pedir os outros a quem os tem.
+
+Cada módulo cria o próprio botão no menu, por isso a ordem depende da pasta: Demandas entra na seção Produção, logo depois de Exportar; Custos, Indicadores e Produção entram no topo de Configurações, antes de Presets. O perfil de operador do PIN do chão de fábrica só enxerga Produção e Demandas, e dentro deles só as rotas de apontar e abrir solicitação — nada de cadastro nem administração.
 
 </details>
 
