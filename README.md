@@ -29,7 +29,7 @@ e exporte os arquivos prontos para a máquina de corte.
 
 <br>
 
-<img src="docs/img/encaixe.png" alt="Tela de encaixe do CutFlow com duas chapas preenchidas pelas peças de três produtos" width="900">
+<img src="docs/img/encaixe.png" alt="Tela de encaixe do CutFlow: chapa de 1850 por 2750 mm com 17 peças encaixadas e 81,8% de aproveitamento" width="900">
 
 </div>
 
