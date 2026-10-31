@@ -15,7 +15,8 @@ e exporte os arquivos prontos para a máquina de corte.
 ![Rust](https://img.shields.io/badge/motor-Rust-000000?logo=rust&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/interface-HTML%20%2B%20JS%20puro-F7DF1E?logo=javascript&logoColor=black)
 ![Windows](https://img.shields.io/badge/instalador-Windows-0078D6?logo=windows&logoColor=white)
-![Formatos](https://img.shields.io/badge/formatos-DXF%20%C2%B7%20DWG%20%C2%B7%20SVG%20%C2%B7%20EPS%20%C2%B7%20PDF-38bdf8)
+![Entrada](https://img.shields.io/badge/importa-DXF%20%C2%B7%20DWG%20%C2%B7%20CDR%20%C2%B7%20SVG-38bdf8)
+![Saída](https://img.shields.io/badge/exporta-EPS%20%C2%B7%20DXF%20%C2%B7%20DWG%20%C2%B7%20SVG%20%C2%B7%20PDF-6366f1)
 
 [Recursos](#-recursos) ·
 [Telas](#️-telas) ·
@@ -61,7 +62,7 @@ Junta produtos e quantidades por lote (ex.: `PLANEJAMENTO-LOTE1010`), com client
 <img src="docs/marca/svg/modulo-encaixar.svg" width="40" align="left" alt="">
 
 **Encaixe**<br>
-Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no servidor em vários núcleos (motor Rust), de 10 s a 2 h, com prévia ao vivo e botão para parar e ficar com o melhor até ali. No ajuste manual, a roda gira a peça e o botão do meio arrasta a vista.
+Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no servidor em vários núcleos (motor Rust), de 6 s a 2 h, com prévia ao vivo e botão para parar e ficar com o melhor até ali. Com o servidor fora, um motor de reserva no navegador assume. No ajuste manual, a roda gira a peça e o botão do meio arrasta a vista.
 
 </td>
 <td valign="top">
@@ -93,7 +94,7 @@ Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros apar
 </tr>
 </table>
 
-**E também:** importação com revisão (peças, material, espessura e avisos de cada arquivo; camadas `REBAIXO_x` e `FURO_x` viram rebaixo e furo cego) · [otimizador de geometria](#-otimizador-de-geometria) que enxuga os nós do desenho sem mudar a peça · detecção de duplicados por SHA-256 · relatório PDF que economiza tinta (fundo branco, peças só com contorno e espessura de linha à escolha) · encaixe salvo no planejamento com toda a configuração usada · histórico de importações, alterações e exportações · gravação atômica com backup diário · layout responsivo para desktop, tablet e celular.
+**E também:** importação com revisão (peças, material, espessura e avisos de cada arquivo; camadas `REBAIXO_x` e `FURO_x` viram rebaixo e furo cego) · [otimizador de geometria](#-otimizador-de-geometria) que enxuga os nós do desenho sem mudar a peça · detecção de duplicados por SHA-256 · **chapas desenhadas**, não retangulares e com furos, desenhadas no editor ou importadas de um contorno · **corte da sobra** reto, em L ou acompanhando o contorno das peças, com a sobra mínima que você definir · **corte comum** para fresa (pelo diâmetro) ou laser e faca · relatório PDF que economiza tinta (fundo branco, peças só com contorno e espessura de linha à escolha) · encaixe salvo no planejamento com toda a configuração usada · histórico de importações, alterações e exportações · **licença por máquina** e **módulos `.cfmod` assinados**, conferidos a cada carga · layout responsivo para desktop, tablet e celular.
 
 ---
 
@@ -109,8 +110,12 @@ Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros apar
 <td><img src="docs/img/planejamento.png" alt="Planejamento"><p align="center"><sub><b>Planejamento</b>: produtos, quantidades, ordem e cores</sub></p></td>
 </tr>
 <tr>
-<td><img src="docs/img/exportar.png" alt="Exportação"><p align="center"><sub><b>Exportar</b>: EPS, DXF, DWG, SVG e relatório PDF</sub></p></td>
+<td><img src="docs/img/exportar.png" alt="Exportação"><p align="center"><sub><b>Exportar</b>: formato, corte, relatório e as chapas a exportar</sub></p></td>
 <td><img src="docs/img/editor.png" alt="Editor de Peças"><p align="center"><sub><b>Editor de Peças</b>: esboço paramétrico 2D</sub></p></td>
+</tr>
+<tr>
+<td><img src="docs/img/presets.png" alt="Presets de encaixe"><p align="center"><sub><b>Presets</b>: chapa e parâmetros por material e espessura</sub></p></td>
+<td><img src="docs/img/sistema.png" alt="Tela de Sistema"><p align="center"><sub><b>Sistema</b>: tema, acesso pela rede com os dois PINs, backup, módulos e licença</sub></p></td>
 </tr>
 </table>
 
@@ -131,24 +136,42 @@ Execute `EncaixeChapa-Setup-<versão>.exe`. O programa abre na própria janela, 
 
 ### A partir do código-fonte
 
-Requisito: **Python 3.10 ou mais novo**. O servidor usa só a biblioteca padrão e a página é HTML e JavaScript puros, sem `npm install`.
+Requisitos: **Python 3.10 ou mais novo** e o pacote **`cryptography`**, que o backup criptografado e a licença usam. A página é HTML e JavaScript puros, sem `npm install`.
 
 ```bash
+pip install cryptography
 python server.py
 ```
 
 Abra http://127.0.0.1:8080. No Windows, basta dar dois cliques em `iniciar.bat`, que liga o servidor e abre o navegador.
 
-### Motor de encaixe (obrigatório)
+### Motor de encaixe
 
-O encaixe é feito pelo motor em Rust: sem ele o servidor sobe, mas o encaixe falha avisando. Com o [Rust](https://rustup.rs) instalado:
+O encaixe de verdade é feito pelo motor em Rust, no servidor. Compile com o [Rust](https://rustup.rs) instalado:
 
 ```bash
 cd motor
 cargo build --release
 ```
 
-O servidor encontra o executável sozinho em `motor/target/release/` e avisa no início se não achou. Um executável mais velho que `motor/src/main.rs` é ignorado: recompile depois de mexer no motor.
+O servidor encontra o executável sozinho em `motor/target/release/` e avisa no início se não achou. Um executável mais velho que `motor/src/main.rs` é ignorado: recompile depois de mexer no motor. Sem o executável, o pedido de encaixe falha dizendo como resolver — o servidor **não** tem um motor de reserva em Python.
+
+<details>
+<summary><b>O motor do navegador (reserva)</b></summary>
+
+<br>
+
+A página tem um segundo motor, em JavaScript, para o programa não ficar parado quando o servidor some. A caixa **"Motor do servidor (Rust, melhor aproveitamento)"**, na tela de Encaixar, vem marcada: enquanto estiver assim, o encaixe roda no servidor. O navegador assume em dois casos: quando você desmarca a caixa e quando o servidor está desligado (aí aparece "Servidor indisponível…; usando o motor do navegador").
+
+O motor do navegador aproveita menos e tem limites próprios:
+
+- Ignora canto de início, sentido do avanço e peças paralelas, que só existem no servidor.
+- Usa resolução de grade de no mínimo 3 mm, mesmo que você peça menos.
+- **Não encaixa chapa desenhada** (não retangular): nesse caso o programa pede para ligar o servidor.
+
+Erro do servidor (arquivo recusado, fila cheia, falha na tarefa) não cai para o navegador: a mensagem aparece e o encaixe para, para você não receber um resultado pior sem perceber.
+
+</details>
 
 <details>
 <summary><b>DWG: conversor próprio e ODA de reserva</b></summary>
@@ -162,7 +185,12 @@ cd tools/dwgconv
 dotnet build -c Release
 ```
 
-O [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter), se estiver instalado, vira reserva: é usado quando o conversor próprio não consegue ler (DWG anterior ao R14). DXF e SVG não dependem de nenhum dos dois.
+O [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) é opcional e entra de formas diferentes nos dois sentidos:
+
+- **Ler DWG:** o conversor próprio vai primeiro; o ODA só é chamado quando ele não dá conta (DWG anterior ao R14).
+- **Gravar DWG:** o ODA vai primeiro, porque grava qualquer versão sem o AutoCAD pedir recuperação; sem ele, o conversor próprio grava em DWG 2004.
+
+DXF e SVG não dependem de nenhum dos dois.
 
 **CDR (CorelDRAW)**: o mesmo conversor (`dwgconv cdr-to-dxf`) pede ao CorelDRAW instalado no computador do servidor, por automação e sem abrir janela, a geometria de cada forma em milímetros (retas viram LWPOLYLINE, curvas viram SPLINE). Grupos e PowerClip entram; textos são ignorados com aviso e imagens são descartadas. Sem CorelDRAW na máquina, salve como DXF no Corel.
 
@@ -181,6 +209,10 @@ O [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter)
 | `NEST_DWGCONV` | Caminho do conversor DWG próprio, se não estiver ao lado do programa nem em `tools/dwgconv/bin/Release` |
 | `ODA_FILE_CONVERTER` | Caminho do ODA File Converter (reserva), se não estiver no local padrão |
 | `NEST_LOCAL` | `1` liga os módulos locais de `local/<nome>/` |
+| `NEST_MODULES` | Pasta dos módulos locais quando o programa está instalado (a janela Electron aponta para lá) |
+| `NEST_LICENSE` | Caminho do arquivo de licença (padrão: `data/licenca.cflic`) |
+
+Existem ainda `NEST_LOCAL_DIR`, `NEST_SEM_COREL` e `NEST_PUBKEY_TEST`, usadas só pelos testes para não escrever na pasta real, pular o que depende do CorelDRAW e trocar a chave pública.
 
 </details>
 
@@ -189,13 +221,16 @@ O [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter)
 
 <br>
 
-`installer\build.ps1` gera `installer\out\EncaixeChapa-Setup-<versão>.exe` com a janela do programa (Electron), o Python portátil (python.org), o motor Rust e o conversor DWG compilado em arquivo único (sem .NET no cliente). A janela liga o servidor escondido e o desliga ao fechar (`desktop/main.js`).
+`installer\build.ps1` gera `installer\out\EncaixeChapa-Setup-<versão>.exe` com a janela do programa (Electron), o motor Rust e o conversor DWG em arquivo único (sem .NET no cliente). O servidor vai **compilado com Nuitka**: o cliente não recebe nenhum `.py` e não precisa de Python instalado — o build trava se sobrar código-fonte na pasta. O JavaScript e o CSS saem minificados, e a janela liga o servidor escondido e o desliga ao fechar (`desktop/main.js`).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Version 2.1.1
+powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Version 2.0.0
 ```
 
-Precisa do Inno Setup 6 (`winget install JRSoftware.InnoSetup`), do Rust e do Node.js (o `npx` baixa o Electron).
+Na máquina que gera o instalador: Inno Setup 6 (`winget install JRSoftware.InnoSetup`), Rust, Node.js (o `npx` baixa o Electron e o esbuild), .NET SDK 10, Python 3.14 de python.org e o compilador C do Visual Studio Build Tools, que o Nuitka usa. `-CertThumbprint` assina o executável.
+
+> [!NOTE]
+> Enquanto `installer\EULA.txt` estiver marcado como rascunho ou tiver campo em aberto, o nome do arquivo gerado termina em `-teste`.
 
 </details>
 
@@ -221,6 +256,9 @@ flowchart LR
     E --> R["motor/ (Rust)<br/>vários núcleos"]
     S --> X["eps.py<br/>EPS conferido"]
     S --> W["tools/dwgconv<br/>DWG (C#)"]
+    S --> B["backup.py<br/>.cfbak criptografado"]
+    UI -.->|servidor fora| N["motor do navegador<br/>reserva, aproveita menos"]
+    UI -.->|na importação| G["geomopt.worker.js<br/>otimiza a geometria"]
     UI -.->|opcional| ED["editor/<br/>solver WASM"]
     S -.->|NEST_LOCAL=1| L["local/&lt;nome&gt;/<br/>módulos locais"]
 ```
@@ -241,10 +279,15 @@ flowchart LR
 | `motor/` | O algoritmo de encaixe, em Rust |
 | `eps.py` | Geração do EPS e conferência por releitura |
 | `store.py` | Gravação dos dados em JSON |
+| `backup.py` | Backup `.cfbak` criptografado e restauração |
+| `licenca.py`, `assinatura.py` | Licença da máquina e conferência das assinaturas Ed25519 |
+| `modpack.py` | Empacota e confere os módulos `.cfmod` |
+| `local/` | Módulos locais (Produção, Demandas, Custos, Indicadores e os seus) |
+| `qa.py` | Autoteste: lint, testes, cobertura e mutação |
 | `editor/`, `esboco/` | Editor de Peças e o solver paramétrico (Rust → WASM) |
 | `tools/dwgconv/` | Conversor DWG próprio |
 | `desktop/`, `installer/` | Janela Electron e gerador do instalador |
-| `docs/` | Contratos, decisões e identidade visual (`docs/marca/identidade.html`) |
+| `docs/` | Contratos, decisões e a [identidade visual](docs/marca/identidade.html) |
 | `bench.py` | Mede chapas usadas e aproveitamento de um projeto gravado |
 | `tests/` | Testes automáticos |
 
@@ -275,10 +318,23 @@ Tudo fica na pasta `data/`, que **não vai para o repositório**:
 - `part_<id>.json`: peças-modelo da biblioteca do editor.
 - `rede.json`, `sessoes.json`: acesso pela rede e sessões do PIN (só o hash do token).
 - `history.jsonl`, `exports.jsonl`: histórico e exportações.
+- `licenca.cflic`: a licença do programa.
+- `backup.json`: a configuração do backup (destino, intervalo e a senha protegida pelo DPAPI).
+- `<módulo>.json`: os dados de cada módulo local ligado (por exemplo `producao.json`, `custos.json` e `demandas.json`).
+- `demandas-anexos/`: os arquivos anexados às demandas.
+- `backups/`, `logs/`: as cópias diárias e o registro do servidor (3 arquivos de até 1 MB).
 
 A gravação é atômica e mantém uma cópia `.bak`. Um arquivo corrompido é preservado ao lado, nunca apagado, e o `.bak` válido volta a ser o principal. Se os dois estiverem ruins, a página mostra erro em vez de abrir vazia.
 
-**Backup automático:** ao ligar, o servidor copia `data/` para `data/backups/AAAA-MM-DD/` (uma vez por dia, guarda os 14 mais recentes). Para restaurar, feche o servidor, copie os arquivos do dia desejado de volta para `data/` e ligue de novo.
+**Cópia diária interna:** ao ligar, o servidor copia `data/` para `data/backups/AAAA-MM-DD/` (uma vez por dia, guardando as 14 mais recentes). É a rede de segurança contra engano, não contra perder o computador.
+
+**Backup em arquivo `.cfbak`** (Sistema › Backup): gera um arquivo único **criptografado com senha** (AES-GCM, chave derivada por scrypt) na pasta que você escolher — pen drive, rede, o que for. Leva os dados, os anexos das Demandas e os módulos locais ligados.
+
+- **Automático:** marque a opção e diga de quantas em quantas horas e quantos arquivos manter. O servidor confere sozinho a cada 5 minutos. Para rodar sem perguntar nada, a senha fica em `data/backup.json` protegida pelo **DPAPI do Windows**, que só a devolve na mesma conta de usuário e na mesma máquina. Ela nunca é enviada para a página, e `backup.json` não entra no próprio backup.
+- **Restaurar pela própria tela:** escolha o arquivo e informe a senha. Antes de trocar qualquer coisa, os dados atuais vão para `data/backups/antes-restaurar-<hora>/`, e as sessões do PIN caem.
+
+> [!IMPORTANT]
+> Guarde a senha do backup em outro lugar. O arquivo `.cfbak` é aberto só com ela, e não há como recuperá-la a partir do arquivo. A cópia protegida em `data/backup.json` serve ao backup automático desta máquina e não ajuda se você precisar restaurar em outro computador.
 
 </details>
 
@@ -308,7 +364,7 @@ cargo build --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>
 ```
 
-- O esboço fica na peça do produto (`sketch`) e os parâmetros no produto (`params`); o formato está em [`docs/EDITOR-CONTRATO.md`](docs/EDITOR-CONTRATO.md). O servidor confere tudo antes de gravar (tipos, números finitos, IDs únicos, referências, limites, 2 MB por esboço).
+- O esboço fica na peça do produto (`sketch`) e os parâmetros no produto (`params`); o formato está em [`docs/EDITOR-CONTRATO.md`](docs/EDITOR-CONTRATO.md). O caminho até aqui está em [`docs/PLANO-EDITOR-PECAS.md`](docs/PLANO-EDITOR-PECAS.md) e a escolha do solver em [`docs/EDITOR_SOLVER_DECISION.md`](docs/EDITOR_SOLVER_DECISION.md). O servidor confere tudo antes de gravar (tipos, números finitos, IDs únicos, referências, limites, 2 MB por esboço).
 - Peças importadas de DXF/DWG guardam as entidades de origem (linhas, arcos, círculos, polilinhas com bulge) para o editor.
 - Variantes viram produtos novos (`origin` aponta a base e a revisão dela).
 - O encaixe leva só o contorno. Se a geometria mudar depois do envio, aparece "Peças alteradas desde o encaixe — reencaixar" e a exportação fica bloqueada até reenviar. Arquivos de corte nunca levam cotas nem esboço.
@@ -319,28 +375,39 @@ wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>
 
 Desenhos de CAD costumam chegar com o contorno partido em muito mais pontos do que a forma precisa. O otimizador (`geomopt.js`) junta esses segmentos enquanto você revisa a importação, deixando a peça com menos nós e o encaixe mais rápido.
 
-Ele trabalha **sem perda**: cada redução é conferida contra o contorno original (caixa, área, perímetro, sentido, fechamento, distância de Hausdorff e cruzamentos). Qualquer conferência que falhe devolve o contorno como veio do arquivo e grava o motivo, que aparece na revisão. O desvio aceito é de 0,000001 mm.
+Ele trabalha **sem perda**: cada redução é conferida contra o contorno original (caixa, área, perímetro, sentido, fechamento, distância de Hausdorff e cruzamentos). O desvio aceito é de **0,005 mm**, e na prática o medido fica perto de zero. Qualquer conferência que falhe devolve o contorno como veio do arquivo e grava o motivo, que aparece na revisão.
 
-- Roda num **Web Worker**, sem travar a página, com prazo por peça e no total.
+- Roda num **Web Worker**, sem travar a página, com prazo de 250 ms por peça e 1,5 s no total.
 - Sem Worker, com falha ou fora do prazo, a peça segue com a geometria original e a revisão avisa.
 - Só a importação do **Encaixar** passa por ele. O módulo local de orçamento tem leitura própria e não usa.
 - Para desligar: no console do navegador, `localStorage.setItem('nest-geomopt','off')`.
 
-No teste de desempenho, 200 peças saíram de 82.800 para 18.800 nós em cerca de 1 segundo.
+Medido com `py -3 qa.py bench-geomopt`, num arquivo de 150 peças e 64.260 nós: sem limite de tempo, cai para 52.260 nós (−18,7%) em 2,7 s. Com o prazo padrão, faz metade das peças em 1,5 s e deixa a outra metade como veio. Em arquivos bem pesados o prazo acaba antes de otimizar qualquer peça — nesse caso nada muda e nada se perde.
 
 ---
 
 ## 🔒 Segurança
 
-- O servidor atende só em `127.0.0.1` e serve apenas a página e a API.
+- Com o acesso pela rede desligado (o padrão), o servidor atende só em `127.0.0.1` e serve apenas a página e a API. Ligando o acesso, ele passa a atender a rede local.
 - Recusa `Host` diferente do esperado (contra DNS rebinding) e gravações vindas de outros sites (cabeçalho `Origin`).
-- Só um servidor por porta: um segundo `iniciar.bat` avisa e fecha.
+- Cabeçalhos de defesa em toda resposta: `Content-Security-Policy` (sem `eval`, sem `object`, sem `iframe`) e `Referrer-Policy: same-origin`. Quem ainda não se identificou só pode mandar corpo de até 64 KB.
+- Só um servidor por porta: o segundo avisa em vez de subir.
 
-**Acesso pela rede** (Sistema › Acesso pela rede, desligado por padrão): outros computadores e celulares do mesmo Wi-Fi entram por `http://<IP do computador>:8080` com o PIN de 6 dígitos mostrado no computador principal.
+**Acesso pela rede** (Sistema › Acesso pela rede, desligado por padrão): outros computadores e celulares do mesmo Wi-Fi entram por `http://<IP do computador>:8080` com um PIN de 6 dígitos mostrado no computador principal.
 
-- Sessão de 30 dias por cookie `HttpOnly` / `SameSite=Strict`.
-- 5 PINs errados bloqueiam aquele IP por 5 minutos; gerar PIN novo derruba todas as sessões.
-- O PIN e a chave liga/desliga só aparecem no próprio computador (`/api/rede` recusa pedidos da rede).
+São **dois PINs, com alcances diferentes**:
+
+| PIN | Quem usa | O que abre |
+|---|---|---|
+| Completo | Computadores do escritório | O programa inteiro |
+| Chão de fábrica | Tablet dos operadores | Só o apontamento da Produção e a tela de operador das Demandas. Todo o resto é recusado e o Editor de Peças fica desligado |
+
+- Sessão de 30 dias por cookie `HttpOnly` / `SameSite=Strict` (e `Secure` quando a conexão vem por túnel).
+- 5 PINs errados bloqueiam aquele IP por 5 minutos. Gerar um PIN novo derruba as sessões daquele perfil.
+- PIN, chave liga/desliga, backup, módulos e licença só respondem no próprio computador: pedidos vindos da rede são recusados.
+- Sem licença válida, o servidor recusa as rotas do programa.
+
+**Túnel da Cloudflare:** um pedido que chega por `cloudflared` sai de `127.0.0.1`, mas vem da internet. O servidor reconhece isso pelo cabeçalho `Cf-Connecting-Ip`, trata o pedido como remoto e exige o PIN. Só aceita domínios `*.trycloudflare.com`.
 
 > [!WARNING]
 > O acesso pela rede é HTTP sem criptografia. Use só em rede de confiança. Na primeira vez, o Windows pergunta se libera o programa no firewall.
@@ -353,23 +420,52 @@ No teste de desempenho, 200 peças saíram de 82.800 para 18.800 nós em cerca d
 py -3 qa.py all
 ```
 
-Lint, checks de JavaScript e todos os testes (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`, e a dos módulos JavaScript é `py -3 qa.py mutate-js`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
+Lint, checks de JavaScript, os testes de unidade do motor Rust (`cargo test`) e todos os testes de Python (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`, e a dos módulos JavaScript é `py -3 qa.py mutate-js`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
 
-**Testes do núcleo**: gravação de dados, EPS, DWG, segurança do servidor, acesso pela rede, concorrência, módulos locais, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado). O GitHub Actions compila o motor Rust antes de rodar a suíte, a cada push e pull request.
+**Testes do núcleo** (25 arquivos em `tests/`): gravação de dados, EPS, DWG, CDR, segurança do servidor, acesso pela rede, PIN do chão de fábrica, concorrência, backup, licença, módulos `.cfmod`, módulos locais, instalador, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado).
+
+**No GitHub Actions** (a cada push e pull request): compila o motor Rust, roda `cargo test`, depois `tests/` e os testes dos módulos `producao`, `custos` e `indicadores`. Os testes que precisam de `jsdom` rodam só na máquina.
+
+<details>
+<summary><b>Comandos do <code>qa.py</code></b></summary>
+
+<br>
+
+| Comando | O que faz |
+|---|---|
+| `all` | Lint, JavaScript, testes e cobertura — o de sempre |
+| `unit` | Só os testes de unidade (núcleo e módulos) |
+| `js` | Sintaxe dos arquivos JavaScript e os checks que usam `jsdom` |
+| `lint` | Lint do Python (`ruff`) |
+| `cover` | Cobertura; `--estrito` falha se o escopo crítico ficar abaixo da meta |
+| `mutate` | Mutação do Python que mudou desde o último commit |
+| `mutate-js` | Mutação dos módulos JavaScript (hoje, `geomopt.js`) |
+| `bench-geomopt` | Mede o custo da importação e do otimizador de geometria |
+
+</details>
 
 <details>
 <summary><b>Testes de fluxo completo (Node.js)</b></summary>
 
 <br>
 
-Precisam do Node.js com o pacote `jsdom` instalado em qualquer pasta (`npm i jsdom` e `NODE_PATH` apontando para o `node_modules` dela):
+São nove, e o `py -3 qa.py js` roda todos. O `jsdom` já está no `node_modules/` do projeto; faltando, instale com `npm i jsdom`.
+
+| Arquivo | Cobre |
+|---|---|
+| `tests/e2e_jsdom.js` | A página inteira: importar, encaixar, exportar, presets, temas, prévia do PDF |
+| `tests/geomopt_check.js` | O otimizador de geometria |
+| `tests/sketch_check.js` | O esboço do Editor de Peças |
+| `tests/editor_e2e.js` | Integração do Editor com um `editor/` falso (não precisa do módulo compilado) |
+| `tests/editor_ui_check.js` | A interface do Editor |
+| `tests/backup_ui_check.js` | A tela de backup |
+| `tests/producao_check.js` | O módulo Produção |
+| `tests/demandas_check.js` | O módulo Demandas |
+| `tests/modulos_locais_check.js` | O carregamento dos módulos locais |
 
 ```bash
 node tests/e2e_jsdom.js
-node tests/editor_e2e.js
 ```
-
-`tests/editor_e2e.js` testa a integração do Editor de Peças com um `editor/` falso numa pasta temporária (não precisa do módulo compilado).
 
 </details>
 
@@ -395,11 +491,17 @@ py -3 qa.py bench-geomopt
 - **Eixo Y do EPS:** a origem segue a tela (canto superior esquerdo). Confirme o que a sua máquina espera antes de cortar.
 - **Curvas viram retas:** arcos e círculos são convertidos em polilinhas; o EPS sai só com segmentos de reta.
 - **Blocos de DXF (INSERT) não são lidos:** o programa avisa e pede confirmação; no CAD, exploda os blocos. POLYLINE antiga, SPLINE e ELLIPSE são lidas e convertidas em polilinha.
+- **Corte da sobra pelo contorno das peças:** os degraus acompanham a caixa de cada peça, não o contorno real, então peça curva deixa uma folga a mais. Em chapa desenhada, a linha de corte atravessa a caixa da chapa em vez de parar no contorno.
+- **O motor do navegador aproveita menos** que o do servidor e ignora canto de início, sentido e peças paralelas.
 - **Modelos e cores são compartilhados** entre todos os projetos.
 - Peças idênticas no mesmo arquivo viram quantidade; entre arquivos diferentes nunca se fundem.
 
 ---
 
 <div align="center">
+
+<img src="docs/marca/svg/cutflow.svg" width="36" alt="">
+
 <sub>CutFlow · Encaixe Chapa · feito para a produção de estofados</sub>
+
 </div>
