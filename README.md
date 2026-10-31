@@ -10,7 +10,7 @@
 Importe os desenhos, organize por produto e planejamento, deixe o motor distribuir tudo nas chapas<br>
 e exporte os arquivos prontos para a máquina de corte.
 
-[![Testes](https://github.com/GustavoGT-01/CutFlow/actions/workflows/test.yml/badge.svg)](https://github.com/GustavoGT-01/CutFlow/actions/workflows/test.yml)
+[![Testes](https://github.com/cutflowsistemas/CutFlow/actions/workflows/test.yml/badge.svg)](https://github.com/cutflowsistemas/CutFlow/actions/workflows/test.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Rust](https://img.shields.io/badge/motor-Rust-000000?logo=rust&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/interface-HTML%20%2B%20JS%20puro-F7DF1E?logo=javascript&logoColor=black)
@@ -43,7 +43,7 @@ e exporte os arquivos prontos para a máquina de corte.
 <img src="docs/marca/svg/modulo-produtos.svg" width="40" align="left" alt="">
 
 **Produtos**<br>
-Base de produtos com as peças importadas (DXF, DWG, CDR e SVG, com SPLINE e ELLIPSE). Cada peça tem quantidade, giro, espelhamento, material, espessura, espaço entre peças e margem próprios.
+Base de produtos com as peças importadas (DXF, DWG, CDR e SVG, com SPLINE e ELLIPSE). Cada peça tem quantidade, giro, espelhamento, material, espessura, espaço entre peças e margem próprios. Linhas abertas entram como **piques**, agrupados à peça a que pertencem.
 
 </td>
 <td width="50%" valign="top">
@@ -61,7 +61,7 @@ Junta produtos e quantidades por lote (ex.: `PLANEJAMENTO-LOTE1010`), com client
 <img src="docs/marca/svg/modulo-encaixar.svg" width="40" align="left" alt="">
 
 **Encaixe**<br>
-Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no servidor em vários núcleos (motor Rust), de 10 s a 2 h, com prévia ao vivo e botão para parar e ficar com o melhor até ali.
+Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no servidor em vários núcleos (motor Rust), de 10 s a 2 h, com prévia ao vivo e botão para parar e ficar com o melhor até ali. No ajuste manual, a roda gira a peça e o botão do meio arrasta a vista.
 
 </td>
 <td valign="top">
@@ -69,7 +69,7 @@ Rotação livre ou em passos, espelhamento, preenchimento de furos. Roda no serv
 <img src="docs/marca/svg/modulo-exportar.svg" width="40" align="left" alt="">
 
 **Exportação**<br>
-EPS, DXF, DWG e SVG, mais relatório em PDF. Nome padrão `NN-<espessura>MM-<material>-<planejamento>`. O EPS só é baixado se a releitura bater com o desenho (desvio de até 0,01 mm).
+EPS, DXF, DWG e SVG, mais relatório em PDF. Nome padrão `NN-<espessura>MM-<material>-<planejamento>`. O EPS só é baixado se a releitura bater com o desenho (desvio de até 0,01 mm). A prévia do PDF mostra folhas A4 de verdade, com navegação e zoom.
 
 </td>
 </tr>
@@ -87,13 +87,13 @@ Esboço paramétrico 2D com solver próprio em WebAssembly: cotas, relações, s
 <img src="docs/marca/svg/modulo-presets.svg" width="40" align="left" alt="">
 
 **Presets e Sistema**<br>
-Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros aparelhos da rede local com PIN (vários ao mesmo tempo sem conflito), backup, módulos e licença.
+Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros aparelhos da rede local com PIN (vários ao mesmo tempo sem conflito), backup, módulos, licença e **tema de cor** (Padrão, Lima, Âmbar, Rubi, Violeta, Esmeralda e Claro), que vale em todos os módulos.
 
 </td>
 </tr>
 </table>
 
-**E também:** importação com revisão (peças, material, espessura e avisos de cada arquivo; camadas `REBAIXO_x` e `FURO_x` viram rebaixo e furo cego) · detecção de duplicados por SHA-256 · encaixe salvo no planejamento com toda a configuração usada · histórico de importações, alterações e exportações · gravação atômica com backup diário · layout responsivo para desktop, tablet e celular.
+**E também:** importação com revisão (peças, material, espessura e avisos de cada arquivo; camadas `REBAIXO_x` e `FURO_x` viram rebaixo e furo cego) · [otimizador de geometria](#-otimizador-de-geometria) que enxuga os nós do desenho sem mudar a peça · detecção de duplicados por SHA-256 · relatório PDF que economiza tinta (fundo branco, peças só com contorno e espessura de linha à escolha) · encaixe salvo no planejamento com toda a configuração usada · histórico de importações, alterações e exportações · gravação atômica com backup diário · layout responsivo para desktop, tablet e celular.
 
 ---
 
@@ -206,7 +206,7 @@ Precisa do Inno Setup 6 (`winget install JRSoftware.InnoSetup`), do Rust e do No
 1. **Produtos**: crie o produto e importe as peças; ajuste quantidade, giro, espelhamento, espaço e margem de cada peça.
 2. **Planejamento**: crie um planejamento, adicione os produtos, defina quantidades, ordem e cores e clique em **Enviar para o encaixe**.
 3. **Encaixar**: confira a medida das chapas e a configuração, clique em **Encaixar** e depois em **Salvar encaixe** (fica guardado no planejamento).
-4. **Exportar**: gere EPS, DXF, DWG ou SVG, ou o relatório em PDF. Exemplo de nome: `01-18MM-MDF-PLANEJAMENTO-LOTE1010.eps`.
+4. **Exportar**: gere EPS, DXF, DWG ou SVG, ou o relatório em PDF. Exemplo de nome: `01-18MM-MDF-PLANEJAMENTO-LOTE1010.eps`. Antes de baixar o PDF dá para ver a prévia em folhas A4, escolher quantas chapas cabem por página e marcar **peças só com contorno**, que economiza tinta na impressão.
 
 ---
 
@@ -234,6 +234,7 @@ flowchart LR
 |---|---|
 | `index.html` | Interface (HTML e CSS) |
 | `app.js` | Lógica da página, leitura de DXF/SVG |
+| `geomopt.js` | Otimizador de geometria (roda em `geomopt.worker.js`) |
 | `server.py` | Servidor local e rotas da API |
 | `engine.py` | Prepara o encaixe (canto, sentido, corte comum), chama o motor e acompanha a tarefa |
 | `geom.py` | Geometria das peças: girar, espelhar, distância real entre contornos |
@@ -254,7 +255,9 @@ flowchart LR
 
 <br>
 
-Uma pasta `local/<nome>/` com `api.py` vira um módulo próprio deste computador. Fica fora do Git e do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`.
+Uma pasta `local/<nome>/` com `api.py` vira um módulo próprio, que fica fora do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`.
+
+Quatro módulos vão no repositório e entram nos testes: **Produção** (chão de fábrica, com o número da peça desenhado dentro do contorno), **Demandas**, **Custos** e **Indicadores**. Os demais ficam só na máquina de quem os usa — o `.gitignore` ignora `local/*` e abre exceção para esses quatro. Quem clonar o projeto recebe os quatro e precisa pedir os outros a quem os tem.
 
 </details>
 
@@ -312,6 +315,19 @@ wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>
 
 </details>
 
+### 🧬 Otimizador de geometria
+
+Desenhos de CAD costumam chegar com o contorno partido em muito mais pontos do que a forma precisa. O otimizador (`geomopt.js`) junta esses segmentos enquanto você revisa a importação, deixando a peça com menos nós e o encaixe mais rápido.
+
+Ele trabalha **sem perda**: cada redução é conferida contra o contorno original (caixa, área, perímetro, sentido, fechamento, distância de Hausdorff e cruzamentos). Qualquer conferência que falhe devolve o contorno como veio do arquivo e grava o motivo, que aparece na revisão. O desvio aceito é de 0,000001 mm.
+
+- Roda num **Web Worker**, sem travar a página, com prazo por peça e no total.
+- Sem Worker, com falha ou fora do prazo, a peça segue com a geometria original e a revisão avisa.
+- Só a importação do **Encaixar** passa por ele. O módulo local de orçamento tem leitura própria e não usa.
+- Para desligar: no console do navegador, `localStorage.setItem('nest-geomopt','off')`.
+
+No teste de desempenho, 200 peças saíram de 82.800 para 18.800 nós em cerca de 1 segundo.
+
 ---
 
 ## 🔒 Segurança
@@ -337,7 +353,7 @@ wasm-bindgen --target web --out-dir ../editor <o .wasm gerado>
 py -3 qa.py all
 ```
 
-Lint, checks de JavaScript e todos os testes (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
+Lint, checks de JavaScript e todos os testes (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`, e a dos módulos JavaScript é `py -3 qa.py mutate-js`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
 
 **Testes do núcleo**: gravação de dados, EPS, DWG, segurança do servidor, acesso pela rede, concorrência, módulos locais, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado). O GitHub Actions compila o motor Rust antes de rodar a suíte, a cada push e pull request.
 
@@ -361,10 +377,15 @@ node tests/editor_e2e.js
 
 ```bash
 python bench.py --seconds 30
-python bench.py --seconds 30 --motor rust
 ```
 
 Lê os projetos gravados em `data/` (sem alterar nada), roda o encaixe e mostra, por material e espessura, as chapas usadas, o comprimento usado na última chapa e o aproveitamento. Serve para comparar o motor antes e depois de uma mudança, com peças reais.
+
+Para medir o custo da importação e do otimizador de geometria:
+
+```bash
+py -3 qa.py bench-geomopt
+```
 
 ---
 
