@@ -3,6 +3,25 @@ rem Liga o CutFlow e abre no navegador. Feche esta janela para desligar.
 cd /d "%~dp0"
 title CutFlow - servidor (nao feche)
 
+rem Liga os modulos de local\<nome>\ (producao, demandas, custos, indicadores).
+set "NEST_LOCAL=1"
+
+rem Modo hospedado (Cloudflare Tunnel): o dominio publico fica em local\hospedado.txt, uma linha (fora do Git).
+rem Sem esse arquivo o CutFlow roda so local. O cloudflared e um servico do Windows.
+set "NEST_HOSTS="
+if exist "%~dp0local\hospedado.txt" (
+  set /p NEST_HOSTS=<"%~dp0local\hospedado.txt"
+)
+if defined NEST_HOSTS (
+  echo Modo hospedado: %NEST_HOSTS%
+  sc query cloudflared 2>nul | find "RUNNING" >nul
+  if errorlevel 1 (
+    echo AVISO: o servico do tunel ^(cloudflared^) nao esta rodando.
+    echo        Abra o PowerShell como administrador e rode: Start-Service Cloudflared
+    echo        O CutFlow abre so na maquina ate o tunel subir.
+  )
+)
+
 rem Python: prefere o lancador "py -3"; depois o Python da pasta do usuario; por ultimo "python" do PATH.
 set "PY="
 set "PYARG="
