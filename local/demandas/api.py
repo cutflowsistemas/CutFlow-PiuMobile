@@ -215,6 +215,20 @@ def _tk_novo(pid: str) -> str:
     return tk
 
 
+_FIXO: dict = {}   # pessoa -> tk do login do CutFlow ligado a ela; só em memória (se sumir, nasce outro)
+
+
+def _tk_fixo(pid: str) -> str:
+    """Token da pessoa a que um login do CutFlow está ligado. O servidor o põe em todo pedido desse login: a pessoa
+    age como ela mesma, sem código e sem o modo Escritório. Reaproveita o de antes enquanto valer."""
+    tk = _FIXO.get(pid)
+    if tk is not None and _tk_pessoa(tk) == pid:
+        return tk
+    tk = _tk_novo(pid)
+    _FIXO[pid] = tk
+    return tk
+
+
 def _tk_pessoa(tk):
     if not isinstance(tk, str):
         return None
@@ -1017,6 +1031,18 @@ def tick(agora: int | None = None) -> bool:
     return True
 
 
+def _entrar_vinculado(pid: str, t: int) -> dict:
+    """Entrada direta do login do CutFlow ligado a uma pessoa: o servidor já provou quem é, então sem código."""
+    with LOCK:
+        doc = ds.load()
+        p = _find(doc["pessoas"], pid)
+        s = _find(doc["setores"], p.get("setor")) if p else None
+        if p is None or not p.get("ativo") or s is None or not s.get("ativo"):
+            raise ApiError(401, "Sua pessoa nas Demandas está desativada ou foi removida. Fale com o administrador.")
+        v = calc.vista(doc, t, p)
+    return {"tk": _tk_fixo(pid), "eu": v["eu"], "vista": v}
+
+
 def _entrar(body: dict, t: int) -> dict:
     conferido = _codigo_fora(body)
     with LOCK:
@@ -1094,16 +1120,29 @@ def _handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
         raise ApiError(400, "Pedido inválido.")
     papel = ctx.get("papel")
     t = _agora()
+    fixo = ctx.get("pessoa")
+    fixo = fixo if isinstance(fixo, str) and fixo else None   # login do CutFlow ligado a uma pessoa (vem do servidor)
+    if method == "POST" and rest == "entrar_vinculado":
+        if fixo is None:
+            raise ApiError(403, "Este login não está ligado a uma pessoa das Demandas.")
+        return _entrar_vinculado(fixo, t)
+    if fixo is not None:
+        if method == "POST" and rest == "entrar":
+            raise ApiError(403, "Este login já está ligado a uma pessoa das Demandas.")
+        if method == "POST" and rest == "sair":
+            return {"ok": True}
+        body = dict(body, tk=_tk_fixo(fixo))   # nunca confia no tk do cliente: a identidade é a do cadastro
+    base = {"tk": body["tk"]} if fixo is not None else {}
     if method == "GET":
         if rest == "":
             with LOCK:
                 doc = ds.load()
-                if papel == "operador":   # tela "quem é você?" do tablet: só o necessário para escolher
+                if papel == "operador" and fixo is None:   # tela "quem é você?" do tablet: só o necessário para escolher
                     return {"setores": [calc.setor_publico(s) for s in doc["setores"] if s.get("ativo")],
                             "pessoas": [calc.pessoa_publica(p) for p in doc["pessoas"] if p.get("ativo")]}
-                return _vista_de(doc, _ator(doc, {}, papel), t)
+                return _vista_de(doc, _ator(doc, base, papel), t)
         if rest.startswith("anexo/"):
-            return _ler_anexo(rest[len("anexo/"):], papel, {})
+            return _ler_anexo(rest[len("anexo/"):], papel, base)
         raise ApiError(404, "Caminho das demandas desconhecido.")
     if method != "POST":
         raise ApiError(404, "Caminho das demandas desconhecido.")

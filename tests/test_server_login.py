@@ -148,7 +148,7 @@ class RedeETokens(Dados):
         with mock.patch.object(server.time, "time", return_value=exp):
             self.assertIsNone(server.session_info(ck))               # no instante da validade já expirou
         info = server.session_info(ck)
-        self.assertEqual(info, {"usuario": "ana", "nome": "ana", "admin": False, "papel": "completo", "modulos": ["demandas"]})
+        self.assertEqual(info, {"usuario": "ana", "nome": "ana", "admin": False, "papel": "completo", "modulos": ["demandas"], "pessoa": None})
         usuarios.editar("ana", {"nome": "Ana Souza", "admin": True, "chao": True}, CONHECIDOS)
         info = server.session_info(ck)
         self.assertEqual((info["nome"], info["admin"], info["papel"]), ("Ana Souza", True, "completo"))   # admin nunca é do chão

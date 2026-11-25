@@ -801,14 +801,15 @@ function renderNet(n){
 async function loadNet(){try{const n=await api('/api/rede');S.net=n;renderNet(n)}catch(e){$('#net').hidden=true}}
 $('#netOn').onchange=async e=>{try{const n=await api('/api/rede',{on:e.target.checked});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad');loadNet()}};
 /* ---------- módulo fixo Usuários: só no computador principal (o servidor responde 403 para quem entrou pela rede) ---------- */
-const U={lista:[],mods:[],bloq:0,edit:null,q:'',fil:'todos',carregado:false};
+const U={lista:[],mods:[],pessoas:[],bloq:0,edit:null,q:'',fil:'todos',carregado:false};
+const uPessoaNome=id=>{const p=U.pessoas.find(x=>x.id===id);return p?p.nome:id};
 const U_ROT={produtos:['Produtos','Cadastro de produtos e peças'],planejamento:['Planejamento','Lotes e planejamento'],encaixe:['Encaixar','Encaixe nas chapas'],export:['Exportar','Exportar para corte'],
   presets:['Presets','Presets de corte'],producao:['Produção','Apontamento no chão de fábrica'],demandas:['Demandas','Demandas, agenda e avisos'],custos:['Custos','Custos e orçamento'],indicadores:['Indicadores','Indicadores da fábrica']};
 const U_GRP=[['Núcleo',['produtos','planejamento','encaixe','export']],['Módulos de fábrica',['producao','demandas','custos','indicadores']],['Configurações',['presets']]];
 const uRot=m=>(U_ROT[m]||[m,''])[0];
 const uIc=n=>`<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
 async function usrAbrir(){U.edit=null;await usrCarregar();usrRender()}
-async function usrCarregar(){try{const r=await api('/api/usuarios');U.lista=r.usuarios||[];U.mods=r.modulos||[];U.bloq=r.bloqueados||0;U.carregado=true}catch(e){U.carregado=false;toast(e.message||'Não foi possível carregar os usuários.','bad')}}
+async function usrCarregar(){try{const r=await api('/api/usuarios');U.lista=r.usuarios||[];U.mods=r.modulos||[];U.pessoas=r.pessoas||[];U.bloq=r.bloqueados||0;U.carregado=true}catch(e){U.carregado=false;toast(e.message||'Não foi possível carregar os usuários.','bad')}}
 function usrRender(){const el=$('#usr');if(!el)return;el.innerHTML=U.edit===null?usrLista():usrForm()}
 function usrLista(){
   const q=U.q.trim().toLowerCase();
@@ -816,7 +817,7 @@ function usrLista(){
   const ativos=U.lista.filter(u=>u.ativo).length,sess=U.lista.reduce((s,u)=>s+(u.sessoes||0),0);
   const linhas=L.map(u=>`<div class="u-row${u.ativo?'':' off'}">
     <div class="u-nome"><span class="av">${esc(u.nome.slice(0,1).toUpperCase())}</span><div><b>${esc(u.nome)}</b><small>@${esc(u.login)}${u.admin?' · administrador':u.chao?' · chão de fábrica':''}</small></div></div>
-    <div class="u-mods">${u.admin?'<span class="u-chip">Administrador · acesso a tudo</span>':u.modulos.length?u.modulos.map(m=>`<span class="u-chip">${esc(uRot(m))}</span>`).join(''):'<span class="u-chip n">Nenhum módulo</span>'}</div>
+    <div class="u-mods">${u.admin?'<span class="u-chip">Administrador · acesso a tudo</span>':u.modulos.length?u.modulos.map(m=>`<span class="u-chip">${esc(uRot(m))}${m==='demandas'&&u.pessoa?' · '+esc(uPessoaNome(u.pessoa)):''}</span>`).join(''):'<span class="u-chip n">Nenhum módulo</span>'}</div>
     <div class="u-ult"><span>${esc(u.ultimo||'nunca entrou')}</span><small>${u.sessoes?u.sessoes+' sessão(ões) aberta(s)':'&nbsp;'}</small></div>
     <div><span class="u-pill ${u.ativo?'ok':'off'}"><i></i>${u.ativo?'Ativo':'Desativado'}</span></div>
     <div class="u-act"><button type="button" data-ue="${esc(u.login)}">${uIc('i-edit')} Editar</button><button type="button" class="dng" data-ud="${esc(u.login)}" aria-label="Excluir ${esc(u.nome)}" title="Excluir">${uIc('i-trash')}</button></div></div>`).join('');
@@ -849,27 +850,37 @@ function usrForm(){
     <div class="u-box"><h4>${uIc('i-users')} Módulos liberados <span>marque o que este usuário pode abrir</span></h4>
       <div class="u-quick"><button type="button" data-uq="*" data-adm="1">Administrador (tudo)</button><button type="button" data-uq="demandas">Só Demandas</button><button type="button" data-uq="producao,demandas" data-chao="1">Chão de fábrica</button><button type="button" data-uq="produtos,planejamento,encaixe,export,presets">Escritório</button><button type="button" data-uq="*">Marcar tudo</button><button type="button" data-uq="">Limpar</button></div>
       ${grupos}${outros}
+      ${usrPessoaCampo(u)}
       <div class="u-g"><span>Somente administrador</span><div class="u-mgrid"><div class="u-mod lock" title="Só o computador principal"><span><b>Usuários</b><small>Só no computador principal</small></span></div><div class="u-mod lock" title="Só o computador principal"><span><b>Sistema</b><small>Backup, licença, rede</small></span></div></div></div>
       <div class="u-sum" id="uSum"></div></div></div>
     <div class="u-foot">${novo?'':`<button type="button" class="dng" data-ud="${esc(u.login)}">${uIc('i-trash')} Excluir</button>`}<span class="sp"></span><button type="button" id="uCancela">Cancelar</button><button type="button" class="pri" id="uSalva">Salvar usuário</button></div>`}
+function usrPessoaCampo(u){
+  const ops=U.pessoas.map(p=>{const outro=p.usuario&&p.usuario!==u.login;
+    return `<option value="${esc(p.id)}"${p.id===u.pessoa?' selected':''}${outro?' disabled':''}>${esc(p.nome)} — ${esc(p.setor_nome||p.setor||'sem setor')}${outro?' (já ligada a @'+esc(p.usuario)+')':''}</option>`}).join('');
+  const sumida=u.pessoa&&!U.pessoas.some(p=>p.id===u.pessoa)?`<option value="${esc(u.pessoa)}" selected>${esc(u.pessoa)} (desativada ou removida)</option>`:'';
+  return `<label class="f" id="uPessoaBox"${u.modulos.includes('demandas')||u.admin?'':' hidden'}>Pessoa nas Demandas
+    <select id="uPessoa" aria-label="Pessoa nas Demandas"><option value="">Nenhuma (login normal das Demandas)</option>${sumida}${ops}</select>
+    <small>Ao entrar, este usuário cai direto nas Demandas como essa pessoa, sem escolher quem é e sem código de 4 dígitos. Cada pessoa só pode estar ligada a um usuário.</small></label>`}
 function usrResumo(){const adm=$('#uAdmin')&&$('#uAdmin').checked,el=$('#uSum');if(!el)return;
   document.querySelectorAll('#usr input[name=umod]').forEach(c=>{if(adm)c.checked=true;c.disabled=!!adm});
   if($('#uChao')){if(adm)$('#uChao').checked=false;$('#uChao').disabled=!!adm}
   const on=[...document.querySelectorAll('#usr input[name=umod]:checked')].map(c=>c.value);
+  const dem=document.querySelector('#usr input[name=umod][value=demandas]'),cx=$('#uPessoaBox');if(cx)cx.hidden=!(dem&&dem.checked);
   if(adm){el.innerHTML='<span><b>Administrador:</b> vê todos os módulos e a tela Usuários.</span>';return}
   el.innerHTML=on.length?'<span>Vai ver só:</span> '+on.map(k=>`<span class="u-chip">${esc(uRot(k))}</span>`).join(''):'<span><b>Nenhum módulo marcado.</b> O usuário entra, mas não vê nada.</span>'}
 async function usrSalvar(){
   const novo=U.edit==='',body={nome:$('#uNome').value.trim(),ativo:$('#uAtivo').checked,chao:$('#uChao').checked,admin:$('#uAdmin').checked,
     modulos:[...document.querySelectorAll('#usr input[name=umod]:checked')].map(c=>c.value)};
+  body.pessoa=body.modulos.includes('demandas')&&$('#uPessoa')?$('#uPessoa').value:'';   // sem Demandas marcadas, a ligação some
   const s1=$('#uSenha').value,s2=$('#uSenha2').value;
   if(novo){body.login=$('#uLogin').value.trim().toLowerCase();if(!s1){toast('Defina uma senha.','bad');return}}else body.login=U.edit;
   if(s1||s2){if(s1!==s2){toast('A confirmação da senha não confere.','bad');return}if(s1.length<8){toast('A senha precisa ter pelo menos 8 caracteres.','bad');return}body.senha=s1}
-  try{const r=await api(novo?'/api/usuarios/criar':'/api/usuarios/editar',body);U.lista=r.usuarios||[];U.mods=r.modulos||U.mods;U.bloq=r.bloqueados||0;U.edit=null;usrRender();toast('Usuário '+(novo?'criado':'salvo')+'.','ok')}
+  try{const r=await api(novo?'/api/usuarios/criar':'/api/usuarios/editar',body);U.lista=r.usuarios||[];U.mods=r.modulos||U.mods;U.pessoas=r.pessoas||U.pessoas;U.bloq=r.bloqueados||0;U.edit=null;usrRender();toast('Usuário '+(novo?'criado':'salvo')+'.','ok')}
   catch(e){toast(e.message||'Não foi possível salvar.','bad')}}
 async function usrExcluir(login){
   const u=U.lista.find(x=>x.login===login);if(!u)return;
   if(!await ask('Excluir o usuário “'+u.nome+'” (@'+u.login+')? Quem estiver logado com ele sai agora. Não dá para desfazer.','Excluir'))return;
-  try{const r=await api('/api/usuarios/excluir',{login});U.lista=r.usuarios||[];U.bloq=r.bloqueados||0;U.edit=null;usrRender();toast('Usuário excluído.','ok')}catch(e){toast(e.message||'Não foi possível excluir.','bad')}}
+  try{const r=await api('/api/usuarios/excluir',{login});U.lista=r.usuarios||[];U.pessoas=r.pessoas||U.pessoas;U.bloq=r.bloqueados||0;U.edit=null;usrRender();toast('Usuário excluído.','ok')}catch(e){toast(e.message||'Não foi possível excluir.','bad')}}
 document.addEventListener('click',e=>{const t=e.target;if(!t.closest||!t.closest('#usr'))return;
   const b=t.closest('button');if(!b)return;
   if(b.id==='uNovo'){U.edit='';usrRender();usrResumo();return}
@@ -885,7 +896,9 @@ document.addEventListener('click',e=>{const t=e.target;if(!t.closest||!t.closest
     $('#uAdmin').checked=!!b.dataset.adm;
     document.querySelectorAll('#usr input[name=umod]').forEach(c=>{c.checked=lista.includes(c.value)});
     if(b.dataset.chao)$('#uChao').checked=true;usrResumo()}});
-document.addEventListener('change',e=>{if(e.target.name==='umod'||e.target.id==='uAdmin')usrResumo()});
+document.addEventListener('change',e=>{
+  if(e.target.id==='uPessoa'&&e.target.value){const d=document.querySelector('#usr input[name=umod][value=demandas]');if(d)d.checked=true}   // ligar a uma pessoa libera as Demandas
+  if(e.target.name==='umod'||e.target.id==='uAdmin'||e.target.id==='uPessoa')usrResumo()});
 document.addEventListener('input',e=>{if(e.target.id==='uBusca'){U.q=e.target.value;const p=e.target.selectionStart;usrRender();const n=$('#uBusca');if(n){n.focus();n.setSelectionRange(p,p)}}});
 /* Backup, módulos e licença: só no computador principal (o servidor responde 403 para aparelho da rede). A senha só passa pelo campo e pelo POST. */
 const fmtBytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';

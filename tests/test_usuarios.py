@@ -164,9 +164,39 @@ class RegrasTests(unittest.TestCase):
         self.assertTrue(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "admin": True})["admin"])
         self.assertFalse(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "admin": "sim"})["admin"])
 
+    def test_ligar_a_pessoa_das_demandas(self):
+        pessoas = {"p0", "p1"}
+        u = usuarios.criar({"login": "ana", "senha": "senha-boa-1", "modulos": [], "pessoa": "p0"}, CONHECIDOS, pessoas)
+        self.assertEqual((u["pessoa"], u["modulos"]), ("p0", ["demandas"]))     # ligar libera Demandas
+        self.assertIsNone(self.novo("bia")["pessoa"])                           # sem pedir: sem ligação
+        self.assertIsNone(self.novo("cida", pessoa="")["pessoa"])
+        self.assertIn("já está ligada ao usuário @ana", self.erro(usuarios.criar, {"login": "dani", "senha": "senha-boa-1", "pessoa": "p0"}, CONHECIDOS, pessoas))
+        self.assertEqual(self.erro(usuarios.criar, {"login": "dani", "senha": "senha-boa-1", "pessoa": "p9"}, CONHECIDOS, pessoas), "Pessoa não encontrada nas Demandas.")
+        self.assertEqual(self.erro(usuarios.criar, {"login": "dani", "senha": "senha-boa-1", "pessoa": "p1"}, CONHECIDOS, None), "O módulo Demandas não está instalado.")
+        self.assertEqual(self.erro(usuarios.criar, {"login": "dani", "senha": "senha-boa-1", "pessoa": "a b"}, CONHECIDOS, pessoas), "Pessoa inválida.")
+        self.assertEqual(self.erro(usuarios.criar, {"login": "dani", "senha": "senha-boa-1", "pessoa": 5}, CONHECIDOS, pessoas), "Pessoa inválida.")
+        self.assertEqual(self.erro(usuarios.criar, {"login": "dani", "senha": "senha-boa-1", "pessoa": "x" * 41}, CONHECIDOS, pessoas), "Pessoa inválida.")
+        self.assertIsNone(usuarios.obter("dani"))
+        # editar: ligar, mudar, soltar; a mesma pessoa de novo não confere nada (pode ter sido desativada)
+        usuarios.editar("bia", {"pessoa": "p1"}, CONHECIDOS, pessoas)
+        self.assertEqual(usuarios.obter("bia")["pessoa"], "p1")
+        self.assertIn("demandas", usuarios.obter("bia")["modulos"])
+        usuarios.editar("bia", {"pessoa": "p1", "nome": "Bia"}, CONHECIDOS, set())    # p1 sumiu da lista: segue ligada
+        self.assertEqual(usuarios.obter("bia")["pessoa"], "p1")
+        usuarios.editar("bia", {"nome": "Bia 2"}, CONHECIDOS)                          # editar outra coisa não mexe
+        self.assertEqual(usuarios.obter("bia")["pessoa"], "p1")
+        self.assertIn("já está ligada", self.erro(usuarios.editar, "bia", {"pessoa": "p0"}, CONHECIDOS, pessoas))
+        usuarios.editar("bia", {"pessoa": None}, CONHECIDOS, pessoas)
+        self.assertIsNone(usuarios.obter("bia")["pessoa"])
+        usuarios.editar("bia", {"pessoa": "p1", "modulos": ["custos"]}, CONHECIDOS, pessoas)   # Demandas volta junto da ligação
+        self.assertEqual(usuarios.obter("bia")["modulos"], ["custos", "demandas"])
+        self.assertEqual(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "pessoa": "p0"})["pessoa"], "p0")
+        self.assertIsNone(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "pessoa": ""})["pessoa"])
+        self.assertIsNone(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "pessoa": 3})["pessoa"])
+
     def test_registro_criado_tem_todos_os_campos(self):
         u = self.novo(nome="Ana Souza", modulos=["demandas"], chao=True)
-        self.assertEqual(sorted(u), ["admin", "ativo", "chao", "criado", "login", "modulos", "nome", "ultimo"])
+        self.assertEqual(sorted(u), ["admin", "ativo", "chao", "criado", "login", "modulos", "nome", "pessoa", "ultimo"])
         self.assertEqual((u["login"], u["nome"], u["modulos"], u["ativo"], u["chao"], u["ultimo"]), ("ana", "Ana Souza", ["demandas"], True, True, None))
         self.assertRegex(u["criado"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         padrao = self.novo("bia")

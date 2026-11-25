@@ -19,6 +19,7 @@ import store
 LOCK = threading.RLock()
 LOGIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,29}$")   # minúsculas, números, ponto, traço e sublinhado; 2 a 30
 MODULO_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
+PESSOA_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")   # id de pessoa nas Demandas
 SENHA_MIN, SENHA_MAX = 8, 128
 NOME_MAX = 60
 MAX_USUARIOS = 200
@@ -118,6 +119,23 @@ def _limpa_modulos(mods, conhecidos) -> list:
     return [m for m in dict.fromkeys(mods)]   # sem repetidos, na ordem em que vieram
 
 
+def _limpa_pessoa(valor, pessoas, lista, login) -> str | None:
+    """Pessoa das Demandas a que o usuário fica ligado (None = sem ligação). pessoas = ids que existem lá, ou None se o
+    módulo Demandas não está instalado. Cada pessoa só pode estar ligada a um usuário."""
+    if valor is None or valor == "":
+        return None
+    if not isinstance(valor, str) or not PESSOA_RE.match(valor):
+        raise UsuarioErro("Pessoa inválida.")
+    if pessoas is None:
+        raise UsuarioErro("O módulo Demandas não está instalado.")
+    if valor not in pessoas:
+        raise UsuarioErro("Pessoa não encontrada nas Demandas.")
+    for u in lista:
+        if u["login"] != login and u.get("pessoa") == valor:
+            raise UsuarioErro("Essa pessoa já está ligada ao usuário @%s." % u["login"])
+    return valor
+
+
 def _limpa_nome(nome, login) -> str:
     if nome is None or (isinstance(nome, str) and not nome.strip()):
         return login
@@ -130,6 +148,7 @@ def publico(u: dict) -> dict:
     """O que a tela vê: nunca o hash."""
     return {"login": u["login"], "nome": u.get("nome") or u["login"], "modulos": list(u["modulos"]),
             "ativo": u.get("ativo", True) is True, "chao": u.get("chao") is True, "admin": u.get("admin") is True,
+            "pessoa": u.get("pessoa") if isinstance(u.get("pessoa"), str) and u.get("pessoa") else None,
             "criado": u.get("criado"), "ultimo": u.get("ultimo")}
 
 
@@ -149,7 +168,7 @@ def obter(login) -> dict | None:
     return None
 
 
-def criar(body: dict, conhecidos) -> dict:
+def criar(body: dict, conhecidos, pessoas=None) -> dict:
     with LOCK:
         lista = list(_ler())
         login = _limpa_login(body.get("login"))
@@ -160,12 +179,15 @@ def criar(body: dict, conhecidos) -> dict:
         u = {"login": login, "nome": _limpa_nome(body.get("nome"), login), "hash": hash_senha(_limpa_senha(body.get("senha"))),
              "modulos": _limpa_modulos(body.get("modulos", []), conhecidos), "ativo": body.get("ativo", True) is not False,
              "chao": body.get("chao") is True, "admin": body.get("admin") is True, "criado": time.strftime("%Y-%m-%d %H:%M"), "ultimo": None}
+        u["pessoa"] = _limpa_pessoa(body.get("pessoa"), pessoas, lista, login)
+        if u["pessoa"] and "demandas" not in u["modulos"]:
+            u["modulos"].append("demandas")   # ligar a uma pessoa das Demandas libera as Demandas
         lista.append(u)
         _gravar(lista)
         return publico(u)
 
 
-def editar(login, body: dict, conhecidos) -> dict:
+def editar(login, body: dict, conhecidos, pessoas=None) -> dict:
     """Muda só o que veio; senha vazia ou ausente mantém a atual. O login não muda (as sessões apontam para ele)."""
     with LOCK:
         lista = list(_ler())
@@ -185,6 +207,10 @@ def editar(login, body: dict, conhecidos) -> dict:
                 novo["chao"] = body.get("chao") is True
             if "admin" in body:
                 novo["admin"] = body.get("admin") is True
+            if "pessoa" in body and (body.get("pessoa") or None) != u.get("pessoa"):   # igual à de antes: nada a conferir (pode ter sido desativada)
+                novo["pessoa"] = _limpa_pessoa(body.get("pessoa"), pessoas, lista, login)
+            if novo.get("pessoa") and "demandas" not in novo["modulos"]:
+                novo["modulos"] = novo["modulos"] + ["demandas"]
             lista[i] = novo
             _gravar(lista)
             return publico(novo)

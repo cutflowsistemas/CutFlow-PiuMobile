@@ -63,7 +63,8 @@ CRITICO = {
     "local/demandas/demandas_calc.py": (["local/demandas/test_demandas_calc.py"], None),
     "local/demandas/demandas_agenda.py": (["local/demandas/test_demandas_agenda.py"], None),
     "local/demandas/demandas_avisos.py": (["local/demandas/test_demandas_avisos.py"], None),
-    "local/demandas/api.py": (["local/demandas/test_demandas_api.py", "local/demandas/test_demandas_gate.py"], None),
+    "local/demandas/api.py": (["local/demandas/test_demandas_api.py", "local/demandas/test_demandas_gate.py",
+                               "local/demandas/test_demandas_vinculo.py"], None),
 }
 # alvos de módulos que só existem nesta máquina (fora do Git): local/qa_local.json, no mesmo formato
 _extra = ROOT / "local" / "qa_local.json"

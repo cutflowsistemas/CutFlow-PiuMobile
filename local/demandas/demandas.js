@@ -24,7 +24,7 @@ const SUB_OP = 'Receba, execute e acompanhe as solicitações do seu setor.';
 
 /* ---------- estado (só memória da página: o tk nunca vai para storage) ---------- */
 const D = {
-  booted: false, srv: null, euPronto: false, pub: null, v: null, at: 0, tk: null, eu: null, role: null, imp: null,
+  booted: false, srv: null, fixo: null, fixoErr: '', euPronto: false, pub: null, v: null, at: 0, tk: null, eu: null, role: null, imp: null,
   tab: 'painel', opTab: 'recv', opF: 'mine', view: 'board', mapSort: 'crit', q: '', fSt: '', fSec: '', fPrio: '', fType: '',
   hq: '', hSt: '', hFrom: '', hTo: '', hArq: '', arq: null, period: 7, crono: null, cronoP: 0,
   cr: {modo: '13h', por: 'setor', desl: 0, dados: null, chave: ''},   // cronograma multidia
@@ -462,6 +462,10 @@ function whoBody(){
 }
 function renderLogin(){
   const box = $('dm-login');
+  if(D.fixo){   // ligado a uma pessoa: não há o que escolher; só aparece se a entrada falhou (pessoa desativada ou removida)
+    box.innerHTML = '<div class="dm-lgcard"><div class="dm-lghead"><h2>Central de demandas</h2><p>' + esc(D.fixoErr || 'Entrando…') + '</p></div></div>';
+    return;
+  }
   // o cartão é montado (e anima) uma vez; trocar de etapa redesenha só o corpo, como o #lgBody do DEMANDA
   if(!$('dm-lgbody') || !box.contains($('dm-lgbody'))) box.innerHTML = '<form class="dm-lgcard" id="dm-lgform" novalidate><div class="dm-lghead"><h2>Quem é você?</h2><p class="dm-bfn">Central de demandas</p><p>Entre com o seu código pessoal de 4 dígitos.</p></div><div id="dm-lgbody"></div><button type="submit" class="dm-btn dm-primary dm-lgbtn">Entrar</button></form>';
   $('dm-lgbody').innerHTML = whoBody();
@@ -509,7 +513,25 @@ async function logout(){
   await loadPub();
   render();
 }
+/* Login do CutFlow ligado a uma pessoa: o servidor já sabe quem é, então entra direto, sem "Quem é você?" nem código. */
+async function entrarFixo(){
+  D.fixoErr = '';
+  let r = null;
+  try{r = await call('entrar_vinculado', {}, {raw: true, notk: true, notake: true})}
+  catch(e){D.fixoErr = errMsg(e); return false}
+  if(!r || !r.tk){D.fixoErr = 'Não foi possível entrar nas Demandas.'; return false}
+  become('pessoa', r.eu, String(r.tk));
+  D.opTab = 'recv'; D.opF = 'mine';
+  take(r);
+  return true;
+}
+const naoTroca = () => {toast('Este login está ligado a ' + (D.eu && D.eu.nome || 'uma pessoa') + '. Para entrar como outra pessoa, saia do CutFlow e entre com outro usuário.')};
 function lost(m){
+  if(D.fixo){   // o servidor dá outro token na hora; se a pessoa foi desativada, a tela explica
+    become(null);
+    entrarFixo().then(ok => {if(ok) closeModal(); render(); if(!ok) dtoast('🔒 ' + D.fixoErr)});
+    return;
+  }
   become(null);
   D.lg.err = m || 'Identifique-se de novo.'; D.lg.code = '';
   closeModal(); render();
@@ -1760,9 +1782,9 @@ function act(a, d, el, ev){
     case 'ax': {const al = el.closest('.dm-alert'); if(al){const nid = al.dataset.n; al.remove(); if(nid) call('nota/lida', {nid: num(nid)}, {quiet: true}).then(() => {renderBell(); if(D.notif) renderNotif()})} break}
     case 'new': if(!D.role || D.imp) return; openNew(); break;
     case 'theme': root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; break;
-    case 'who': if(D.role) openWho(); else{const f = $('dm-login').querySelector('button'); if(f) f.focus({preventScroll: true})} break;
+    case 'who': if(D.fixo) naoTroca(); else if(D.role) openWho(); else{const f = $('dm-login').querySelector('button'); if(f) f.focus({preventScroll: true})} break;
     case 'mclose': closeModal(); break;
-    case 'logout': logout(); break;
+    case 'logout': if(D.fixo) naoTroca(); else logout(); break;
     case 'lgk': D.lg.k = d.v; D.lg.err = ''; D.lg.code = ''; rerenderWho(); break;
     case 'lgs': D.lg.sec = d.v; D.lg.user = ''; D.lg.err = ''; rerenderWho(); break;
     case 'lgu': D.lg.user = d.v; D.lg.err = ''; rerenderWho(); {const f = $('dm-lg-code'); if(f) f.focus()} break;
@@ -1928,8 +1950,9 @@ function onKey(e){
 /* ---------- ciclo de vida ---------- */
 async function boot(){
   D.booted = true;
-  try{const eu = await window.api('/api/eu'); D.srv = eu && eu.papel || null}catch(_){D.srv = null}
+  try{const eu = await window.api('/api/eu'); D.srv = eu && eu.papel || null; D.fixo = eu && eu.pessoa || null}catch(_){D.srv = null; D.fixo = null}
   D.euPronto = true;
+  if(D.fixo) await entrarFixo();
   await loadPub();
   render();
 }

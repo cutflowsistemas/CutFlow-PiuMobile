@@ -347,7 +347,7 @@ def _cookie_token(cookie_header: str | None) -> str | None:
 
 def session_info(cookie_header: str | None) -> dict | None:
     """Quem é o dono da sessão do cookie, lido do cadastro a cada pedido: editar módulos, desativar ou excluir o
-    usuário vale na hora. {"usuario", "nome", "admin", "papel", "modulos"}; papel "operador" = aparelho do chão de fábrica."""
+    usuário vale na hora. {"usuario", "nome", "admin", "papel", "modulos", "pessoa"}; papel "operador" = aparelho do chão de fábrica."""
     token = _cookie_token(cookie_header)
     if token is None:
         return None
@@ -360,7 +360,8 @@ def session_info(cookie_header: str | None) -> dict | None:
         return None
     adm = u.get("admin") is True   # administrador: todos os módulos e a tela Usuários; nunca aparelho do chão
     return {"usuario": u["login"], "nome": u.get("nome") or u["login"], "admin": adm,
-            "papel": "operador" if u.get("chao") is True and not adm else "completo", "modulos": list(u["modulos"])}
+            "papel": "operador" if u.get("chao") is True and not adm else "completo", "modulos": list(u["modulos"]),
+            "pessoa": u.get("pessoa") if isinstance(u.get("pessoa"), str) and u.get("pessoa") else None}
 
 
 def sessao_encerrar(cookie_header: str | None) -> None:
@@ -395,7 +396,7 @@ OPERADOR_ROTAS = frozenset({
 })
 OPERADOR_RE = re.compile(r"GET /api/local/producao/(fila|chapa)/[A-Za-z0-9_-]{1,40}"
                          r"|GET /local/(producao|demandas)/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,59}"
-                         r"|POST /api/local/demandas/(entrar|sair|vista|demanda/(criar|aceitar|pausar|retomar|concluir"
+                         r"|POST /api/local/demandas/(entrar|entrar_vinculado|sair|vista|demanda/(criar|aceitar|pausar|retomar|concluir"
                          r"|cancelar|reatribuir|cobrar|comentar)|anexo/(enviar|ler|apagar)|nota/(lida|todas)|aviso/prefs)")
 OPERADOR_MSG = "Aparelho do chão de fábrica: só apontamento e demandas."
 ROTAS_BASE = frozenset({"/", "/index.html", "/app.js", "/geomopt.js", "/geomopt.worker.js", "/api/eu", "/api/modules", "/api/presence", "/api/logout"})
@@ -1181,6 +1182,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/eu":
             return self._json({"papel": self.papel, "usuario": self.sessao["usuario"] if self.sessao else None,
                                "nome": self.sessao["nome"] if self.sessao else None, "admin": self.admin,
+                               "pessoa": self.sessao["pessoa"] if self.sessao else None,   # pessoa das Demandas a que o login está ligado
                                "modulos": sorted(self.modulos) if self.modulos is not None else None})
         if ("GET", path) in ADMIN:
             return self._admin(path, b"")
@@ -1252,7 +1254,24 @@ class Handler(SimpleHTTPRequestHandler):
         for u in lista:
             u["sessoes"] = abertas.get(u["login"], 0)
         locais = [n for n in usuarios.LOCAIS if n in local_modules()] + sorted(n for n in local_modules() if n not in usuarios.LOCAIS)
-        return {"usuarios": lista, "modulos": list(usuarios.CORE) + locais, "bloqueados": bloqueados}
+        ligadas = {u["pessoa"]: u["login"] for u in lista if u.get("pessoa")}
+        pessoas = [dict(p, usuario=ligadas.get(p["id"])) for p in self._pessoas_demandas() or []]
+        return {"usuarios": lista, "modulos": list(usuarios.CORE) + locais, "bloqueados": bloqueados, "pessoas": pessoas}
+
+    @staticmethod
+    def _pessoas_demandas():
+        """Pessoas ativas do módulo Demandas (a mesma lista pública da tela "Quem é você?"), com o nome do setor;
+        None se o módulo não está ligado nesta pasta."""
+        mod = local_modules().get("demandas")
+        if mod is None or not hasattr(mod, "handle"):
+            return None
+        try:
+            d = mod.handle("GET", "", {}, {"papel": "operador"})
+        except Exception:
+            return None
+        setores = {x.get("id"): x.get("nome") for x in d.get("setores", [])}
+        return [{"id": p["id"], "nome": p.get("nome") or p["id"], "setor": p.get("setor"), "setor_nome": setores.get(p.get("setor"))}
+                for p in d.get("pessoas", []) if isinstance(p, dict) and isinstance(p.get("id"), str)]
 
     def _local_api(self, method: str, path: str, raw: bytes) -> None:
         """/api/local/<nome>/<resto> -> handle() do módulo; a trava fica com ele via ctx["lease_owner"]."""
@@ -1266,7 +1285,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self._fail(400, "JSON inválido.")
         if not isinstance(body, dict):
             return self._fail(400, "Pedido inválido.")
-        ctx = {"tab": self.headers.get("X-Tab"), "lease_owner": lease_owner, "papel": self.papel}
+        # "pessoa" vem do cadastro do usuário da sessão, nunca do pedido: o módulo age como ela, sem tela de identificação
+        ctx = {"tab": self.headers.get("X-Tab"), "lease_owner": lease_owner, "papel": self.papel,
+               "pessoa": self.sessao["pessoa"] if self.sessao else None}
         try:
             out = mod.handle(method, rest, body, ctx)
         except Exception as exc:
@@ -1381,11 +1402,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Pedido inválido.")
                 conhecidos = usuarios.modulos_conhecidos(local_modules().keys())
+                ids = self._pessoas_demandas()
+                pessoas = None if ids is None else {p["id"] for p in ids}
                 if path.endswith("/criar"):
-                    usuarios.criar(body, conhecidos)
+                    usuarios.criar(body, conhecidos, pessoas)
                 elif path.endswith("/editar"):
                     login = body.get("login")
-                    usuarios.editar(login, body, conhecidos)
+                    usuarios.editar(login, body, conhecidos, pessoas)
                     if body.get("senha") not in (None, "") or body.get("ativo") is False:
                         sessoes_revogar(login)   # senha nova ou desativado: quem estava logado sai
                 else:
