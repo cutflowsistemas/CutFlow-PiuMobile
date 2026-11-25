@@ -120,11 +120,13 @@ Transforma o planejamento em ordem de produção e acompanha o chão de fábrica
 <td width="50%" valign="top">
 
 **Demandas**<br>
-Pedidos entre setores: abrir, aceitar, pausar, comentar e concluir, com o escritório acompanhando o atraso. Abas do escritório: Painel, Solicitações, Histórico, Cronoanálise, Administração. No tablet: Recebidas e Enviadas.
+Pedidos entre setores: abrir, aceitar, pausar, comentar e concluir, com o escritório acompanhando o atraso. Abas do escritório: Painel, Solicitações, Histórico, Calendário, Cronoanálise, Administração (Setores, Usuários, Expediente). No tablet: Recebidas e Enviadas.
 
 - Solicitação com setor, responsável, prioridade (Baixa a Urgente) e prazo.
 - Aceitar, pausar com motivo, retomar, comentar, anexar foto ou PDF e concluir.
 - Painel do escritório com fila por criticidade: atrasada, urgente, pausada há tempo, sem aceite.
+- Calendário de prazos (mês, semana, dia), Gantt na Cronoanálise e tempo contado só no horário de serviço (Expediente, por setor, com feriados).
+- Avisos por pessoa: som, vibração, horário de silêncio e "urgente fura".
 - Entra no mesmo PIN de operador que a Produção, numa aba separada.
 - Usa fonte e tema próprios, sincronizados com o tema do CutFlow.
 
@@ -479,7 +481,9 @@ São **dois PINs, com alcances diferentes**:
 - PIN, chave liga/desliga, backup, módulos e licença só respondem no próprio computador: pedidos vindos da rede são recusados.
 - Sem licença válida, o servidor recusa as rotas do programa.
 
-**Túnel da Cloudflare:** um pedido que chega por `cloudflared` sai de `127.0.0.1`, mas vem da internet. O servidor reconhece isso pelo cabeçalho `Cf-Connecting-Ip`, trata o pedido como remoto e exige o PIN. Só aceita domínios `*.trycloudflare.com`.
+**Túnel da Cloudflare:** um pedido que chega por `cloudflared` sai de `127.0.0.1`, mas vem da internet. O servidor reconhece isso pelo cabeçalho `Cf-Connecting-Ip`, trata o pedido como remoto e exige o PIN. Aceita `*.trycloudflare.com` (com o acesso pela rede ligado) e o domínio próprio listado na variável `NEST_HOSTS` (vírgula separa vários).
+
+**Domínio próprio (`NEST_HOSTS`):** o `local\iniciar-local.bat` lê o domínio de `local\hospedado.txt` (uma linha, fora do Git), define `NEST_HOSTS` e avisa se o serviço `cloudflared` não estiver rodando. Com isso o servidor continua ouvindo só em `127.0.0.1` (a rede local segue fechada), mas aceita o `Host` do domínio, o `Origin` `https://<domínio>` e o IP real em `Cf-Connecting-Ip`, só quando o pedido vem do `cloudflared` (loopback). Pelo domínio ninguém é administrador: o PIN é sempre exigido, e rede, backup, módulos e licença respondem 403. A rota do túnel na Cloudflare aponta para `http://127.0.0.1:8080`. O túnel publica o programa, não protege os dados: o backup fora da máquina continua necessário.
 
 > [!WARNING]
 > O acesso pela rede é HTTP sem criptografia. Use só em rede de confiança. Na primeira vez, o Windows pergunta se libera o programa no firewall.

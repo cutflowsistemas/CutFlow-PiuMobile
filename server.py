@@ -393,6 +393,12 @@ def session_ok(cookie_header: str | None) -> str | None:
 DOC = re.compile(r"^/api/(project|product|plan|part)/([^/]+)(/delete)?$")   # arquivo de projeto ou de produto
 TUNNEL_HOST = re.compile(r"^[a-z0-9-]+\.trycloudflare\.com$")
 
+
+def hosts_pub() -> frozenset:
+    """Domínios próprios do túnel (NEST_HOSTS, separados por vírgula ou espaço). Lida a cada pedido: o teste fixa a variável."""
+    bruto = re.split(r"[\s,;]+", (os.environ.get("NEST_HOSTS") or "").lower())
+    return frozenset(h for h in bruto if re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", h))
+
 # Sessão do PIN do chão de fábrica: lista fechada, todo o resto é 403 (HEAD conta como GET).
 # Nada do editor de peças: o /api/modules do operador já diz editor=False.
 # Duas telas: o apontamento da produção e a tela de operador das demandas. As rotas de ADM das demandas (setor/,
@@ -407,7 +413,7 @@ OPERADOR_ROTAS = frozenset({
 OPERADOR_RE = re.compile(r"GET /api/local/producao/(fila|chapa)/[A-Za-z0-9_-]{1,40}"
                          r"|GET /local/(producao|demandas)/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,59}"
                          r"|POST /api/local/demandas/(entrar|sair|vista|demanda/(criar|aceitar|pausar|retomar|concluir"
-                         r"|cancelar|reatribuir|cobrar|comentar)|anexo/(enviar|ler|apagar)|nota/(lida|todas))")
+                         r"|cancelar|reatribuir|cobrar|comentar)|anexo/(enviar|ler|apagar)|nota/(lida|todas)|aviso/prefs)")
 OPERADOR_MSG = "Aparelho do chão de fábrica: só apontamento e demandas."
 
 
@@ -946,14 +952,31 @@ class Handler(SimpleHTTPRequestHandler):
             return True
         if NET_ON and self._tunnel() and TUNNEL_HOST.match(host):
             return True
+        if self._pub_ok():   # domínio próprio (NEST_HOSTS): vale mesmo com o acesso pela rede desligado, sem abrir a LAN
+            return True
         self._fail(421, "Host não aceito.")
         return False
 
     def _tunnel(self) -> bool:
         return bool(self.headers.get("Cf-Connecting-Ip"))
 
+    def _peer_loopback(self) -> bool:
+        try:
+            return ipaddress.ip_address(self.client_address[0]).is_loopback
+        except ValueError:
+            return False
+
+    def _pub_ok(self) -> bool:
+        """Pedido do domínio próprio: veio do cloudflared (loopback + Cf-Connecting-Ip) e o Host está em NEST_HOSTS.
+        Nunca vira "maquina": _remote() é True por causa do cabeçalho, então o PIN é sempre exigido."""
+        host = (self.headers.get("Host") or "").lower().partition(":")[0]
+        return self._tunnel() and self._peer_loopback() and host in hosts_pub()
+
     def _client_ip(self) -> str:
-        return (self.headers.get("Cf-Connecting-Ip") or "").strip()[:64] if self._tunnel() else self.client_address[0]
+        # o IP real só vale vindo do cloudflared (loopback): da LAN, o cabeçalho seria forjável
+        if self._tunnel() and self._peer_loopback():
+            return (self.headers.get("Cf-Connecting-Ip") or "").strip()[:64]
+        return self.client_address[0]
 
     def _remote(self) -> bool:
         if self._tunnel():
@@ -982,7 +1005,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._remote():
             self.papel = "maquina"
             return True
-        if not NET_ON:
+        if not (NET_ON or self._pub_ok()):
             self._fail(403, "Acesso pela rede desligado.")
             return False
         self.papel = session_ok(self.headers.get("Cookie"))
@@ -1238,13 +1261,15 @@ class Handler(SimpleHTTPRequestHandler):
             return
         origin = self.headers.get("Origin")
         allowed = {"http://" + h for h in self._local()} | {"http://" + (self.headers.get("Host") or "")}
-        if NET_ON and self._tunnel() and origin and TUNNEL_HOST.match(origin.partition("https://")[2]):
-            allowed.add(origin)
+        if self._tunnel() and self._peer_loopback() and origin and origin.startswith("https://"):
+            oh = origin[len("https://"):]
+            if (NET_ON and TUNNEL_HOST.match(oh)) or oh in hosts_pub():
+                allowed.add(origin)
         if origin is not None and origin not in allowed:
             return self._fail(403, "Origem não aceita.")  # outro site postando no servidor
         path = self.path.split("?", 1)[0]
         if path == "/api/login":
-            if not (self._remote() and NET_ON):
+            if not (self._remote() and (NET_ON or self._pub_ok())):
                 return self._fail(403, "Acesso pela rede desligado.")
             pin = (parse_qs(data.decode("utf-8", "replace")).get("pin") or [""])[0].strip()
             token = check_pin(self._client_ip(), pin)
@@ -1455,6 +1480,9 @@ def main() -> None:
     print(f"Aberto em http://{HOST}:{PORT}")
     if NET_ON:
         print("Acesso pela rede ligado (com PIN): " + ", ".join("http://%s:%d" % (a, PORT) for a in lan_addresses()))
+    if hosts_pub():
+        print("Modo hospedado ligado para: " + ", ".join(sorted(hosts_pub())) + " (PIN sempre; a rede local segue " +
+              ("aberta." if NET_ON else "fechada."))
     print("Motor de encaixe: compilado (Rust)." if engine.find_motor()
           else 'Motor de encaixe NÃO encontrado: o encaixe vai falhar. Rode "cargo build --release" na pasta motor/.')
     print("DWG: conversor próprio" + (" + ODA como reserva." if find_oda() else ".") if find_dwgconv()

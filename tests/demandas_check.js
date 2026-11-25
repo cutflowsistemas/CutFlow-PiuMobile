@@ -86,13 +86,22 @@ async function tabletChao(){
     ok(await until(()=>$('[data-act=lgk][data-v=adm]')),'computador principal tem a opção Administrador');
     click('[data-act=lgk][data-v=adm]');click('.dm-lgbtn');
     ok(await until(()=>$('#dm-login').hidden&&$('.dm-tab[data-v=painel]')),'Administrador entra como Escritório '+toast());
+    // sem a infra da casca standalone (Configurações: rede, backup, e-mail, servidor; faixa de conexão; túnel)
+    ok(!$('#dm-conn')&&!$('[data-act=cfg-open]')&&!/Configurações|backup|túnel|SMTP|e-mail/i.test($('#dmboard').textContent),'sem Configurações, rede, backup, e-mail nem túnel na tela');
+    // tema: o evento cf-tema do CutFlow manda no quadro (claro/escuro do app); sem tema, o sistema
+    const raiz=$('#dmboard'),html=d.documentElement,tema=t=>{if(t)html.dataset.tema=t;else delete html.dataset.tema;d.dispatchEvent(new w.CustomEvent('cf-tema',{detail:t||''}))};
+    tema('claro');ok(raiz.dataset.theme==='light'&&raiz.dataset.appTema==='claro','cf-tema claro: quadro claro com o tema do app');
+    tema('escuro');ok(raiz.dataset.theme==='dark'&&raiz.dataset.appTema==='escuro','cf-tema escuro: quadro escuro com o tema do app');
+    tema('');ok(!('appTema' in raiz.dataset)&&['light','dark'].includes(raiz.dataset.theme),'sem tema do app: volta ao sistema');
     // setores
     const novoSetor=async(nome,sig)=>{click('[data-act=tab][data-v=admin]');await until(()=>$('[data-act=newsector]'));click('[data-act=newsector]');type('#dm-sf-name',nome);type('#dm-sf-id',sig);click('[data-act=sf-save]');return until(()=>!$('#dm-modal').classList.contains('dm-on')&&$$('.dm-scard').some(c=>c.textContent.includes(nome)))};
     ok(await novoSetor('Planejamento','PCP'),'cria setor PCP '+toast());
     ok(await novoSetor('Corte CNC','CNC'),'cria setor CNC '+toast());
     ok(await novoSetor('Almoxarifado','ALM'),'cria setor ALM (fica sem demanda) '+toast());
+    // formulário de setor sem e-mail (a Central não envia e-mail)
+    click('[data-act=newsector]');await until(()=>$('#dm-sf-name'));ok(!$('#dm-sf-email'),'formulário de setor sem campo de e-mail');click('[data-act=mclose]');await until(()=>!$('#dm-modal').classList.contains('dm-on'));
     // pessoa
-    click('[data-act=newuser]');type('#dm-uf-name','Carlos');type('#dm-uf-sec','CNC','change');await sleep(50);type('#dm-uf-code','1234');click('[data-act=uf-save]');
+    click('[data-act=newuser]');ok(!!(await until(()=>$('#dm-uf-name')))&&!$('#dm-uf-email'),'formulário de pessoa sem campo de e-mail');type('#dm-uf-name','Carlos');type('#dm-uf-sec','CNC','change');await sleep(50);type('#dm-uf-code','1234');click('[data-act=uf-save]');
     ok(await until(()=>!$('#dm-modal').classList.contains('dm-on')&&/Carlos/.test(toast())),'cria pessoa Carlos (CNC) com código '+toast());
     // demanda com tentativa de XSS no título
     const XSS='<img src=x onerror="window.__xss=1"> Corte de chapas';

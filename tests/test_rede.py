@@ -190,6 +190,110 @@ class TunnelTests(unittest.TestCase):
         self.assertEqual(self.req("GET", "/", {"Host": "evil.example"})[0], 421)
         self.assertEqual(self.req("GET", "/", {"Host": "x.trycloudflare.com.evil.example"})[0], 421)
 
+DOM = "demandas.exemplo.com.br"
+
+
+class HostedTests(unittest.TestCase):
+    """NEST_HOSTS: domínio próprio no túnel, com o acesso pela rede (LAN) desligado e o bind em 127.0.0.1."""
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        os.environ.pop("NEST_HOSTS", None)
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        os.environ["NEST_HOSTS"] = DOM   # fixa a variável: o teste não herda o ambiente de quem roda
+        server.NET_ON = False
+        server.SESSIONS.clear()
+        server.FAILS.clear()
+
+    def req(self, method, path, headers=None, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            h = {"Host": DOM, "Cf-Connecting-Ip": "200.1.2.3"}
+            h.update(headers or {})
+            h = {k: v for k, v in h.items() if v is not None}
+            c.request(method, path, body=body, headers=h)
+            r = c.getresponse()
+            return r.status, r.headers, r.read()
+        finally:
+            c.close()
+
+    def login(self, ip="200.1.2.3"):
+        form = {"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://" + DOM, "Cf-Connecting-Ip": ip}
+        return self.req("POST", "/api/login", form, ("pin=" + server.net_config()["pin"]).encode())
+
+    def test_hosts_pub_normaliza(self):
+        os.environ["NEST_HOSTS"] = " A.Exemplo.com.br, b.exemplo.com.br;;  x_y! "
+        self.assertEqual(server.hosts_pub(), {"a.exemplo.com.br", "b.exemplo.com.br"})
+        os.environ.pop("NEST_HOSTS")
+        self.assertEqual(server.hosts_pub(), frozenset())
+
+    def test_dominio_exige_pin_mesmo_com_rede_desligada(self):
+        st, _, body = self.req("GET", "/")
+        self.assertEqual(st, 200)
+        self.assertIn(b'name="pin"', body)   # página de PIN, nunca o app
+        self.assertEqual(self.req("GET", "/api/store")[0], 401)
+        st, h, _ = self.login()
+        self.assertEqual(st, 303)
+        self.assertIn("Secure", h["Set-Cookie"])
+        cookie = h["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.req("GET", "/api/store", {"Cookie": cookie})[0], 200)
+
+    def test_dominio_sem_cabecalho_do_tunel_e_recusado(self):
+        # loopback + Host do domínio sem Cf-Connecting-Ip: nunca vira "maquina"
+        self.assertEqual(self.req("GET", "/", {"Cf-Connecting-Ip": None})[0], 421)
+        self.assertEqual(self.req("GET", "/api/store", {"Cf-Connecting-Ip": None})[0], 421)
+
+    def test_dominio_fora_da_lista_e_recusado(self):
+        for host in ("evil.example", DOM + ".evil.example", "x." + DOM):
+            self.assertEqual(self.req("GET", "/", {"Host": host})[0], 421, host)
+        os.environ.pop("NEST_HOSTS")
+        self.assertEqual(self.req("GET", "/")[0], 421)   # sem a variável nada muda
+
+    def test_admin_e_rede_barrados_pelo_dominio(self):
+        cookie = self.login()[1]["Set-Cookie"].split(";")[0]
+        form = {"Cookie": cookie, "Origin": "https://" + DOM, "Content-Type": "application/json"}
+        self.assertEqual(self.req("GET", "/api/rede", {"Cookie": cookie})[0], 403)
+        self.assertEqual(self.req("POST", "/api/rede", form, b"{}")[0], 403)
+        for path in ("/api/backup", "/api/modulos", "/api/licenca"):
+            self.assertEqual(self.req("GET", path, {"Cookie": cookie})[0], 403, path)
+        self.assertEqual(self.req("POST", "/api/backup/agora", form, b"{}")[0], 403)
+
+    def test_origin_do_dominio_vale_so_https_e_so_o_proprio(self):
+        form = {"Content-Type": "application/x-www-form-urlencoded"}
+        pin = ("pin=" + server.net_config()["pin"]).encode()
+        self.assertEqual(self.req("POST", "/api/login", dict(form, Origin="https://evil.example"), pin)[0], 403)
+        self.assertEqual(self.req("POST", "/api/login", dict(form, Origin="https://"), pin)[0], 403)
+        self.assertEqual(self.req("POST", "/api/login", dict(form, Origin="https://" + DOM + ".evil.example"), pin)[0], 403)
+        self.assertEqual(self.req("POST", "/api/login", dict(form, Origin="http://" + DOM), pin)[0], 303)   # http:// + Host já era aceito
+
+    def test_bloqueio_de_pin_conta_por_ip_real(self):
+        for _ in range(5):
+            form = {"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://" + DOM, "Cf-Connecting-Ip": "9.9.9.9"}
+            self.req("POST", "/api/login", form, b"pin=000000x")
+        self.assertEqual(self.login("9.9.9.9")[0], 200)   # bloqueado: volta a página de PIN
+        self.assertEqual(self.login("8.8.8.8")[0], 303)   # outro visitante segue
+
+    def test_ip_do_cabecalho_so_vale_vindo_do_loopback(self):
+        class Fake(server.Handler):
+            def __init__(self):   # sem socket: só o que _client_ip lê
+                pass
+        h = Fake()
+        h.headers = {"Cf-Connecting-Ip": "7.7.7.7"}
+        h.client_address = ("192.168.0.50", 1234)   # aparelho da LAN forjando o cabeçalho
+        self.assertEqual(h._client_ip(), "192.168.0.50")
+        h.client_address = ("127.0.0.1", 1234)
+        self.assertEqual(h._client_ip(), "7.7.7.7")
+        h.client_address = ("nao-e-ip", 1)
+        self.assertFalse(h._peer_loopback())
+
 
 if __name__ == "__main__":
     unittest.main()

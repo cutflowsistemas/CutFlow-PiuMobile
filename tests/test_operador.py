@@ -192,7 +192,7 @@ class SessaoOperador(Base):
                 ("POST", "/api/local/demandas/" + r) for r in (
                     "entrar", "sair", "vista", "demanda/criar", "demanda/aceitar", "demanda/pausar", "demanda/retomar",
                     "demanda/concluir", "demanda/cancelar", "demanda/reatribuir", "demanda/cobrar", "demanda/comentar",
-                    "anexo/enviar", "anexo/ler", "anexo/apagar", "nota/lida", "nota/todas")):
+                    "anexo/enviar", "anexo/ler", "anexo/apagar", "nota/lida", "nota/todas", "aviso/prefs")):
             st, _, raw = self.req(method, path, {} if method == "POST" else None, self.h)
             self.assertEqual(st, 200, (path, raw))
             self.assertEqual(json.loads(raw)["papel"], "operador")   # ctx["papel"] chega ao módulo
