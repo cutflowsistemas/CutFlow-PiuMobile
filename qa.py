@@ -40,7 +40,7 @@ CRITICO = {
     "modpack.py": (["tests/test_modpack.py"], None),
     "backup.py": (["tests/test_backup.py"], None),
     "server.py": (["tests/test_operador.py", "tests/test_rede.py", "tests/test_security.py", "tests/test_store.py",
-                   "tests/test_usuarios.py", "tests/test_local_modules.py", "tests/test_cdr.py",
+                   "tests/test_usuarios.py", "tests/test_server_login.py", "tests/test_local_modules.py", "tests/test_cdr.py",
                    "local/custos/test_custos_gate.py"],
                   ["net_config", "net_save", "sessions_load", "sessoes_revogar", "login_usuario", "session_info",
                    "sessao_encerrar", "_operador_ok", "_modulo_da_rota", "_auth_ok", "end_headers", "_static", "_local_static", "backup_loop",

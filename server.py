@@ -1014,10 +1014,10 @@ class Handler(SimpleHTTPRequestHandler):
                 except OSError:
                     self.send_error(404)
                     return False
+                self._cacheavel = True   # o end_headers manda o Cache-Control (um só): a fonte fica no navegador e revalida
                 self.send_response(200)
                 self.send_header("Content-Type", mime)
                 self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Cache-Control", "public, max-age=86400")
                 self.end_headers()
                 if self.command != "HEAD":
                     self.wfile.write(raw)
