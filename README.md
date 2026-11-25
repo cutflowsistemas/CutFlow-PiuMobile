@@ -89,7 +89,7 @@ Esboço paramétrico 2D com solver próprio em WebAssembly: cotas, relações, s
 <img src="docs/marca/svg/modulo-presets.svg" width="40" align="left" alt="">
 
 **Presets e Sistema**<br>
-Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros aparelhos da rede local com PIN (vários ao mesmo tempo sem conflito), backup, módulos, licença e **tema de cor** (Padrão, Lima, Âmbar, Rubi, Violeta, Esmeralda e Claro), que vale em todos os módulos.
+Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros aparelhos da rede local com usuário e senha (vários ao mesmo tempo sem conflito), backup, módulos, licença e **tema de cor** (Padrão, Lima, Âmbar, Rubi, Violeta, Esmeralda e Claro), que vale em todos os módulos.
 
 </td>
 </tr>
@@ -114,7 +114,7 @@ Transforma o planejamento em ordem de produção e acompanha o chão de fábrica
 - Cada chapa mostra a miniatura do encaixe e o botão **Ver encaixe**, com o número de cada peça dentro do contorno real.
 - A fila ordena por prazo e marca atrasadas, vencendo hoje e em andamento.
 - Cronoanálise grava o tempo padrão por produto × etapa, usado depois em Custos.
-- Abre no tablet do chão pelo PIN de operador, com login por nome e código de 4 dígitos.
+- Abre no tablet do chão com um usuário marcado como aparelho do chão de fábrica, e dentro dela o login por nome e código de 4 dígitos.
 
 </td>
 <td width="50%" valign="top">
@@ -127,7 +127,7 @@ Pedidos entre setores: abrir, aceitar, pausar, comentar e concluir, com o escrit
 - Painel do escritório com fila por criticidade: atrasada, urgente, pausada há tempo, sem aceite.
 - Calendário de prazos (mês, semana, dia), Gantt na Cronoanálise e tempo contado só no horário de serviço (Expediente, por setor, com feriados).
 - Avisos por pessoa: som, vibração, horário de silêncio e "urgente fura".
-- Entra no mesmo PIN de operador que a Produção, numa aba separada.
+- Entra com o mesmo usuário de aparelho do chão que a Produção, numa aba separada.
 - Usa fonte e tema próprios, sincronizados com o tema do CutFlow.
 
 </td>
@@ -187,7 +187,7 @@ Painel gerencial, só de leitura, sobre planejamentos, encaixes, exportações e
 </tr>
 <tr>
 <td><img src="docs/img/presets.png" alt="Presets de encaixe"><p align="center"><sub><b>Presets</b>: chapa e parâmetros por material e espessura</sub></p></td>
-<td><img src="docs/img/sistema.png" alt="Tela de Sistema"><p align="center"><sub><b>Sistema</b>: tema, acesso pela rede com os dois PINs, backup, módulos e licença</sub></p></td>
+<td><img src="docs/img/sistema.png" alt="Tela de Sistema"><p align="center"><sub><b>Sistema</b>: tema, acesso pela rede, backup, módulos e licença</sub></p></td>
 </tr>
 </table>
 
@@ -390,7 +390,7 @@ Tudo fica na pasta `data/`, que **não vai para o repositório**:
 - `plan_<id>.json`: encaixe salvo do planejamento (peças, chapas, posições e definição usada).
 - `project_<id>.json`: área de encaixe (e projetos antigos, guardados).
 - `part_<id>.json`: peças-modelo da biblioteca do editor.
-- `rede.json`, `sessoes.json`: acesso pela rede e sessões do PIN (só o hash do token).
+- `rede.json`, `sessoes.json`, `usuarios.json`: acesso pela rede, sessões (só o hash do token) e usuários (senha só em hash scrypt).
 - `history.jsonl`, `exports.jsonl`: histórico e exportações.
 - `licenca.cflic`: a licença do programa.
 - `backup.json`: a configuração do backup (destino, intervalo e a senha protegida pelo DPAPI).
@@ -405,7 +405,7 @@ A gravação é atômica e mantém uma cópia `.bak`. Um arquivo corrompido é p
 **Backup em arquivo `.cfbak`** (Sistema › Backup): gera um arquivo único **criptografado com senha** (AES-GCM, chave derivada por scrypt) na pasta que você escolher — pen drive, rede, o que for. Leva os dados, os anexos das Demandas e os módulos locais ligados.
 
 - **Automático:** marque a opção e diga de quantas em quantas horas e quantos arquivos manter. O servidor confere sozinho a cada 5 minutos. Para rodar sem perguntar nada, a senha fica em `data/backup.json` protegida pelo **DPAPI do Windows**, que só a devolve na mesma conta de usuário e na mesma máquina. Ela nunca é enviada para a página, e `backup.json` não entra no próprio backup.
-- **Restaurar pela própria tela:** escolha o arquivo e informe a senha. Antes de trocar qualquer coisa, os dados atuais vão para `data/backups/antes-restaurar-<hora>/`, e as sessões do PIN caem.
+- **Restaurar pela própria tela:** escolha o arquivo e informe a senha. Antes de trocar qualquer coisa, os dados atuais vão para `data/backups/antes-restaurar-<hora>/`, e as sessões de login caem.
 
 > [!IMPORTANT]
 > Guarde a senha do backup em outro lugar. O arquivo `.cfbak` é aberto só com ela, e não há como recuperá-la a partir do arquivo. A cópia protegida em `data/backup.json` serve ao backup automático desta máquina e não ajuda se você precisar restaurar em outro computador.
@@ -467,23 +467,24 @@ Medido com `py -3 qa.py bench-geomopt`, num arquivo de 150 peças e 64.260 nós:
 - Cabeçalhos de defesa em toda resposta: `Content-Security-Policy` (sem `eval`, sem `object`, sem `iframe`) e `Referrer-Policy: same-origin`. Quem ainda não se identificou só pode mandar corpo de até 64 KB.
 - Só um servidor por porta: o segundo avisa em vez de subir.
 
-**Acesso pela rede** (Sistema › Acesso pela rede, desligado por padrão): outros computadores e celulares do mesmo Wi-Fi entram por `http://<IP do computador>:8080` com um PIN de 6 dígitos mostrado no computador principal.
+**Acesso pela rede** (Sistema › Acesso pela rede, desligado por padrão): outros computadores e celulares do mesmo Wi-Fi entram por `http://<IP do computador>:8080` com **usuário e senha**, cadastrados no módulo fixo **Usuários**. O mesmo vale para o domínio hospedado (abaixo).
 
-São **dois PINs, com alcances diferentes**:
+**Módulo Usuários** (menu Configurações, só no computador principal): cria usuário e senha e marca a quais módulos cada um tem acesso. Exemplo: o usuário `gustavo` com só Demandas vê só Demandas; qualquer outra rota responde 403 no servidor.
 
-| PIN | Quem usa | O que abre |
-|---|---|---|
-| Completo | Computadores do escritório | O programa inteiro |
-| Chão de fábrica | Tablet dos operadores | Só o apontamento da Produção e a tela de operador das Demandas. Todo o resto é recusado e o Editor de Peças fica desligado |
-
-- Sessão de 30 dias por cookie `HttpOnly` / `SameSite=Strict` (e `Secure` quando a conexão vem por túnel).
-- 5 PINs errados bloqueiam aquele IP por 5 minutos. Gerar um PIN novo derruba as sessões daquele perfil.
-- PIN, chave liga/desliga, backup, módulos e licença só respondem no próprio computador: pedidos vindos da rede são recusados.
+- O computador principal entra direto, sem login. O login vale só para quem vem pela rede, pelo túnel ou pelo domínio.
+- Senha guardada com scrypt e sal próprio em `data/usuarios.json`, nunca em texto. Mínimo de 8 caracteres.
+- Os módulos liberados são lidos do cadastro a cada pedido: editar, desativar ou excluir um usuário vale na hora. Trocar a senha, desativar ou excluir derruba as sessões dele.
+- Núcleo (Produtos, Planejamento, Encaixar, Exportar, Presets): o servidor libera as rotas do núcleo a quem tenha **qualquer** uma dessas telas; a granularidade por tela do núcleo é do menu. Cada módulo de fábrica (Produção, Demandas, Custos, Indicadores) é recusado individualmente no servidor.
+- **Aparelho do chão de fábrica** (opção no usuário): troca o programa pela tela de tablet, só com Produção e Demandas, sem o resto. É o antigo PIN do chão.
+- Usuários, Sistema (rede, backup, módulos e licença) nunca abrem pela rede: só no computador principal.
+- Sessão de 30 dias por cookie `HttpOnly` / `SameSite=Strict` (e `Secure` quando a conexão vem por túnel). Botão Sair no menu.
+- 5 logins errados bloqueiam aquele IP por 5 minutos (conta o IP real do túnel).
 - Sem licença válida, o servidor recusa as rotas do programa.
+- Quem tinha sessão aberta pelo PIN precisa entrar de novo: o PIN deixou de existir.
 
-**Túnel da Cloudflare:** um pedido que chega por `cloudflared` sai de `127.0.0.1`, mas vem da internet. O servidor reconhece isso pelo cabeçalho `Cf-Connecting-Ip`, trata o pedido como remoto e exige o PIN. Aceita `*.trycloudflare.com` (com o acesso pela rede ligado) e o domínio próprio listado na variável `NEST_HOSTS` (vírgula separa vários).
+**Túnel da Cloudflare:** um pedido que chega por `cloudflared` sai de `127.0.0.1`, mas vem da internet. O servidor reconhece isso pelo cabeçalho `Cf-Connecting-Ip`, trata o pedido como remoto e exige o login. Aceita `*.trycloudflare.com` (com o acesso pela rede ligado) e o domínio próprio listado na variável `NEST_HOSTS` (vírgula separa vários).
 
-**Domínio próprio (`NEST_HOSTS`):** o `local\iniciar-local.bat` lê o domínio de `local\hospedado.txt` (uma linha, fora do Git), define `NEST_HOSTS` e avisa se o serviço `cloudflared` não estiver rodando. Com isso o servidor continua ouvindo só em `127.0.0.1` (a rede local segue fechada), mas aceita o `Host` do domínio, o `Origin` `https://<domínio>` e o IP real em `Cf-Connecting-Ip`, só quando o pedido vem do `cloudflared` (loopback). Pelo domínio ninguém é administrador: o PIN é sempre exigido, e rede, backup, módulos e licença respondem 403. A rota do túnel na Cloudflare aponta para `http://127.0.0.1:8080`. O túnel publica o programa, não protege os dados: o backup fora da máquina continua necessário.
+**Domínio próprio (`NEST_HOSTS`):** o `iniciar.bat` lê o domínio de `local\hospedado.txt` (uma linha, fora do Git), define `NEST_HOSTS` e avisa se o serviço `cloudflared` não estiver rodando. Com isso o servidor continua ouvindo só em `127.0.0.1` (a rede local segue fechada), mas aceita o `Host` do domínio, o `Origin` `https://<domínio>` e o IP real em `Cf-Connecting-Ip`, só quando o pedido vem do `cloudflared` (loopback). Pelo domínio ninguém é administrador: o login é sempre exigido, e usuários, rede, backup, módulos e licença respondem 403. A rota do túnel na Cloudflare aponta para `http://127.0.0.1:8080`. O túnel publica o programa, não protege os dados: o backup fora da máquina continua necessário.
 
 > [!WARNING]
 > O acesso pela rede é HTTP sem criptografia. Use só em rede de confiança. Na primeira vez, o Windows pergunta se libera o programa no firewall.
@@ -498,7 +499,7 @@ py -3 qa.py all
 
 Lint, checks de JavaScript, os testes de unidade do motor Rust (`cargo test`) e todos os testes de Python (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`, e a dos módulos JavaScript é `py -3 qa.py mutate-js`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
 
-**Testes do núcleo** (25 arquivos em `tests/`): gravação de dados, EPS, DWG, CDR, segurança do servidor, acesso pela rede, PIN do chão de fábrica, concorrência, backup, licença, módulos `.cfmod`, módulos locais, instalador, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado).
+**Testes do núcleo** (25 arquivos em `tests/`): gravação de dados, EPS, DWG, CDR, segurança do servidor, acesso pela rede, usuários e login, aparelho do chão de fábrica, concorrência, backup, licença, módulos `.cfmod`, módulos locais, instalador, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado).
 
 **No GitHub Actions** (a cada push e pull request): compila o motor Rust, roda `cargo test`, depois `tests/` e os testes dos módulos `producao`, `custos` e `indicadores`. Os testes que precisam de `jsdom` rodam só na máquina.
 

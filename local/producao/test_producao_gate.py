@@ -12,7 +12,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 os.environ.setdefault("NEST_DATA", tempfile.mkdtemp(prefix="nest-prod-"))
+import _remoto
 import server
 import store
 from http.server import ThreadingHTTPServer
@@ -80,13 +82,14 @@ class ProducaoGateTests(unittest.TestCase):
 
     def test_rede_exige_sessao(self):
         server.NET_ON = True
-        # túnel: chega de 127.0.0.1 com Cf-Connecting-Ip, então vale o PIN (como tests/test_rede.py)
+        # túnel: chega de 127.0.0.1 com Cf-Connecting-Ip, então vale o login (como tests/test_rede.py)
         h = {"Host": "abc-def.trycloudflare.com", "Cf-Connecting-Ip": "200.1.2.3"}
         self.assertEqual(self.req("GET", "/api/local/producao", h)[0], 401)
         self.assertEqual(self.post("/api/local/producao/entrar", {"operador": "o1", "codigo": "1234"}, h)[0], 401)
-        form = {"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://abc-def.trycloudflare.com", **h}
-        st, hd, _ = self.req("POST", "/api/login", form, ("pin=" + server.net_config()["pin"]).encode())
-        self.assertEqual(st, 303)
+        _remoto.usuario()
+        form = {"Content-Type": "application/json", "Origin": "https://abc-def.trycloudflare.com", **h}
+        st, hd, _ = self.req("POST", "/api/login", form, json.dumps({"usuario": "tester", "senha": _remoto.SENHA}).encode())
+        self.assertEqual(st, 200)
         cookie = hd["Set-Cookie"].split(";")[0]
         self.assertEqual(self.req("GET", "/api/local/producao", {**h, "Cookie": cookie})[0], 200)
 

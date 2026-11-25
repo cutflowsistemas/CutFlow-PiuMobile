@@ -39,7 +39,7 @@ Pop-Location
 # local/ (modulos locais) nao entra nesta lista e nao vai no instalador; nenhum .py vai junto (o servidor sai compilado)
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $srv "editor") | Out-Null
-foreach ($f in "index.html", "README.md") { Copy-Item (Join-Path $root $f) $srv }
+foreach ($f in "index.html", "README.md", "login-fonte.woff2") { Copy-Item (Join-Path $root $f) $srv }
 # JS/CSS minificados so na copia do build (o repositorio fica como esta); a pagina vai para navegadores, entao
 # isto so encurta o codigo, nao esconde. Mesmos arquivos que o server.py serve (app.js, geomopt e EDITOR_FILES).
 $esbuild = "esbuild@0.28.2"
@@ -74,7 +74,7 @@ if (-not (Test-Path $py)) {
 & $py -m pip install --disable-pip-version-check -q "nuitka==4.2.2" "cryptography==50.0.2"
 if ($LASTEXITCODE -ne 0) { throw "pip install nuitka/cryptography falhou." }
 # Modulos da raiz que o servidor importa: listados para o Nuitka nunca deixar um de fora.
-$mods = "store", "engine", "geom", "eps", "backup", "assinatura", "licenca", "modpack"
+$mods = "store", "engine", "geom", "eps", "backup", "assinatura", "licenca", "modpack", "usuarios", "login_page"
 # Modulos personalizados (.py carregados na hora por importlib) usam o interpretador embutido no server.exe, mas so
 # acham a stdlib que foi compilada junto. O Nuitka ja leva tudo o que o servidor importa (json, math, re, threading,
 # time, pathlib, os, hashlib, zipfile...); esta lista soma o que um modulo de calculo/orcamento costuma usar.

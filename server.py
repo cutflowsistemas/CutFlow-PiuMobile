@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
 import html
 import ipaddress
 import json
@@ -22,7 +21,6 @@ import time
 from logging.handlers import RotatingFileHandler
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
 
 import assinatura
 import backup
@@ -30,34 +28,29 @@ import engine
 import eps
 import licenca
 import modpack
+import login_page
 import store
+import usuarios
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 PORT = 8080
 MAX_BODY = 100 * 1024 * 1024  # maior corpo de POST aceito (DWG grande cabe folgado)
-MAX_BODY_ANON = 64 * 1024     # da rede sem sessão (só o PIN entra): não lê 100 MB de quem não se identificou
+MAX_BODY_ANON = 64 * 1024     # da rede sem sessão (só o login entra): não lê 100 MB de quem não se identificou
 CSP = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 )
 WORKERS = max(1, int(os.environ.get("NEST_WORKERS", "0") or 0) or (os.cpu_count() or 1))
 
-# Acesso pela rede (data/rede.json). Fora da máquina tudo exige o PIN; a própria máquina entra direto.
+# Acesso pela rede (data/rede.json). Fora da máquina tudo exige login por usuário e senha (usuarios.py); a própria máquina entra direto.
 NET_ON = False          # estado em uso: só muda ao religar o servidor (é ele que escolhe a interface)
-SESSIONS: dict = {}     # sha256 do cookie -> {"exp", "papel"}; cópia em data/sessoes.json (nunca o cookie)
-PAPEIS = ("completo", "operador")   # PIN completo (escritório) ou PIN do chão de fábrica (só apontamento)
+SESSIONS: dict = {}     # sha256 do cookie -> {"exp", "usuario"}; cópia em data/sessoes.json (nunca o cookie)
 FAILS: dict = {}        # IP -> [erros, bloqueado até]
 NET_LOCK = threading.RLock()
 SESSION_DAYS = 30
 COOKIE = "nest_s"
-LOGIN_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Encaixe Chapa</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f14;color:#f1f5f9;font:16px system-ui,sans-serif}
-form{background:#151d27;border:1px solid #283444;border-radius:14px;padding:28px;width:min(320px,calc(100vw - 32px));box-sizing:border-box;display:grid;gap:14px}
-h1{font-size:20px;margin:0}p{margin:0;color:#9aa9ba;font-size:14px}input{font:inherit;font-size:22px;letter-spacing:.3em;text-align:center;padding:10px;border-radius:10px;border:1px solid #3a4a60;background:#0d131b;color:inherit}
-button{font:inherit;font-weight:600;padding:11px;border:0;border-radius:10px;background:#38bdf8;color:#04121c;cursor:pointer}.e{color:#f87171}</style></head>
-<body><form method="post" action="/api/login"><h1>Encaixe Chapa</h1><p>Digite o PIN mostrado no computador principal, em Sistema &rsaquo; Acesso pela rede.</p>
-%s<input name="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus aria-label="PIN"><button>Entrar</button></form></body></html>"""
+LOGIN_FILES = {"/login.js": ("JS", "text/javascript; charset=utf-8"), "/login-fonte.woff2": ("FONT", "font/woff2")}   # saem sem sessão
 
 
 # Módulos locais (pasta local/<nome>/): ficam fora do Git e do instalador, e só ligam com NEST_LOCAL=1.
@@ -257,53 +250,22 @@ def _net_path() -> Path:
     return store.data_dir() / "rede.json"
 
 
-def _pin_ok(pin) -> bool:
-    return isinstance(pin, str) and pin.isdigit() and len(pin) >= 6
-
-
-def _pin_novo(outro: str = "") -> str:
-    """6 dígitos aleatórios, nunca iguais ao outro PIN (senão o perfil do login seria ambíguo)."""
-    while True:
-        pin = "%06d" % secrets.randbelow(10**6)
-        if pin != outro:
-            return pin
-
-
 def net_config() -> dict:
-    """{"on": bool, "pin": "6 dígitos", "pin_chao": "6 dígitos"}; cria os PINs aleatórios na primeira leitura."""
+    """{"on": bool}. O acesso remoto é por usuário e senha (usuarios.py); rede.json de antes, com PIN, só vale pelo "on"."""
     with NET_LOCK:
         try:
             cfg = json.loads(_net_path().read_text(encoding="utf-8"))
-            if isinstance(cfg, dict) and _pin_ok(cfg.get("pin")):
-                out = {"on": cfg.get("on") is True, "pin": cfg["pin"], "pin_chao": cfg.get("pin_chao")}
-                if _pin_ok(out["pin_chao"]) and out["pin_chao"] != out["pin"]:
-                    return out
-                out["pin_chao"] = _pin_novo(out["pin"])   # rede.json de antes do PIN do chão
-                store.atomic_write(_net_path(), json.dumps(out))
-                return out
         except (OSError, ValueError):
-            pass
-        pin = _pin_novo()
-        cfg = {"on": False, "pin": pin, "pin_chao": _pin_novo(pin)}
-        _net_path().parent.mkdir(parents=True, exist_ok=True)
-        store.atomic_write(_net_path(), json.dumps(cfg))
-        return cfg
+            return {"on": False}
+        return {"on": isinstance(cfg, dict) and cfg.get("on") is True}
 
 
-def net_save(on=None, new_pin: bool = False, new_pin_chao: bool = False) -> dict:
+def net_save(on=None) -> dict:
     with NET_LOCK:
         cfg = net_config()
         if on is not None:
             cfg["on"] = bool(on)
-        if new_pin:
-            cfg["pin"] = _pin_novo(cfg["pin_chao"])
-            SESSIONS.clear()  # PIN novo derruba quem entrou com o antigo
-            _sessions_write()
-        if new_pin_chao:
-            cfg["pin_chao"] = _pin_novo(cfg["pin"])
-            for h in [h for h, s in SESSIONS.items() if _sess(s)["papel"] == "operador"]:   # só os tablets do chão saem
-                del SESSIONS[h]
-            _sessions_write()
+        _net_path().parent.mkdir(parents=True, exist_ok=True)
         store.atomic_write(_net_path(), json.dumps(cfg))
     return cfg
 
@@ -312,18 +274,13 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _sess(val) -> dict:
-    """Valor de SESSIONS; um número solto (formato antigo, ainda escrito por testes de módulo) vale como completo."""
-    return val if isinstance(val, dict) else {"exp": float(val), "papel": "completo"}
-
-
 def _sessions_write() -> None:
     """Chamar dentro de NET_LOCK. Só o hash: quem lê o arquivo não consegue entrar com ele."""
     store.atomic_write(store.data_dir() / "sessoes.json", json.dumps(SESSIONS))
 
 
 def sessions_load() -> None:
-    """Sessões do PIN sobrevivem ao reinício do servidor; arquivo ruim = ninguém logado."""
+    """Sessões sobrevivem ao reinício do servidor; arquivo ruim, ou de antes do login por usuário (PIN) = ninguém logado."""
     with NET_LOCK:
         try:
             raw = json.loads((store.data_dir() / "sessoes.json").read_text(encoding="utf-8"))
@@ -332,13 +289,20 @@ def sessions_load() -> None:
         if not isinstance(raw, dict):
             return
         for h, val in raw.items():
-            if isinstance(val, dict):
-                exp, papel = val.get("exp"), val.get("papel")
-            else:
-                exp, papel = val, "completo"   # sessoes.json antigo (só a validade): quem entrou segue completo
-            if isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h) and papel in PAPEIS \
+            if not isinstance(val, dict):
+                continue
+            exp, login = val.get("exp"), val.get("usuario")
+            if isinstance(h, str) and re.fullmatch(r"[0-9a-f]{64}", h) and isinstance(login, str) and usuarios.LOGIN_RE.match(login) \
                     and isinstance(exp, (int, float)) and not isinstance(exp, bool) and exp > time.time():
-                SESSIONS[h] = {"exp": float(exp), "papel": papel}
+                SESSIONS[h] = {"exp": float(exp), "usuario": login}
+
+
+def sessoes_revogar(login: str | None = None) -> None:
+    """Derruba as sessões de um usuário (senha nova, exclusão) ou todas (login None)."""
+    with NET_LOCK:
+        for h in [h for h, s in SESSIONS.items() if login is None or s.get("usuario") == login]:
+            del SESSIONS[h]
+        _sessions_write()
 
 
 def lan_addresses() -> list:
@@ -349,47 +313,65 @@ def lan_addresses() -> list:
     return sorted({i[4][0] for i in infos if not i[4][0].startswith(("127.", "169.254."))})
 
 
-def check_pin(ip: str, pin: str, now: float | None = None) -> str | None:
-    """Token de sessão se um dos PINs confere; None se errado ou IP bloqueado (5 erros = 5 minutos parado).
-    O PIN digitado decide o perfil: o completo dá tudo, o do chão só o apontamento (session_ok devolve qual)."""
+def login_usuario(ip: str, login, senha, now: float | None = None) -> tuple:
+    """(token, "ok"), (None, "errado") ou (None, "bloqueado"). 5 erros do mesmo IP = 5 minutos parado.
+    A conferência da senha (scrypt, lenta de propósito) roda fora do trava: um login não segura os outros pedidos."""
     now = time.time() if now is None else now
     with NET_LOCK:
-        cfg = net_config()
-        count, until = FAILS.get(ip, [0, 0.0])
-        if until > now:
-            return None
-        given = pin.encode("utf-8")
-        completo = hmac.compare_digest(given, cfg["pin"].encode("utf-8"))
-        chao = hmac.compare_digest(given, cfg["pin_chao"].encode("utf-8"))   # sempre os dois: o tempo não diz qual errou
-        if not (completo or chao):
-            count += 1
+        if FAILS.get(ip, [0, 0.0])[1] > now:
+            return None, "bloqueado"
+    u = usuarios.entrar(login, senha)
+    with NET_LOCK:
+        if u is None:
+            count = FAILS.get(ip, [0, 0.0])[0] + 1
             FAILS[ip] = [0, now + 300] if count >= 5 else [count, 0.0]
-            return None
+            return None, "bloqueado" if count >= 5 else "errado"
         FAILS.pop(ip, None)
-        for tok in [t for t, s in SESSIONS.items() if _sess(s)["exp"] < now]:
+        for tok in [t for t, s in SESSIONS.items() if s["exp"] < now]:
             del SESSIONS[tok]
         if len(SESSIONS) >= 200:  # teto: descarta a sessão mais antiga
-            del SESSIONS[min(SESSIONS, key=lambda t: _sess(SESSIONS[t])["exp"])]
+            del SESSIONS[min(SESSIONS, key=lambda t: SESSIONS[t]["exp"])]
         token = secrets.token_urlsafe(32)
-        SESSIONS[_token_hash(token)] = {"exp": now + SESSION_DAYS * 86400, "papel": "completo" if completo else "operador"}
+        SESSIONS[_token_hash(token)] = {"exp": now + SESSION_DAYS * 86400, "usuario": u["login"]}
         _sessions_write()
-        return token
+        return token, "ok"
 
 
-def session_ok(cookie_header: str | None) -> str | None:
-    """Perfil da sessão do cookie ("completo" ou "operador"); None = sem sessão válida."""
+def _cookie_token(cookie_header: str | None) -> str | None:
     for part in (cookie_header or "").split(";"):
         name, _, value = part.strip().partition("=")
         if name == COOKIE and value:
-            with NET_LOCK:
-                s = SESSIONS.get(_token_hash(value))
-            s = None if s is None else _sess(s)
-            return s["papel"] if s is not None and s["exp"] > time.time() else None
+            return value
     return None
 
 
+def session_info(cookie_header: str | None) -> dict | None:
+    """Quem é o dono da sessão do cookie, lido do cadastro a cada pedido: editar módulos, desativar ou excluir o
+    usuário vale na hora. {"usuario", "nome", "papel", "modulos"}; papel "operador" = aparelho do chão de fábrica."""
+    token = _cookie_token(cookie_header)
+    if token is None:
+        return None
+    with NET_LOCK:
+        s = SESSIONS.get(_token_hash(token))
+    if s is None or s["exp"] <= time.time():
+        return None
+    u = usuarios.obter(s["usuario"])
+    if u is None or u.get("ativo", True) is not True:
+        return None
+    return {"usuario": u["login"], "nome": u.get("nome") or u["login"], "papel": "operador" if u.get("chao") is True else "completo",
+            "modulos": list(u["modulos"])}
+
+
+def sessao_encerrar(cookie_header: str | None) -> None:
+    token = _cookie_token(cookie_header)
+    if token is not None:
+        with NET_LOCK:
+            if SESSIONS.pop(_token_hash(token), None) is not None:
+                _sessions_write()
+
+
 # Túnel da Cloudflare (cloudflared): chega de 127.0.0.1, mas é internet. O cabeçalho Cf-Connecting-Ip
-# marca o pedido como remoto (PIN obrigatório); só domínios *.trycloudflare.com, que não apontam para cá.
+# marca o pedido como remoto (login obrigatório); só domínios *.trycloudflare.com, que não apontam para cá.
 DOC = re.compile(r"^/api/(project|product|plan|part)/([^/]+)(/delete)?$")   # arquivo de projeto ou de produto
 TUNNEL_HOST = re.compile(r"^[a-z0-9-]+\.trycloudflare\.com$")
 
@@ -399,7 +381,7 @@ def hosts_pub() -> frozenset:
     bruto = re.split(r"[\s,;]+", (os.environ.get("NEST_HOSTS") or "").lower())
     return frozenset(h for h in bruto if re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", h))
 
-# Sessão do PIN do chão de fábrica: lista fechada, todo o resto é 403 (HEAD conta como GET).
+# Usuário de aparelho do chão de fábrica ("chao" no cadastro): lista fechada, todo o resto é 403 (HEAD conta como GET).
 # Nada do editor de peças: o /api/modules do operador já diz editor=False.
 # Duas telas: o apontamento da produção e a tela de operador das demandas. As rotas de ADM das demandas (setor/,
 # pessoa/, prioridade, estender, crono, historico, GET anexo/<id>) ficam de fora; o api.py recusa de novo.
@@ -415,6 +397,8 @@ OPERADOR_RE = re.compile(r"GET /api/local/producao/(fila|chapa)/[A-Za-z0-9_-]{1,
                          r"|POST /api/local/demandas/(entrar|sair|vista|demanda/(criar|aceitar|pausar|retomar|concluir"
                          r"|cancelar|reatribuir|cobrar|comentar)|anexo/(enviar|ler|apagar)|nota/(lida|todas)|aviso/prefs)")
 OPERADOR_MSG = "Aparelho do chão de fábrica: só apontamento e demandas."
+ROTAS_BASE = frozenset({"/", "/index.html", "/app.js", "/geomopt.js", "/geomopt.worker.js", "/api/eu", "/api/modules", "/api/presence", "/api/logout"})
+MODULO_SEM_ACESSO = "Este usuário não tem acesso a esse módulo."
 
 
 # Presença e trava de edição (vários aparelhos): um edita o projeto/produto, os outros só veem.
@@ -679,7 +663,7 @@ def cdr_to_dxf(data: bytes) -> str:
         shutil.rmtree(work, ignore_errors=True)
 
 
-# Backup, módulos e licença: rotas só da própria máquina (Handler._maquina), nunca de aparelho com PIN.
+# Backup, módulos e licença: rotas só da própria máquina (Handler._maquina), nunca de aparelho de login remoto.
 MAX_CFMOD = 25 * 1024 * 1024
 BACKUP_EVERY = 300      # segundos entre as conferências do backup automático
 BACKUP_LAST = None      # resultado do último backup automático: {quando, ok, erro}
@@ -754,7 +738,7 @@ def caches_limpar() -> None:
     _REV_CACHE.clear()
     with LEASE_LOCK:
         DOC_REVS.clear()
-    with NET_LOCK:   # sessoes.json voltou do backup: todo aparelho entra de novo com o PIN
+    with NET_LOCK:   # sessoes.json voltou do backup: todo aparelho entra de novo com usuário e senha
         SESSIONS.clear()
         _sessions_write()
     _LOCAL_MODS.clear()   # módulo pode guardar dados de data/ em memória: recarrega
@@ -937,7 +921,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-cache" if self._cacheavel else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "same-origin")  # no-referrer faz o form de PIN mandar Origin: null
+        self.send_header("Referrer-Policy", "same-origin")  # no-referrer faz o login mandar Origin: null
         self.send_header("Content-Security-Policy", CSP)
         super().end_headers()
 
@@ -968,7 +952,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _pub_ok(self) -> bool:
         """Pedido do domínio próprio: veio do cloudflared (loopback + Cf-Connecting-Ip) e o Host está em NEST_HOSTS.
-        Nunca vira "maquina": _remote() é True por causa do cabeçalho, então o PIN é sempre exigido."""
+        Nunca vira "maquina": _remote() é True por causa do cabeçalho, então o login é sempre exigido."""
         host = (self.headers.get("Host") or "").lower().partition(":")[0]
         return self._tunnel() and self._peer_loopback() and host in hosts_pub()
 
@@ -999,36 +983,80 @@ class Handler(SimpleHTTPRequestHandler):
         return "%s (%s)" % (name, ip)
 
     def _auth_ok(self) -> bool:
-        """Quem vem da rede precisa da sessão aberta com o PIN; sem ela, a página de entrada.
-        Guarda o perfil do pedido em self.papel: "maquina", "completo" ou "operador"."""
+        """Quem vem da rede precisa da sessão aberta com usuário e senha; sem ela, a página de entrada.
+        Guarda o perfil do pedido em self.papel ("maquina", "completo" ou "operador"), os módulos liberados em
+        self.modulos (None = todos, só da máquina) e a sessão em self.sessao."""
         self.papel = None
+        self.modulos = None
+        self.sessao = None
         if not self._remote():
             self.papel = "maquina"
             return True
         if not (NET_ON or self._pub_ok()):
             self._fail(403, "Acesso pela rede desligado.")
             return False
-        self.papel = session_ok(self.headers.get("Cookie"))
-        if self.papel:
+        info = session_info(self.headers.get("Cookie"))
+        if info:
+            self.papel, self.modulos, self.sessao = info["papel"], frozenset(info["modulos"]), info
             return True
-        if self.command == "GET" and self.path.split("?", 1)[0] in ("/", "/index.html"):
+        path = self.path.split("?", 1)[0]
+        if self.command in ("GET", "HEAD") and path in LOGIN_FILES:
+            attr, mime = LOGIN_FILES[path]
+            if attr == "JS":
+                self._page(login_page.JS, mime)
+            else:
+                try:
+                    raw = (ROOT / "login-fonte.woff2").read_bytes()
+                except OSError:
+                    self.send_error(404)
+                    return False
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(raw)
+            return False
+        if self.command in ("GET", "HEAD") and path in ("/", "/index.html"):
             self._login_page("")
         else:
-            self._fail(401, "Entre com o PIN.")
+            self._fail(401, "Entre com seu usuário e senha.")
         return False
 
+    @staticmethod
+    def _modulo_da_rota(path: str) -> str | None:
+        """Módulo de local/<nome>/ a que a rota pertence (API ou arquivo); None = núcleo ou rota comum."""
+        for pre in ("/api/local/", "/local/"):
+            if path.startswith(pre):
+                return path[len(pre):].partition("/")[0]
+        return None
+
     def _operador_ok(self, method: str, path: str) -> bool:
-        """Logo depois de _auth_ok em todo verbo: a sessão do chão só alcança OPERADOR_ROTAS. False = já respondeu 403."""
-        if self.papel in ("maquina", "completo"):
+        """Logo depois de _auth_ok em todo verbo. A máquina passa. Quem entrou por usuário só alcança os módulos
+        liberados no cadastro (núcleo: qualquer tela do núcleo libera as rotas do núcleo) e, se for aparelho do chão,
+        ainda só as OPERADOR_ROTAS. False = já respondeu 403."""
+        if self.papel == "maquina":
             return True
         m = "GET" if method == "HEAD" else method
-        if self.papel == "operador" and ((m, path) in OPERADOR_ROTAS or OPERADOR_RE.fullmatch(m + " " + path)):
+        if self.papel == "operador" and not ((m, path) in OPERADOR_ROTAS or OPERADOR_RE.fullmatch(m + " " + path)):
+            self._fail(403, OPERADOR_MSG)
+            return False
+        if self.papel in ("completo", "operador") and self.modulos is not None:
+            mod = self._modulo_da_rota(path)
+            if mod is not None:
+                ok = mod in self.modulos
+            else:
+                ok = path in ROTAS_BASE or bool(self.modulos & set(usuarios.CORE))
+            if not ok:
+                self._fail(403, MODULO_SEM_ACESSO)
+                return False
             return True
         self._fail(403, OPERADOR_MSG)   # perfil desconhecido também cai aqui: fecha em vez de abrir
         return False
 
-    def _login_page(self, error: str) -> None:
-        self._page(LOGIN_PAGE % ('<p class="e">%s</p>' % error if error else ""))
+    def _login_page(self, error: str = "") -> None:
+        self._page(login_page.PAGE)
 
     def _page(self, text: str, mime: str = "text/html; charset=utf-8") -> None:
         raw = text.encode("utf-8")
@@ -1058,7 +1086,7 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def _admin(self, path: str, data: bytes) -> None:
-        """Backup, módulos e licença: só da própria máquina, nunca de aparelho com PIN."""
+        """Backup, módulos e licença: só da própria máquina, nunca de aparelho de login remoto."""
         if not self._maquina():
             return self._fail(403, "Só no computador principal.")
         try:
@@ -1145,20 +1173,28 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._operador_ok("GET", path) or self._sem_licenca(path):
             return
         if path == "/api/eu":
-            return self._json({"papel": self.papel})
+            return self._json({"papel": self.papel, "usuario": self.sessao["usuario"] if self.sessao else None,
+                               "nome": self.sessao["nome"] if self.sessao else None,
+                               "modulos": sorted(self.modulos) if self.modulos is not None else None})
         if ("GET", path) in ADMIN:
             return self._admin(path, b"")
         if path == "/api/modules":
             local = [{"name": n, "page": ["/local/%s/%s" % (n, f) for f in _local_files(m, "PAGE") if f in _local_files(m, "STATIC")]}
-                     for n, m in local_modules().items() if self.papel != "operador" or n in OPERADOR_MODULOS]
-            return self._json({"editor": editor_available() and self.papel != "operador", "local": local})
+                     for n, m in local_modules().items()
+                     if (self.papel != "operador" or n in OPERADOR_MODULOS) and (self.modulos is None or n in self.modulos)]
+            nucleo = self.modulos is None or bool(self.modulos & set(usuarios.CORE))
+            return self._json({"editor": editor_available() and self.papel != "operador" and nucleo, "local": local})
         if path.startswith("/api/local/"):
             return self._local_api("GET", path, b"")
+        if path == "/api/usuarios":
+            if self._remote():
+                return self._fail(403, "Só no computador principal.")
+            return self._json(self._usuarios_vista())
         if path == "/api/rede":
             if self._remote():
                 return self._fail(403, "Só no computador principal.")
             cfg = net_config()
-            return self._json({"on": cfg["on"], "pin": cfg["pin"], "pin_chao": cfg["pin_chao"], "active": NET_ON,
+            return self._json({"on": cfg["on"], "active": NET_ON,
                                "urls": ["http://%s:%d" % (a, self.server.server_address[1]) for a in lan_addresses()]})
         if path == "/api/store":
             try:
@@ -1196,6 +1232,21 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(job.status(int(rev) if rev.lstrip("-").isdigit() else -1))
         if self._static():
             super().do_GET()
+
+    def _usuarios_vista(self) -> dict:
+        """Cadastro para a tela Usuários (só a máquina): sem hash, com os módulos que existem e contadores."""
+        agora = time.time()
+        with NET_LOCK:
+            abertas: dict = {}
+            for s in SESSIONS.values():
+                if s["exp"] > agora:
+                    abertas[s["usuario"]] = abertas.get(s["usuario"], 0) + 1
+            bloqueados = sum(1 for v in FAILS.values() if v[1] > agora)
+        lista = usuarios.listar()
+        for u in lista:
+            u["sessoes"] = abertas.get(u["login"], 0)
+        locais = [n for n in usuarios.LOCAIS if n in local_modules()] + sorted(n for n in local_modules() if n not in usuarios.LOCAIS)
+        return {"usuarios": lista, "modulos": list(usuarios.CORE) + locais, "bloqueados": bloqueados}
 
     def _local_api(self, method: str, path: str, raw: bytes) -> None:
         """/api/local/<nome>/<resto> -> handle() do módulo; a trava fica com ele via ctx["lease_owner"]."""
@@ -1252,8 +1303,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._fail(400, "Content-Length ausente ou inválido.")
         if length > MAX_BODY:
             return self._fail(413, "Arquivo grande demais.")
-        if length > MAX_BODY_ANON and self._remote() and not (NET_ON and session_ok(self.headers.get("Cookie"))):
-            return self._fail(413, "Entre com o PIN antes de enviar arquivos.")   # sem ler: o RST só atinge quem não entrou
+        if length > MAX_BODY_ANON and self._remote() and not ((NET_ON or self._pub_ok()) and session_info(self.headers.get("Cookie"))):
+            return self._fail(413, "Entre antes de enviar arquivos.")   # sem ler: o RST só atinge quem não entrou
         # o corpo é lido antes de qualquer recusa: fechar a conexão com dados por ler vira RST no Windows
         # e o cliente vê "conexão abortada" em vez da resposta
         data = self.rfile.read(length) if length else b""
@@ -1271,16 +1322,27 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/login":
             if not (self._remote() and (NET_ON or self._pub_ok())):
                 return self._fail(403, "Acesso pela rede desligado.")
-            pin = (parse_qs(data.decode("utf-8", "replace")).get("pin") or [""])[0].strip()
-            token = check_pin(self._client_ip(), pin)
+            try:
+                body = json.loads(data.decode("utf-8") or "{}")
+                usuario, senha = body.get("usuario"), body.get("senha")
+                if not isinstance(usuario, str) or not isinstance(senha, str) or len(usuario) > 64 or len(senha) > usuarios.SENHA_MAX:
+                    raise ValueError
+            except (ValueError, AttributeError, UnicodeError):
+                return self._json({"ok": False, "motivo": "Preencha usuário e senha."}, 400)
+            token, st = login_usuario(self._client_ip(), usuario, senha)
             if token is None:
-                return self._login_page("PIN errado. Depois de 5 erros, espere 5 minutos.")
-            self.send_response(303)
-            self.send_header("Location", "/")
+                if st == "bloqueado":
+                    return self._json({"ok": False, "motivo": "Muitas tentativas erradas. Espere 5 minutos para tentar de novo."}, 429)
+                return self._json({"ok": False, "motivo": "Usuário ou senha não conferem. Confira e tente de novo."}, 401)
+            nome = (usuarios.obter(usuario.strip().lower()) or {}).get("nome") or usuario
+            raw = json.dumps({"ok": True, "nome": nome}, ensure_ascii=False).encode("utf-8")
             secure = "; Secure" if self._tunnel() else ""   # o túnel é https
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Set-Cookie", "%s=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (COOKIE, token, SESSION_DAYS * 86400, secure))
-            self.send_header("Content-Length", "0")
+            self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
+            self.wfile.write(raw)
             return
         if not self._auth_ok() or not self._operador_ok("POST", path) or self._sem_licenca(path):
             return
@@ -1291,11 +1353,47 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._fail(403, "Só no computador principal.")
             try:
                 body = json.loads(data.decode("utf-8") or "{}")
-                cfg = net_save(body["on"] if isinstance(body.get("on"), bool) else None, body.get("newpin") is True,
-                               body.get("newpin_chao") is True)
+                cfg = net_save(body["on"] if isinstance(body.get("on"), bool) else None)
             except (ValueError, AttributeError, OSError) as exc:
                 return self._fail(400, "Falha ao gravar: %s" % self._why(exc))
-            return self._json({"on": cfg["on"], "pin": cfg["pin"], "pin_chao": cfg["pin_chao"], "active": NET_ON})
+            return self._json({"on": cfg["on"], "active": NET_ON})
+        if path == "/api/logout":
+            if self.sessao:
+                sessao_encerrar(self.headers.get("Cookie"))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Set-Cookie", "%s=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0%s" % (COOKIE, "; Secure" if self._tunnel() else ""))
+            self.send_header("Content-Length", "11")
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}\n')
+            return
+        if path in ("/api/usuarios/criar", "/api/usuarios/editar", "/api/usuarios/excluir"):
+            if self._remote():
+                return self._fail(403, "Só no computador principal.")
+            try:
+                body = json.loads(data.decode("utf-8") or "{}")
+                if not isinstance(body, dict):
+                    raise ValueError("Pedido inválido.")
+                conhecidos = usuarios.modulos_conhecidos(local_modules().keys())
+                if path.endswith("/criar"):
+                    usuarios.criar(body, conhecidos)
+                elif path.endswith("/editar"):
+                    login = body.get("login")
+                    usuarios.editar(login, body, conhecidos)
+                    if body.get("senha") not in (None, "") or body.get("ativo") is False:
+                        sessoes_revogar(login)   # senha nova ou desativado: quem estava logado sai
+                else:
+                    login = body.get("login")
+                    if not usuarios.excluir(login):
+                        raise usuarios.UsuarioErro("Usuário não encontrado.")
+                    sessoes_revogar(login)
+            except usuarios.UsuarioErro as exc:
+                return self._fail(400, str(exc))
+            except (ValueError, AttributeError, UnicodeError):
+                return self._fail(400, "Pedido inválido.")
+            except OSError as exc:
+                return self._fail(500, "Falha ao gravar: %s" % self._why(exc))
+            return self._json(self._usuarios_vista())
         if path == "/api/dwg":
             name = self.headers.get("X-Filename", "peca.dwg")
             try:
@@ -1329,19 +1427,22 @@ class Handler(SimpleHTTPRequestHandler):
                 self._json({"ok": True})
             return
         elif path == "/api/presence":
-            # heartbeat da trava + aviso de mudança; POST porque renova a trava (Origin e PIN conferidos acima)
+            # heartbeat da trava + aviso de mudança; POST porque renova a trava (Origin e login conferidos acima)
             try:
                 body = json.loads(data.decode("utf-8"))
                 tab = body.get("tab")
                 if not isinstance(tab, str) or not TAB_RE.match(tab):
                     raise ValueError("Aba inválida.")
-                if self.papel == "operador":   # o tablet do chão não segura edição nem vê travas: só as revs das telas dele
-                    return self._json({"local": {n: r for n, r in local_revs().items() if n in OPERADOR_MODULOS}})
+                so_local = self.papel == "operador" or (self.modulos is not None and not self.modulos & set(usuarios.CORE))
+                if so_local:   # tablet do chão ou usuário só de módulos: não segura edição nem vê travas, só as revs das telas dele
+                    return self._json({"local": {n: r for n, r in local_revs().items()
+                                                 if (self.papel != "operador" or n in OPERADOR_MODULOS) and (self.modulos is None or n in self.modulos)}})
                 hold, watch = doc_key(body.get("hold")), doc_key(body.get("watch"))
             except (ValueError, AttributeError, UnicodeError) as exc:
                 return self._fail(400, str(exc) or "Pedido inválido.")
             rev = cached_rev(store.data_dir() / "store.json")
-            return self._json({"rev": rev or 0, "local": local_revs(), "hold": lease(tab, hold, body.get("take") is True, self._who()),
+            return self._json({"rev": rev or 0, "local": {n: r for n, r in local_revs().items() if self.modulos is None or n in self.modulos},
+                               "hold": lease(tab, hold, body.get("take") is True, self._who()),
                                "watchRev": doc_rev(watch) if watch and watch[0] in store.KINDS else None})
         elif path == "/api/store":
             try:
@@ -1479,9 +1580,9 @@ def main() -> None:
     print(f"Encaixe: {WORKERS} núcleos do processador em uso.")
     print(f"Aberto em http://{HOST}:{PORT}")
     if NET_ON:
-        print("Acesso pela rede ligado (com PIN): " + ", ".join("http://%s:%d" % (a, PORT) for a in lan_addresses()))
+        print("Acesso pela rede ligado (com usuário e senha): " + ", ".join("http://%s:%d" % (a, PORT) for a in lan_addresses()))
     if hosts_pub():
-        print("Modo hospedado ligado para: " + ", ".join(sorted(hosts_pub())) + " (PIN sempre; a rede local segue " +
+        print("Modo hospedado ligado para: " + ", ".join(sorted(hosts_pub())) + " (login sempre; a rede local segue " +
               ("aberta." if NET_ON else "fechada."))
     print("Motor de encaixe: compilado (Rust)." if engine.find_motor()
           else 'Motor de encaixe NÃO encontrado: o encaixe vai falhar. Rode "cargo build --release" na pasta motor/.')

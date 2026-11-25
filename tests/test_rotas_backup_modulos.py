@@ -18,6 +18,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 os.environ.setdefault("NEST_DATA", tempfile.mkdtemp(prefix="nest-rotas-"))
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from http.server import ThreadingHTTPServer
@@ -26,6 +27,7 @@ import assinatura
 import backup
 import licenca
 import modpack
+import _remoto
 import server
 
 SENHA = "Senha-Secreta-xyz-981"
@@ -162,10 +164,10 @@ class BackupRoutes(Base):
         self.ok(self.config())
         self.ok(self.post("/api/history", {"kind": "nota", "detail": {}}))   # backup sem nenhum dado é recusado
         arq = self.ok(self.post("/api/backup/agora", {"senha": SENHA}))["arquivo"]
-        tok = server.check_pin("10.0.0.5", server.net_config()["pin"])
-        self.assertTrue(server.session_ok("%s=%s" % (server.COOKIE, tok)))
+        tok = _remoto.token("10.0.0.5")
+        self.assertTrue(server.session_info("%s=%s" % (server.COOKIE, tok)))
         self.ok(self.post("/api/backup/restaurar", {"arquivo": arq, "senha": SENHA}))
-        self.assertFalse(server.session_ok("%s=%s" % (server.COOKIE, tok)))
+        self.assertIsNone(server.session_info("%s=%s" % (server.COOKIE, tok)))
 
     def test_restaurar_so_nome_da_lista(self):
         self.ok(self.config())
@@ -407,7 +409,7 @@ class ComPin(Base):
         super().setUp()
         server.NET_ON = True
         server.SESSIONS.clear()
-        self.cookie = "%s=%s" % (server.COOKIE, server.check_pin(self.ip, server.net_config()["pin"]))
+        self.cookie = _remoto.cookie(self.ip)
 
     def tearDown(self):
         server.NET_ON = False

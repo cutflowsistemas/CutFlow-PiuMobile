@@ -179,15 +179,15 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .net-pin .net-why{font-size:var(--t-sm)}.net-pin .btns{margin-bottom:var(--s2)}.net-pin[hidden]{display:none}
 /* Aparelho do chão de fábrica (data-papel no <html>, posto pelo app.js): só a produção e as demandas, com duas abas no topo.
    Conforto; quem bloqueia é o servidor. */
-[data-papel="operador"] .rail,[data-papel="operador"] .top,[data-papel="operador"] .panel,[data-papel="operador"] .mid>:not(#prdboard):not(#dmboard){display:none!important}
-[data-papel="operador"] .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-[data-papel="operador"] .app.oper-com-abas{grid-template-rows:auto minmax(0,1fr)}
+[data-papel] .rail,[data-papel] .top,[data-papel] .panel,[data-papel] .mid>:not(#prdboard):not(#dmboard){display:none!important}
+[data-papel] .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+[data-papel] .app.oper-com-abas{grid-template-rows:auto minmax(0,1fr)}
 .oper-tabs{display:flex;gap:6px;padding:8px;background:var(--bg2);border-bottom:1px solid var(--ln)}
 .oper-tabs button{position:relative;flex:1;font-size:var(--t-lg);font-weight:600;padding:10px;background:transparent;border-color:transparent;color:var(--mu)}
 .oper-tabs button.on,.oper-tabs button.on:hover:not(:disabled){background:color-mix(in srgb,var(--ac) 14%,transparent);border-color:color-mix(in srgb,var(--ac) 50%,transparent);color:var(--ac)}
 .oper-tabs .dm-navbadge{position:static;margin-left:8px;min-width:18px;padding:0 6px;border-radius:9px;background:#DC3F4A;color:#fff;font-size:var(--t-xs);line-height:18px}
-[data-papel="operador"] main,[data-papel="operador"] main.nopanel{grid-template-columns:minmax(0,1fr)}
-[data-papel="operador"] body{padding-bottom:28px}
+[data-papel] main,[data-papel] main.nopanel{grid-template-columns:minmax(0,1fr)}
+[data-papel] body{padding-bottom:28px}
 [data-papel="operador"] body::after{content:"Aparelho do chão de fábrica";position:fixed;right:12px;bottom:6px;z-index:1;font-size:var(--t-xs);color:var(--mu);pointer-events:none}
 .preset-item{flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:9px 12px;background:var(--sf);text-align:left}
 .preset-item.on,.preset-item.on:hover:not(:disabled){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 9%,var(--sf))}.preset-item span{font-size:var(--t-sm);color:var(--mu);font-weight:400}
@@ -339,12 +339,61 @@ button.sep-chip:hover:not(:disabled){border-color:var(--c,var(--ln2));background
 .plan-opts{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:var(--r2);background:var(--bg2);font-size:var(--t-md)}
 .plan-row input[type=color]{width:44px;height:36px;padding:3px;cursor:pointer}
 /* Exportar, Presets e Sistema: sem visualizador; o painel ocupa a tela, num cartão centralizado */
-main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]){grid-template-columns:minmax(0,1fr)}
-main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .mid{display:none}
-main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .panel{display:flex;background:var(--bg);border-left:0;box-shadow:none;padding:var(--s5)}
-main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .panel>.sec{width:100%;max-width:1280px;margin:0 auto;background:var(--bg2);border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s4)}
+main:is([data-view="export"],[data-view="presets"],[data-view="sistema"],[data-view="usuarios"]){grid-template-columns:minmax(0,1fr)}
+main:is([data-view="export"],[data-view="presets"],[data-view="sistema"],[data-view="usuarios"]) .mid{display:none}
+main:is([data-view="export"],[data-view="presets"],[data-view="sistema"],[data-view="usuarios"]) .panel{display:flex;background:var(--bg);border-left:0;box-shadow:none;padding:var(--s5)}
+main:is([data-view="export"],[data-view="presets"],[data-view="sistema"],[data-view="usuarios"]) .panel>.sec{width:100%;max-width:1280px;margin:0 auto;background:var(--bg2);border:1px solid var(--ln);border-radius:var(--r3);padding:var(--s4)}
 main[data-view="export"] .panel>.sec{padding:0;overflow:hidden}
-@media(max-width:760px){main:is([data-view="export"],[data-view="presets"],[data-view="sistema"]) .panel{padding:var(--s3)}}
+@media(max-width:760px){main:is([data-view="export"],[data-view="presets"],[data-view="sistema"],[data-view="usuarios"]) .panel{padding:var(--s3)}}
+/* ---------- Usuários (login remoto por usuário e senha) e a caixa de quem entrou ---------- */
+.who{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--ln);border-radius:var(--r3);background:var(--sf);margin:0 0 var(--s2)}
+.who[hidden]{display:none}.who-t{min-width:0;flex:1}.who-t b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.who-t small{display:block;color:var(--mu);font-size:var(--t-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;font-weight:700;color:var(--on);background:linear-gradient(135deg,var(--ac),var(--alt))}
+.who-out{width:32px;height:32px;padding:0;display:grid;place-items:center;background:transparent;border-color:transparent;color:var(--mu)}.who-out:hover:not(:disabled){color:var(--bad);background:var(--sf2)}
+.app.rail-min .who-t,.app:not(.rail-max) .who-t{display:none}.app.rail-min .who,.app:not(.rail-max) .who{padding:6px;justify-content:center;flex-direction:column}
+@media(min-width:1100px){.app:not(.rail-max):not(.rail-min) .who-t{display:block}.app:not(.rail-max):not(.rail-min) .who{flex-direction:row;padding:8px 10px}}
+.oper-tabs .oper-sair{flex:none;font-size:var(--t-md);padding:10px 14px}
+#usr{display:flex;flex-direction:column;gap:var(--s3);padding:0}
+#usr .u-hd{display:flex;align-items:flex-start;gap:var(--s3);flex-wrap:wrap}#usr .u-hd h3{margin:0;font-size:var(--t-xl)}#usr .u-hd p{margin:4px 0 0;color:var(--mu);max-width:62ch}#usr .u-hd .sp{flex:1}
+#usr .u-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3)}
+#usr .u-stat{border:1px solid var(--ln);border-radius:var(--r3);background:var(--bg);padding:var(--s3) var(--s4)}#usr .u-stat small{display:block;font-size:var(--t-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--mu)}#usr .u-stat b{font-size:22px}
+#usr .u-note{display:flex;gap:10px;border:1px solid color-mix(in srgb,var(--ac) 35%,transparent);background:color-mix(in srgb,var(--ac) 8%,transparent);border-radius:var(--r3);padding:10px 14px;color:var(--tx)}
+#usr .u-tools{display:flex;gap:var(--s2);flex-wrap:wrap}#usr .u-tools input{flex:1;min-width:200px}
+#usr .u-tools button[aria-pressed=true]{border-color:var(--ac);color:var(--ac)}
+#usr .u-list{border:1px solid var(--ln);border-radius:var(--r3);overflow:hidden;background:var(--bg)}
+#usr .u-head,#usr .u-row{display:grid;grid-template-columns:minmax(180px,1.1fr) minmax(200px,2fr) 150px 120px 230px;gap:var(--s3);align-items:center;padding:12px var(--s4)}
+#usr .u-head{font-size:var(--t-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--mu);border-bottom:1px solid var(--ln);background:var(--bg2)}
+#usr .u-row{border-bottom:1px solid var(--ln)}#usr .u-row:last-child{border-bottom:0}#usr .u-row:hover{background:var(--sf)}
+#usr .u-row.off .av{filter:grayscale(1);opacity:.6}#usr .u-row.off .u-nome b{color:var(--mu)}
+#usr .u-nome{display:flex;align-items:center;gap:10px;min-width:0}#usr .u-nome b{display:block}#usr .u-nome small,#usr .u-ult small{display:block;color:var(--mu);font-size:var(--t-sm)}
+#usr .u-mods{display:flex;flex-wrap:wrap;gap:6px}#usr .u-act{display:flex;gap:6px;justify-content:flex-end}
+#usr .u-act button{height:30px;padding:0 10px;font-size:var(--t-md);display:inline-flex;align-items:center;gap:6px}#usr .u-act .ic{width:16px;height:16px}
+#usr .u-act .dng:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+#usr .u-chip{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:99px;font-size:var(--t-sm);font-weight:500;background:color-mix(in srgb,var(--ac) 14%,transparent);border:1px solid color-mix(in srgb,var(--ac) 40%,transparent);color:var(--ac)}
+#usr .u-chip.n{background:var(--sf3);border-color:var(--ln2);color:var(--tx)}
+#usr .u-pill{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-sm);padding:3px 9px;border-radius:99px}#usr .u-pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+#usr .u-pill.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}#usr .u-pill.off{background:var(--sf3);color:var(--mu)}
+#usr .u-vazio{padding:var(--s5);text-align:center;color:var(--mu)}
+#usr .u-crumb{display:flex;align-items:center;gap:8px;color:var(--mu)}#usr .u-crumb button{border:0;background:none;color:var(--ac);padding:4px 6px;display:inline-flex;align-items:center;gap:4px}
+#usr .u-cols{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:var(--s4);align-items:start}
+#usr .u-box{border:1px solid var(--ln);border-radius:var(--r3);background:var(--bg);padding:var(--s4);display:flex;flex-direction:column;gap:var(--s3)}#usr .u-box h4{margin:0;font-size:var(--t-base);display:flex;align-items:center;gap:8px}#usr .u-box h4 span{color:var(--mu);font-weight:400;font-size:var(--t-sm)}
+#usr .u-box .f small{color:var(--mu);font-size:var(--t-sm)}
+#usr .u-tg{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--ln);border-radius:var(--r2);background:var(--fld)}#usr .u-tg b{display:block;font-weight:600}#usr .u-tg small{color:var(--mu);font-size:var(--t-sm)}
+#usr .u-tg input{width:20px;height:20px;accent-color:var(--ac)}
+#usr .u-quick{display:flex;gap:6px;flex-wrap:wrap}#usr .u-quick button{height:30px;padding:0 10px;font-size:var(--t-md)}
+#usr .u-g{display:flex;flex-direction:column;gap:6px}#usr .u-g>span{font-size:var(--t-xs);letter-spacing:.1em;text-transform:uppercase;color:var(--mu)}
+#usr .u-mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+#usr .u-mod{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--ln);border-radius:var(--r2);background:var(--fld);cursor:pointer;margin:0}
+#usr .u-mod:hover{border-color:var(--ln2)}#usr .u-mod:has(input:checked){border-color:color-mix(in srgb,var(--ac) 60%,transparent);background:color-mix(in srgb,var(--ac) 9%,var(--fld))}
+#usr .u-mod input{order:3;margin-left:auto;width:18px;height:18px;accent-color:var(--ac)}#usr .u-mod .ic{color:var(--mu)}#usr .u-mod:has(input:checked) .ic{color:var(--ac)}
+#usr .u-mod span{display:flex;flex-direction:column;min-width:0}#usr .u-mod small{color:var(--mu);font-size:var(--t-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#usr .u-mod.lock{opacity:.55;cursor:not-allowed}
+#usr .u-sum{border:1px dashed var(--ln2);border-radius:var(--r2);padding:10px 12px;color:var(--mu);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#usr .u-foot{display:flex;gap:var(--s2);justify-content:flex-end;border-top:1px solid var(--ln);padding-top:var(--s3);flex-wrap:wrap}#usr .u-foot .sp{flex:1}
+#usr .u-foot .dng:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+@media(max-width:1100px){#usr .u-head{display:none}#usr .u-row{grid-template-columns:1fr auto;row-gap:10px}#usr .u-mods{grid-column:1/-1;order:3}#usr .u-ult{order:4}#usr .u-act{order:5}}
+@media(max-width:980px){#usr .u-cols{grid-template-columns:1fr}}
+@media(max-width:760px){#usr .u-stats{grid-template-columns:repeat(2,minmax(0,1fr))}#usr .u-mgrid{grid-template-columns:1fr}#usr .u-foot button{flex:1 1 0}}
 /* Painel de Exportar: só esta tela. Os outros painéis não usam estas classes. */
 main[data-view="export"] .panel{gap:0}
 .xdock{display:flex;flex-direction:column;min-width:0}
@@ -582,6 +631,8 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   <symbol id="i-selall" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/></symbol>
   <symbol id="i-zoomsel" viewBox="0 0 24 24"><path d="M3 7V4a1 1 0 0 1 1-1h3M3 13v-2M13 3h-2"/><circle cx="14" cy="14" r="5"/><path d="m21 21-3.5-3.5M12 14h4M14 12v4"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.8c1.9.7 3.1 2.3 3.5 5.2"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
 </defs></svg>
 <div class="app" id="app">
 <nav class="rail" aria-label="Etapas do trabalho">
@@ -596,9 +647,11 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   </div>
   <div class="navgrp"><span class="navlbl">Configurações</span>
     <button type="button" class="nav" data-view="presets" data-tip="Presets"><svg class="ic" aria-hidden="true"><use href="#i-presets"/></svg><span>Presets</span></button>
+    <button type="button" class="nav" data-view="usuarios" data-tip="Usuários" hidden><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg><span>Usuários</span></button>
     <button type="button" class="nav" data-view="sistema" data-tip="Sistema"><svg class="ic" aria-hidden="true"><use href="#i-sys"/></svg><span>Sistema</span></button>
   </div>
   <div class="navgrp railend">
+    <div class="who" id="who" hidden><span class="av" id="whoAv" aria-hidden="true"></span><div class="who-t"><b id="whoNome"></b><small id="whoSub"></small></div><button type="button" id="logout" class="who-out" title="Sair" aria-label="Sair"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg></button></div>
     <button type="button" class="nav" id="railToggle" data-tip="Recolher ou expandir o menu" aria-label="Recolher ou expandir o menu"><svg class="ic" aria-hidden="true"><use href="#i-rail"/></svg><span>Recolher menu</span></button>
   </div>
 </nav>
@@ -752,17 +805,13 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
       </div>
     </div>
   </div></section>
+  <section class="sec" data-view="usuarios" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg><h2>Usuários</h2></header><div class="body" id="usr"></div></section>
   <section class="sec" data-view="sistema" hidden><header class="sh"><svg class="ic" aria-hidden="true"><use href="#i-sys"/></svg><h2>Sistema</h2></header><div class="body">
     <div class="net" id="tema"><header class="sh"><h2>Tema</h2></header>
       <div class="msg">Muda as cores do sistema e dos módulos neste computador. O layout continua o mesmo.</div>
       <div class="temas" id="temaGrid" role="group" aria-label="Tema de cores"></div></div>
     <div class="net" id="net" hidden><header class="sh"><h2>Acesso pela rede</h2></header>
-      <label class="f chk"><input type="checkbox" id="netOn"> Outros computadores e celulares do mesmo Wi-Fi podem usar o programa, com PIN</label>
-      <div class="net-info net-pin" id="netPins" hidden><div class="pin-grid">
-        <div class="pin-card"><span>PIN completo (escritório)</span><b id="netPinV"></b><span class="net-why">Abre o programa inteiro. Use só nos computadores do escritório.</span>
-          <div class="btns"><button type="button" id="netPin">Gerar PIN novo</button></div></div>
-        <div class="pin-card"><span>PIN do chão de fábrica (operadores)</span><b id="netPinChaoV"></b><span class="net-why">Abre só o Chão de fábrica e a tela de operador das Demandas, para o tablet dos operadores. Não mexe em produtos, encaixe nem cadastros.</span>
-          <div class="btns"><button type="button" id="netPinChao">Gerar PIN do chão novo</button></div></div></div></div>
+      <label class="f chk"><input type="checkbox" id="netOn"> Outros computadores e celulares do mesmo Wi-Fi podem usar o programa, entrando com usuário e senha (módulo Usuários)</label>
       <div class="net-info" id="netInfo"></div>
       <div class="msg" id="netMsg"></div></div>
     <div class="net" id="bk" hidden><header class="sh"><h2>Backup</h2></header>

@@ -3,6 +3,8 @@ import http.client, json, os, shutil, sys, tempfile, threading, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("NEST_DATA", tempfile.mkdtemp(prefix="nest-conc-"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _remoto
 import server
 import store
 from http.server import ThreadingHTTPServer
@@ -172,20 +174,20 @@ class HandlerTests(Base):
 
 class SessionTests(Base):
     def test_sessao_persiste_so_com_hash(self):
-        tok = server.check_pin("10.0.0.7", server.net_config()["pin"])
+        tok = _remoto.token("10.0.0.7")
         raw = (self.data / "sessoes.json").read_text(encoding="utf-8")
         self.assertNotIn(tok, raw)
         self.assertIn(server._token_hash(tok), json.loads(raw))
         server.SESSIONS.clear()   # servidor reiniciado
         server.sessions_load()
-        self.assertTrue(server.session_ok("%s=%s" % (server.COOKIE, tok)))
+        self.assertTrue(server.session_info("%s=%s" % (server.COOKIE, tok)))
 
-    def test_pin_novo_limpa_o_arquivo(self):
-        tok = server.check_pin("10.0.0.7", server.net_config()["pin"])
-        server.net_save(new_pin=True)
+    def test_revogar_limpa_o_arquivo(self):
+        tok = _remoto.token("10.0.0.7")
+        server.sessoes_revogar()
         self.assertEqual(json.loads((self.data / "sessoes.json").read_text(encoding="utf-8")), {})
         server.sessions_load()
-        self.assertFalse(server.session_ok("%s=%s" % (server.COOKIE, tok)))
+        self.assertIsNone(server.session_info("%s=%s" % (server.COOKIE, tok)))
 
 
 if __name__ == "__main__":

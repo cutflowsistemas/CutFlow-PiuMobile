@@ -1,28 +1,29 @@
-"""PIN do chão de fábrica: a sessão "operador" só alcança o apontamento da produção e a tela de operador das
+"""Usuário de aparelho do chão de fábrica: a sessão "operador" só alcança o apontamento da produção e a tela de operador das
 demandas; o resto (inclusive as rotas de ADM das demandas) é 403 no servidor.
 
 O túnel (Host *.trycloudflare.com + Cf-Connecting-Ip) faz o pedido contar como remoto. Os módulos são stubs
 num NEST_LOCAL_DIR temporário: o teste é da trava do servidor, não da produção (essa tem o próprio teste).
 """
 
-import hashlib
 import http.client
 import json
 import os
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 os.environ.setdefault("NEST_DATA", tempfile.mkdtemp(prefix="nest-oper-"))
 from http.server import ThreadingHTTPServer
 
+import _remoto
 import server
+import usuarios
 
 STUB = """
 STATIC = ("{n}.js",)
@@ -91,10 +92,12 @@ class Base(unittest.TestCase):
         finally:
             c.close()
 
-    def login(self, pin):
-        form = {"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://abc-def.trycloudflare.com", **TUNEL}
-        st, h, _ = self.req("POST", "/api/login", ("pin=" + pin).encode(), form)
-        self.assertEqual(st, 303)
+    def login(self, login="tablet", modulos=("producao", "demandas"), chao=True):
+        """Cria o usuário no NEST_DATA deste teste e entra pelo túnel; devolve os cabeçalhos com o cookie."""
+        _remoto.usuario(login, list(modulos), chao)
+        form = {"Content-Type": "application/json", "Origin": "https://abc-def.trycloudflare.com", **TUNEL}
+        st, h, _ = self.req("POST", "/api/login", json.dumps({"usuario": login, "senha": _remoto.SENHA}).encode(), form)
+        self.assertEqual(st, 200)
         return dict(TUNEL, Cookie=h["Set-Cookie"].split(";")[0])
 
     def eu(self, headers=None):
@@ -103,74 +106,47 @@ class Base(unittest.TestCase):
         return json.loads(raw)["papel"]
 
 
-class Pins(Base):
-    def test_rede_json_antigo_ganha_pin_do_chao(self):
-        (self.data / "rede.json").write_text(json.dumps({"on": True, "pin": "123456"}), encoding="utf-8")
-        cfg = server.net_config()
-        self.assertEqual(cfg["pin"], "123456")
-        self.assertRegex(cfg["pin_chao"], r"^[0-9]{6}$")
-        self.assertNotEqual(cfg["pin_chao"], cfg["pin"])
-        self.assertEqual(json.loads((self.data / "rede.json").read_text(encoding="utf-8"))["pin_chao"], cfg["pin_chao"])
-        self.assertEqual(server.net_config(), cfg)   # gravado: a segunda leitura não troca
-        (self.data / "rede.json").write_text(json.dumps({"on": True, "pin": "123456", "pin_chao": "123456"}), encoding="utf-8")
-        self.assertNotEqual(server.net_config()["pin_chao"], "123456")   # igual ao completo: gera outro
+class Perfis(Base):
+    def test_rede_json_antigo_com_pin_so_vale_pelo_on(self):
+        (self.data / "rede.json").write_text(json.dumps({"on": True, "pin": "123456", "pin_chao": "654321"}), encoding="utf-8")
+        self.assertEqual(server.net_config(), {"on": True})   # nunca mais devolve PIN
+        (self.data / "rede.json").write_text("lixo", encoding="utf-8")
+        self.assertEqual(server.net_config(), {"on": False})
 
-    def test_pin_novo_nunca_igual_ao_outro(self):
-        with mock.patch.object(server.secrets, "randbelow", side_effect=[111111, 111111, 222222]):
-            self.assertEqual(server._pin_novo("111111"), "222222")
-
-    def test_cada_pin_cria_seu_perfil(self):
-        cfg = server.net_config()
-        tc, to = server.check_pin("10.0.0.1", cfg["pin"]), server.check_pin("10.0.0.1", cfg["pin_chao"])
-        self.assertEqual(server.session_ok("%s=%s" % (server.COOKIE, tc)), "completo")
-        self.assertEqual(server.session_ok("%s=%s" % (server.COOKIE, to)), "operador")
-        self.assertIsNone(server.session_ok("%s=inventado" % server.COOKIE))
-        self.assertEqual(self.eu(self.login(cfg["pin_chao"])), "operador")
-        self.assertEqual(self.eu(self.login(cfg["pin"])), "completo")
+    def test_cada_usuario_cria_seu_perfil(self):
+        _remoto.usuario("escritorio", ["produtos"], chao=False)
+        _remoto.usuario("tablet", ["producao", "demandas"], chao=True)
+        te = server.login_usuario("10.0.0.1", "escritorio", _remoto.SENHA)[0]
+        tt = server.login_usuario("10.0.0.1", "tablet", _remoto.SENHA)[0]
+        self.assertEqual(server.session_info("%s=%s" % (server.COOKIE, te))["papel"], "completo")
+        self.assertEqual(server.session_info("%s=%s" % (server.COOKIE, tt))["papel"], "operador")
+        self.assertIsNone(server.session_info("%s=inventado" % server.COOKIE))
+        self.assertEqual(self.eu(self.login("tablet")), "operador")
+        self.assertEqual(self.eu(self.login("escritorio", ["produtos"], False)), "completo")
         self.assertEqual(self.eu(), "maquina")
 
-    def test_pin_errado_conta_no_bloqueio(self):
-        cfg = server.net_config()
-        for _ in range(5):
-            self.assertIsNone(server.check_pin("10.0.0.9", "999999x", now=1000))
-        self.assertIsNone(server.check_pin("10.0.0.9", cfg["pin_chao"], now=1100))   # bloqueado vale para os dois
-        self.assertIsNone(server.check_pin("10.0.0.9", cfg["pin"], now=1100))
-        self.assertTrue(server.check_pin("10.0.0.9", cfg["pin_chao"], now=1301))
-
-    def test_sessoes_json_antigo_carrega_como_completo(self):
-        h_old, h_new, h_bad = (hashlib.sha256(x).hexdigest() for x in (b"a", b"b", b"c"))
-        exp = time.time() + 3600
-        raw = {h_old: exp, h_new: {"exp": exp, "papel": "operador"}, h_bad: {"exp": exp, "papel": "admin"}}
-        (self.data / "sessoes.json").write_text(json.dumps(raw), encoding="utf-8")
+    def test_sessoes_json_do_pin_nao_entra(self):
+        exp = 9e12
+        (self.data / "sessoes.json").write_text(json.dumps({"a" * 64: exp, "b" * 64: {"exp": exp, "papel": "operador"}}), encoding="utf-8")
+        server.SESSIONS.clear()
         server.sessions_load()
-        self.assertEqual(server.SESSIONS, {h_old: {"exp": exp, "papel": "completo"}, h_new: {"exp": exp, "papel": "operador"}})
-        self.assertEqual(server.session_ok("%s=a" % server.COOKIE), "completo")
-        self.assertEqual(server.session_ok("%s=b" % server.COOKIE), "operador")
-        self.assertIsNone(server.session_ok("%s=c" % server.COOKIE))   # perfil desconhecido não entra
+        self.assertEqual(server.SESSIONS, {})   # PIN deixou de existir: todos entram de novo com usuário e senha
 
-    def test_pin_do_chao_novo_derruba_so_operador(self):
-        cfg = server.net_config()
-        tc, to = server.check_pin("10.0.0.1", cfg["pin"]), server.check_pin("10.0.0.1", cfg["pin_chao"])
-        st, _, raw = self.req("POST", "/api/rede", {"newpin_chao": True})
-        self.assertEqual(st, 200, raw)
-        novo = json.loads(raw)
-        self.assertEqual(novo["pin"], cfg["pin"])
-        self.assertNotEqual(novo["pin_chao"], cfg["pin_chao"])
-        self.assertEqual(server.session_ok("%s=%s" % (server.COOKIE, tc)), "completo")
-        self.assertIsNone(server.session_ok("%s=%s" % (server.COOKIE, to)))
-        self.assertEqual(list(json.loads((self.data / "sessoes.json").read_text(encoding="utf-8")).values())[0]["papel"], "completo")
-        st, _, raw = self.req("GET", "/api/rede")
-        self.assertEqual(json.loads(raw)["pin_chao"], novo["pin_chao"])
-        server.net_save(new_pin=True)   # o PIN completo novo segue derrubando todos
-        self.assertIsNone(server.session_ok("%s=%s" % (server.COOKIE, tc)))
-        cfg = server.net_config()
-        self.assertNotEqual(cfg["pin"], cfg["pin_chao"])
+    def test_marcar_chao_vale_na_hora_e_desativar_derruba(self):
+        h = self.login("escritorio", ["produtos", "demandas"], chao=False)
+        self.assertEqual(self.eu(h), "completo")
+        self.assertEqual(self.req("GET", "/api/store", headers=h)[0], 200)
+        usuarios.editar("escritorio", {"chao": True}, usuarios.modulos_conhecidos())
+        self.assertEqual(self.eu(h), "operador")
+        self.assertEqual(self.req("GET", "/api/store", headers=h)[0], 403)   # virou tablet do chão
+        usuarios.editar("escritorio", {"ativo": False}, usuarios.modulos_conhecidos())
+        self.assertEqual(self.req("GET", "/api/eu", headers=h)[0], 401)
 
 
 class SessaoOperador(Base):
     def setUp(self):
         super().setUp()
-        self.h = self.login(server.net_config()["pin_chao"])
+        self.h = self.login()
 
     def negado(self, method, path, body=None):
         st, _, raw = self.req(method, path, body, self.h)
@@ -180,7 +156,7 @@ class SessaoOperador(Base):
         for path in ("/", "/index.html", "/app.js", "/local/producao/producao.js", "/local/demandas/demandas.js", "/?x=1"):
             st, _, raw = self.req("GET", path, headers=self.h)
             self.assertEqual(st, 200, path)
-        self.assertNotIn(b'name="pin"', self.req("GET", "/", headers=self.h)[2])   # o app, não a página de PIN
+        self.assertNotIn(b'id="user"', self.req("GET", "/", headers=self.h)[2])   # o app, não a página de login
         self.assertEqual(self.req("HEAD", "/", headers=self.h)[0], 200)
         self.assertEqual(self.eu(self.h), "operador")
         st, _, raw = self.req("GET", "/api/modules", headers=self.h)
@@ -264,7 +240,7 @@ class SessaoOperador(Base):
         self.assertEqual(self.req("POST", "/api/presence", {"tab": "x"}, self.h)[0], 400)   # aba ainda é conferida
 
     def test_completo_e_maquina_seguem_com_tudo(self):
-        full = self.login(server.net_config()["pin"])
+        full = self.login("completo", sorted(usuarios.modulos_conhecidos()) + ["orcamento"], chao=False)
         for h in (full, {}):
             self.assertEqual(self.req("GET", "/api/store", headers=h)[0], 200)
             st, _, raw = self.req("GET", "/api/modules", headers=h)
@@ -276,9 +252,14 @@ class SessaoOperador(Base):
         self.assertTrue(json.loads(raw)["hold"]["ok"])
         self.assertIn(("project", "p1"), server.LEASES)
 
-    def test_pin_do_chao_novo_tira_o_tablet(self):
-        self.assertEqual(self.req("POST", "/api/rede", {"newpin_chao": True}, self.h)[0], 403)   # só no computador principal
-        self.assertEqual(self.req("POST", "/api/rede", {"newpin_chao": True})[0], 200)
+    def test_tablet_nao_administra_usuarios_nem_rede(self):
+        self.assertEqual(self.req("GET", "/api/usuarios", headers=self.h)[0], 403)
+        self.assertEqual(self.req("POST", "/api/usuarios/criar", {"login": "zz", "senha": "senha-boa-1"}, self.h)[0], 403)
+        self.assertEqual(self.req("POST", "/api/rede", {"on": False}, self.h)[0], 403)   # só no computador principal
+
+    def test_excluir_o_usuario_tira_o_tablet(self):
+        self.assertEqual(self.req("GET", "/api/eu", headers=self.h)[0], 200)
+        usuarios.excluir("tablet")
         self.assertEqual(self.req("GET", "/api/eu", headers=self.h)[0], 401)
 
 

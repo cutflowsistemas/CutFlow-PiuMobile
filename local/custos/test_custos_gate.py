@@ -17,7 +17,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "tests"))
 os.environ.setdefault("NEST_DATA", tempfile.mkdtemp(prefix="nest-cus-"))
+import _remoto
 import server
 from http.server import ThreadingHTTPServer
 
@@ -118,7 +120,7 @@ class CustosGateTests(unittest.TestCase):
         self.assertEqual(self.get(B, tunel)[0], 401)
         self.assertEqual(self.post(B + "/upsert", {"rev": 0, "entity": "config", "row": {"refugoPct": 5}}, tunel)[0], 401)
         self.assertFalse((self.data / "custos.json").exists())
-        cookie = "%s=%s" % (server.COOKIE, server.check_pin(ip, server.net_config()["pin"]))
+        cookie = _remoto.cookie(ip)
         self.assertEqual(self.get(B, {**tunel, "Cookie": cookie})[0], 200)
 
     # ---------- sem dados ----------

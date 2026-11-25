@@ -116,7 +116,9 @@ class IndicadoresGateTests(unittest.TestCase):
         server.NET_ON = True
         net = {"Host": "abc-def.trycloudflare.com", "Cf-Connecting-Ip": "200.1.2.3"}
         self.assertEqual(self.req("GET", P + "2026-10-01/2026-10-02", net)[0], 401)
-        server.SESSIONS[server._token_hash("tok-ind")] = time.time() + 60
+        server.usuarios.criar({"login": "ind", "senha": "senha-teste-123", "modulos": ["indicadores"]},
+                              server.usuarios.modulos_conhecidos(server.local_modules().keys()))
+        server.SESSIONS[server._token_hash("tok-ind")] = {"exp": time.time() + 60, "usuario": "ind"}
         self.assertEqual(self.req("GET", P + "2026-10-01/2026-10-02", dict(net, Cookie=server.COOKIE + "=tok-ind"))[0], 200)
 
     def test_sem_dados(self):

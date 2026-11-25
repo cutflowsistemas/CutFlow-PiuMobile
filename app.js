@@ -793,16 +793,94 @@ function fillPresetFields(p){$('#presetName').value=p.name;$('#presetMat').value
 /* espaço e margem do formulário do preset; vazio = os de Encaixar */
 const presetNum=(id,fb)=>{const v=$('#'+id).value;return Math.max(0,v===''||!Number.isFinite(+v)?+$('#'+fb).value||0:+v)};
 /* Campos vazios começam com a chapa da aba aberta, para salvar o que está na tela. */
-/* Acesso pela rede: só o computador principal vê o PIN (o servidor recusa /api/rede vindo de fora). */
+/* Acesso pela rede: só o computador principal liga e desliga (o servidor recusa /api/rede vindo de fora). */
 function renderNet(n){
-  $('#net').hidden=false;$('#netOn').checked=n.on;$('#netPin').disabled=$('#netPinChao').disabled=!n.on;
-  $('#netPins').hidden=!n.on;$('#netPinV').textContent=n.pin||'';$('#netPinChaoV').textContent=n.pin_chao||'—';
+  $('#net').hidden=false;$('#netOn').checked=n.on;
   $('#netInfo').innerHTML=n.on?(n.active?`<span>Nos outros aparelhos, abra no navegador:</span>${(n.urls||[]).map(u=>`<code>${esc(u)}</code>`).join('')||'<span>Nenhum endereço de rede encontrado neste computador.</span>'}`:'<span>Feche e abra o programa para ligar o acesso.</span>'):'';
   $('#netMsg').textContent=!n.on&&n.active?'Feche e abra o programa para desligar o acesso.':''}
 async function loadNet(){try{const n=await api('/api/rede');S.net=n;renderNet(n)}catch(e){$('#net').hidden=true}}
 $('#netOn').onchange=async e=>{try{const n=await api('/api/rede',{on:e.target.checked});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad');loadNet()}};
-$('#netPin').onclick=async()=>{if(!await ask('Gerar um PIN novo? Os aparelhos que já entraram vão precisar do PIN novo.','Gerar PIN'))return;try{const n=await api('/api/rede',{newpin:true});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad')}};
-$('#netPinChao').onclick=async()=>{if(!await ask('Gerar um PIN do chão novo? Os tablets do chão de fábrica que já entraram vão precisar do PIN novo. O PIN completo continua o mesmo.','Gerar PIN'))return;try{const n=await api('/api/rede',{newpin_chao:true});S.net={...S.net,...n};renderNet(S.net)}catch(x){toast(x.message,'bad')}};
+/* ---------- módulo fixo Usuários: só no computador principal (o servidor responde 403 para quem entrou pela rede) ---------- */
+const U={lista:[],mods:[],bloq:0,edit:null,q:'',fil:'todos',carregado:false};
+const U_ROT={produtos:['Produtos','Cadastro de produtos e peças'],planejamento:['Planejamento','Lotes e planejamento'],encaixe:['Encaixar','Encaixe nas chapas'],export:['Exportar','Exportar para corte'],
+  presets:['Presets','Presets de corte'],producao:['Produção','Apontamento no chão de fábrica'],demandas:['Demandas','Demandas, agenda e avisos'],custos:['Custos','Custos e orçamento'],indicadores:['Indicadores','Indicadores da fábrica']};
+const U_GRP=[['Núcleo',['produtos','planejamento','encaixe','export']],['Módulos de fábrica',['producao','demandas','custos','indicadores']],['Configurações',['presets']]];
+const uRot=m=>(U_ROT[m]||[m,''])[0];
+const uIc=n=>`<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
+async function usrAbrir(){U.edit=null;await usrCarregar();usrRender()}
+async function usrCarregar(){try{const r=await api('/api/usuarios');U.lista=r.usuarios||[];U.mods=r.modulos||[];U.bloq=r.bloqueados||0;U.carregado=true}catch(e){U.carregado=false;toast(e.message||'Não foi possível carregar os usuários.','bad')}}
+function usrRender(){const el=$('#usr');if(!el)return;el.innerHTML=U.edit===null?usrLista():usrForm()}
+function usrLista(){
+  const q=U.q.trim().toLowerCase();
+  const L=U.lista.filter(u=>(U.fil==='todos'||(U.fil==='ativos'?u.ativo:!u.ativo))&&(!q||(u.login+' '+u.nome+' '+u.modulos.map(uRot).join(' ')).toLowerCase().includes(q)));
+  const ativos=U.lista.filter(u=>u.ativo).length,sess=U.lista.reduce((s,u)=>s+(u.sessoes||0),0);
+  const linhas=L.map(u=>`<div class="u-row${u.ativo?'':' off'}">
+    <div class="u-nome"><span class="av">${esc(u.nome.slice(0,1).toUpperCase())}</span><div><b>${esc(u.nome)}</b><small>@${esc(u.login)}${u.chao?' · chão de fábrica':''}</small></div></div>
+    <div class="u-mods">${u.modulos.length?u.modulos.map(m=>`<span class="u-chip">${esc(uRot(m))}</span>`).join(''):'<span class="u-chip n">Nenhum módulo</span>'}</div>
+    <div class="u-ult"><span>${esc(u.ultimo||'nunca entrou')}</span><small>${u.sessoes?u.sessoes+' sessão(ões) aberta(s)':'&nbsp;'}</small></div>
+    <div><span class="u-pill ${u.ativo?'ok':'off'}"><i></i>${u.ativo?'Ativo':'Desativado'}</span></div>
+    <div class="u-act"><button type="button" data-ue="${esc(u.login)}">${uIc('i-edit')} Editar</button><button type="button" class="dng" data-ud="${esc(u.login)}" aria-label="Excluir ${esc(u.nome)}" title="Excluir">${uIc('i-trash')}</button></div></div>`).join('');
+  return `<div class="u-hd"><div><h3>Acesso por usuário e senha</h3><p>Quem entra pelo domínio hospedado ou pela rede usa estes usuários. Cada um vê só os módulos que você liberar.</p></div><span class="sp"></span>
+    <button type="button" class="pri" id="uNovo">${uIc('i-plus')} Novo usuário</button></div>
+    <div class="u-stats"><div class="u-stat"><small>Usuários</small><b>${U.lista.length}</b></div><div class="u-stat"><small>Ativos</small><b>${ativos}</b></div><div class="u-stat"><small>Sessões abertas</small><b>${sess}</b></div><div class="u-stat"><small>IPs bloqueados</small><b>${U.bloq}</b></div></div>
+    <div class="u-note">${uIc('i-lock')}<span>Este computador (administrador) entra direto, sem login. O login por usuário vale só para quem acessa pelo domínio ou pela rede. A tela Usuários só abre aqui.</span></div>
+    <div class="u-tools"><input id="uBusca" type="search" placeholder="Buscar usuário ou módulo…" aria-label="Buscar" value="${esc(U.q)}" autocomplete="off">
+      ${[['todos','Todos'],['ativos','Ativos'],['off','Desativados']].map(([k,t])=>`<button type="button" data-uf="${k}" aria-pressed="${U.fil===k}">${t}</button>`).join('')}</div>
+    <div class="u-list"><div class="u-head"><span>Usuário</span><span>Módulos liberados</span><span>Último acesso</span><span>Status</span><span style="text-align:right">Ações</span></div>
+    ${linhas||`<div class="u-vazio">${U.lista.length?'Nenhum usuário com esse filtro.':'Nenhum usuário ainda. Crie o primeiro em “Novo usuário”.'}</div>`}</div>`}
+function usrForm(){
+  const novo=U.edit==='',u=novo?{login:'',nome:'',modulos:[],ativo:true,chao:false}:U.lista.find(x=>x.login===U.edit);
+  if(!u){U.edit=null;return usrLista()}
+  const grupos=U_GRP.map(([g,ks])=>{const ok=ks.filter(k=>U.mods.includes(k));return ok.length?`<div class="u-g"><span>${g}</span><div class="u-mgrid">${ok.map(k=>
+    `<label class="u-mod">${uIc('i-'+({produtos:'box',planejamento:'plan',encaixe:'nest',export:'export',presets:'presets',producao:'box',demandas:'plan',custos:'box',indicadores:'plan'}[k]||'box'))}<span><b>${esc(uRot(k))}</b><small>${esc((U_ROT[k]||[])[1]||'')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:''}).join('');
+  const extras=U.mods.filter(k=>!U_GRP.some(g=>g[1].includes(k)));
+  const outros=extras.length?`<div class="u-g"><span>Outros módulos</span><div class="u-mgrid">${extras.map(k=>`<label class="u-mod"><span><b>${esc(k)}</b><small>Módulo local</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:'';
+  return `<div class="u-crumb"><button type="button" id="uVolta">‹ Usuários</button><span>/</span><span>${novo?'Novo usuário':'Editar usuário'}</span></div>
+    <div class="u-hd"><h3>${novo?'Novo usuário':esc(u.nome)}</h3></div>
+    <div class="u-cols"><div class="u-box"><h4>${uIc('i-lock')} Dados de acesso</h4>
+      <label class="f">Usuário (login)<input id="uLogin" value="${esc(u.login)}" ${novo?'':'readonly'} autocomplete="off" spellcheck="false" maxlength="30"><small>${novo?'Minúsculas, números, ponto, traço ou sublinhado. Não muda depois.':'O login não muda; para outro login, crie um usuário novo.'}</small></label>
+      <label class="f">Nome de exibição<input id="uNome" value="${esc(u.nome)}" autocomplete="off" maxlength="60"></label>
+      <label class="f">Senha<input id="uSenha" type="password" autocomplete="new-password" maxlength="128" placeholder="${novo?'Mínimo 8 caracteres':'Em branco mantém a atual'}"></label>
+      <label class="f">Confirmar senha<input id="uSenha2" type="password" autocomplete="new-password" maxlength="128"></label>
+      <div class="btns"><button type="button" id="uVer">Mostrar senha</button><button type="button" id="uGerar">Gerar senha</button></div>
+      <div class="u-tg"><div><b>Usuário ativo</b><small>Desativado, não consegue entrar.</small></div><input type="checkbox" id="uAtivo" aria-label="Usuário ativo"${u.ativo?' checked':''}></div>
+      <div class="u-tg"><div><b>Aparelho do chão de fábrica</b><small>Tela de tablet: só Produção e Demandas, sem o resto do programa.</small></div><input type="checkbox" id="uChao" aria-label="Aparelho do chão de fábrica"${u.chao?' checked':''}></div></div>
+    <div class="u-box"><h4>${uIc('i-users')} Módulos liberados <span>marque o que este usuário pode abrir</span></h4>
+      <div class="u-quick"><button type="button" data-uq="demandas">Só Demandas</button><button type="button" data-uq="producao,demandas" data-chao="1">Chão de fábrica</button><button type="button" data-uq="produtos,planejamento,encaixe,export,presets">Escritório</button><button type="button" data-uq="*">Marcar tudo</button><button type="button" data-uq="">Limpar</button></div>
+      ${grupos}${outros}
+      <div class="u-g"><span>Somente administrador</span><div class="u-mgrid"><div class="u-mod lock" title="Só o computador principal"><span><b>Usuários</b><small>Só no computador principal</small></span></div><div class="u-mod lock" title="Só o computador principal"><span><b>Sistema</b><small>Backup, licença, rede</small></span></div></div></div>
+      <div class="u-sum" id="uSum"></div></div></div>
+    <div class="u-foot">${novo?'':`<button type="button" class="dng" data-ud="${esc(u.login)}">${uIc('i-trash')} Excluir</button>`}<span class="sp"></span><button type="button" id="uCancela">Cancelar</button><button type="button" class="pri" id="uSalva">Salvar usuário</button></div>`}
+function usrResumo(){const on=[...document.querySelectorAll('#usr input[name=umod]:checked')].map(c=>c.value),el=$('#uSum');if(!el)return;
+  el.innerHTML=on.length?'<span>Vai ver só:</span> '+on.map(k=>`<span class="u-chip">${esc(uRot(k))}</span>`).join(''):'<span><b>Nenhum módulo marcado.</b> O usuário entra, mas não vê nada.</span>'}
+async function usrSalvar(){
+  const novo=U.edit==='',body={nome:$('#uNome').value.trim(),ativo:$('#uAtivo').checked,chao:$('#uChao').checked,
+    modulos:[...document.querySelectorAll('#usr input[name=umod]:checked')].map(c=>c.value)};
+  const s1=$('#uSenha').value,s2=$('#uSenha2').value;
+  if(novo){body.login=$('#uLogin').value.trim().toLowerCase();if(!s1){toast('Defina uma senha.','bad');return}}else body.login=U.edit;
+  if(s1||s2){if(s1!==s2){toast('A confirmação da senha não confere.','bad');return}if(s1.length<8){toast('A senha precisa ter pelo menos 8 caracteres.','bad');return}body.senha=s1}
+  try{const r=await api(novo?'/api/usuarios/criar':'/api/usuarios/editar',body);U.lista=r.usuarios||[];U.mods=r.modulos||U.mods;U.bloq=r.bloqueados||0;U.edit=null;usrRender();toast('Usuário '+(novo?'criado':'salvo')+'.','ok')}
+  catch(e){toast(e.message||'Não foi possível salvar.','bad')}}
+async function usrExcluir(login){
+  const u=U.lista.find(x=>x.login===login);if(!u)return;
+  if(!await ask('Excluir o usuário “'+u.nome+'” (@'+u.login+')? Quem estiver logado com ele sai agora. Não dá para desfazer.','Excluir'))return;
+  try{const r=await api('/api/usuarios/excluir',{login});U.lista=r.usuarios||[];U.bloq=r.bloqueados||0;U.edit=null;usrRender();toast('Usuário excluído.','ok')}catch(e){toast(e.message||'Não foi possível excluir.','bad')}}
+document.addEventListener('click',e=>{const t=e.target;if(!t.closest||!t.closest('#usr'))return;
+  const b=t.closest('button');if(!b)return;
+  if(b.id==='uNovo'){U.edit='';usrRender();usrResumo();return}
+  if(b.dataset.ue){U.edit=b.dataset.ue;usrRender();usrResumo();return}
+  if(b.dataset.ud){usrExcluir(b.dataset.ud);return}
+  if(b.dataset.uf){U.fil=b.dataset.uf;usrRender();return}
+  if(b.id==='uVolta'||b.id==='uCancela'){U.edit=null;usrRender();return}
+  if(b.id==='uSalva'){usrSalvar();return}
+  if(b.id==='uVer'){const on=$('#uSenha').type==='password';$('#uSenha').type=$('#uSenha2').type=on?'text':'password';b.textContent=on?'Ocultar senha':'Mostrar senha';return}
+  if(b.id==='uGerar'){const al='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint32Array(14));
+    $('#uSenha').value=$('#uSenha2').value=[...r].map(n=>al[n%al.length]).join('');$('#uSenha').type=$('#uSenha2').type='text';$('#uVer').textContent='Ocultar senha';return}
+  if(b.dataset.uq!==undefined){const q=b.dataset.uq,lista=q==='*'?U.mods:q.split(',').filter(Boolean);
+    document.querySelectorAll('#usr input[name=umod]').forEach(c=>{c.checked=lista.includes(c.value)});
+    if(b.dataset.chao)$('#uChao').checked=true;usrResumo()}});
+document.addEventListener('change',e=>{if(e.target.name==='umod')usrResumo()});
+document.addEventListener('input',e=>{if(e.target.id==='uBusca'){U.q=e.target.value;const p=e.target.selectionStart;usrRender();const n=$('#uBusca');if(n){n.focus();n.setSelectionRange(p,p)}}});
 /* Backup, módulos e licença: só no computador principal (o servidor responde 403 para aparelho da rede). A senha só passa pelo campo e pelo POST. */
 const fmtBytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
 const b64=async f=>{const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
@@ -2006,21 +2084,37 @@ function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 m
    por duas abas no topo. Cada tela tem o próprio login (operador da produção; setor e pessoa das demandas).
    O servidor recusa o resto (403); aqui a tela nem pede. /api/eu ausente ou com erro: segue o programa inteiro, como antes. */
 const OPER_TELAS=[['producao','🏭 Chão de fábrica'],['demandas','📋 Demandas']];
-let OPER=false;
+const OPER_ROT={producao:'🏭 Chão de fábrica',demandas:'📋 Demandas',custos:'💰 Custos',indicadores:'📊 Indicadores'};
+const CORE_VIEWS=['produtos','planejamento','encaixe','export','presets'];
+let OPER=false,EU=null;
+async function sair(){try{await api('/api/logout',{})}catch(e){}location.reload()}
+/* Quem entrou pelo domínio ou pela rede (usuário e senha): o menu mostra só o que o cadastro libera. O servidor recusa o resto (403). */
+function acesso(eu){
+  const mods=eu&&eu.modulos,rem=!!(eu&&eu.usuario);
+  document.querySelectorAll('.nav[data-view]').forEach(b=>{const v=b.dataset.view;
+    if(v==='usuarios')b.hidden=!(eu&&eu.papel==='maquina');
+    else if(rem&&v==='sistema')b.hidden=true;
+    else if(mods&&CORE_VIEWS.includes(v)&&!mods.includes(v))b.hidden=true});
+  if(rem){$('#who').hidden=false;$('#whoAv').textContent=(eu.nome||eu.usuario||'?').slice(0,1).toUpperCase();$('#whoNome').textContent=eu.nome||eu.usuario;
+    $('#whoSub').textContent=eu.papel==='operador'?'chão de fábrica':(mods&&mods.length?mods.length+' módulo(s)':'sem módulos');$('#logout').onclick=sair}}
 function operTabs(telas){
   const nav=document.createElement('nav');nav.className='oper-tabs';nav.setAttribute('aria-label','Telas deste aparelho');
   const marca=v=>nav.querySelectorAll('button').forEach(b=>{const on=b.dataset.view===v;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
   for(const[v,rotulo]of telas){const b=document.createElement('button');b.type='button';b.dataset.view=v;b.textContent=rotulo;
     if(v==='demandas'){b.dataset.local='demandas';const n=document.createElement('b');n.className='dm-navbadge';n.hidden=true;b.append(n)}   // o módulo atualiza o contador
     b.onclick=()=>{showView(v);marca(v)};nav.append(b)}
+  if(EU&&EU.usuario){const s=document.createElement('button');s.type='button';s.className='oper-sair';s.textContent='Sair';s.onclick=sair;nav.append(s)}
   appEl.insertBefore(nav,mainEl);appEl.classList.add('oper-com-abas');return marca}
 (async()=>{
-  const eu=await api('/api/eu').catch(()=>null);
-  if(eu&&eu.papel==='operador'){OPER=true;document.documentElement.dataset.papel='operador';
+  const eu=await api('/api/eu').catch(()=>null);EU=eu;acesso(eu);
+  const soLocal=!!(eu&&eu.modulos&&!eu.modulos.some(m=>CORE_VIEWS.includes(m)));
+  if(eu&&(eu.papel==='operador'||soLocal)){OPER=true;document.documentElement.dataset.papel=eu.papel==='operador'?'operador':'limitado';
     await loadModules();
-    for(let i=0;i<150&&!OPER_TELAS.every(([v])=>NestLocal.views[v]);i++)await new Promise(r=>setTimeout(r,100));   // o script do módulo registra a tela ao carregar
-    const telas=OPER_TELAS.filter(([v])=>NestLocal.views[v]);
-    if(!telas.length){toast('A produção não está disponível neste aparelho.','bad');return}
+    const inst=new Set((MODS.local||[]).map(x=>x.name));
+    const quer=(eu.papel==='operador'?OPER_TELAS.map(t=>t[0]).filter(v=>!eu.modulos||eu.modulos.includes(v)):eu.modulos).filter(v=>inst.has(v));
+    for(let i=0;i<150&&!quer.every(v=>NestLocal.views[v]);i++)await new Promise(r=>setTimeout(r,100));   // o script do módulo registra a tela ao carregar
+    const telas=quer.filter(v=>NestLocal.views[v]).map(v=>[v,OPER_ROT[v]||v]);
+    if(!telas.length){toast('Nenhum módulo liberado está disponível neste aparelho.','bad');if(eu.usuario&&!$('.oper-tabs')){operTabs([]);}return}
     showView(telas[0][0]);
     if(telas.length>1)operTabs(telas)(telas[0][0]);
     return}
@@ -2034,6 +2128,7 @@ function operTabs(telas){
     await openProject(MESA);renderProducts();loadModules();checkProdStale();
     if(migrated){hist('presets.migrate',{n:S.store.presets.length});autosave()}
     setSaved('dados no servidor','ok');
+    if(eu&&eu.modulos&&!eu.modulos.includes('produtos')){const f=CORE_VIEWS.find(v=>eu.modulos.includes(v));if(f)showView(f)}
   }catch(e){setSaved('servidor indisponível: nada será gravado','bad');renderProj()}
 })();
 
@@ -2061,7 +2156,7 @@ function aplicarTema(id){
 function renderTemas(pick){const g=$('#temaGrid');if(!g)return;const cur=temaAtual();
   g.innerHTML=TEMAS.map(t=>`<button type="button" class="tema-c${pick&&t.id===cur?' pick':''}" data-tema-id="${t.id}" aria-pressed="${t.id===cur}"><div class="sw">${t.cores.map(c=>`<i style="background:${c}"></i>`).join('')}</div><span>${esc(t.nome)}</span></button>`).join('')}
 $('#temaGrid').addEventListener('click',e=>{const b=e.target.closest('[data-tema-id]');if(b)aplicarTema(b.dataset.temaId)});
-const SO_PAINEL=['export','presets','sistema'];   // telas sem visualizador: o painel é a tela, não recolhe
+const SO_PAINEL=['export','presets','sistema','usuarios'];   // telas sem visualizador: o painel é a tela, não recolhe
 function showView(v,toggle){
   const changed=mainEl.dataset.view!==v;
   const bd=v==='produtos'?$('#prodboard'):v==='pecas'?$('#board'):null;
@@ -2071,6 +2166,7 @@ function showView(v,toggle){
   if(bd&&changed){bd.classList.add('enter');clearTimeout(bd._t);bd._t=setTimeout(()=>bd.classList.remove('enter'),900)}
   if(v==='presets')prefillPreset();
   if(v==='sistema'){renderTemas();loadNet();loadMaq()}
+  if(v==='usuarios')usrAbrir();
   if(NestLocal.views[v])NestLocal.views[v].open();
   const same=mainEl.dataset.view===v&&!mainEl.classList.contains('nopanel');
   mainEl.dataset.view=v;mainEl.classList.toggle('nopanel',!!toggle&&same&&!SO_PAINEL.includes(v));
@@ -2627,7 +2723,7 @@ function pdfPer(){const v=$('#pdfPer').value;if(v!=='auto')return PER_GRID[+v]?+
 /* ---------- vários aparelhos: trava de edição e mudanças dos outros (POST /api/presence a cada 5 s, só com a aba visível) ----------
    hold = documento da tela (projeto nas telas de encaixe, produto aberto em Produtos, documento de um módulo local via NestLocal); em só leitura vai só
    watch e a faixa oferece Assumir edição (take). Sem resposta: "reconectando…"; o pedido seguinte refaz a trava. */
-const NO_PROJ=['produtos','planejamento','presets','sistema'];
+const NO_PROJ=['produtos','planejamento','presets','sistema','usuarios'];
 function curDoc(){const v=mainEl.dataset.view;if(v==='produtos')return PR.id?{kind:'product',id:PR.id}:null;return!NO_PROJ.includes(v)&&!NestLocal.views[v]&&S.projectId?{kind:'project',id:S.projectId}:null}
 const docRO=d=>d&&(d.kind==='product'?PR.ro:S.readonly);
 function roUI(){const who=docRO(curDoc());$('#roBar').hidden=!who;if(who)$('#roWho').textContent='Em edição no '+who;document.body.classList.toggle('readonly',!!S.readonly)}

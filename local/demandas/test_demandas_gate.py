@@ -19,7 +19,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "tests"))
 os.environ.setdefault("NEST_DATA", tempfile.mkdtemp(prefix="nest-dem-"))
+import _remoto  # noqa: E402
 import server  # noqa: E402
 from http.server import ThreadingHTTPServer  # noqa: E402
 
@@ -88,7 +90,8 @@ class DemandasGateTests(unittest.TestCase):
 
     def sessao(self, papel):
         server.NET_ON = True
-        server.SESSIONS[server._token_hash("tok-" + papel)] = {"exp": time.time() + 60, "papel": papel}
+        login = _remoto.usuario("u-" + papel, ["demandas"], chao=papel == "operador")   # operador = aparelho do chão
+        server.SESSIONS[server._token_hash("tok-" + papel)] = {"exp": time.time() + 60, "usuario": login}
         return dict(NET, Cookie=server.COOKIE + "=tok-" + papel)
 
     def test_fechado_sem_env(self):

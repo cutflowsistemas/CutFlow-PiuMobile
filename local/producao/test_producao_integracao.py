@@ -24,7 +24,9 @@ HERE = Path(__file__).resolve().parent
 LOCAL = HERE.parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 os.environ.setdefault("NEST_DATA", tempfile.mkdtemp(prefix="nest-integ-"))
+import _remoto
 import server
 import store
 from http.server import ThreadingHTTPServer
@@ -360,7 +362,7 @@ class SegurancaTests(Base):
             self.assertEqual(self.call(method, path, body, bad)[0], 401, path)
         self.assertFalse((self.data / "producao.json").exists())
         self.assertFalse((self.data / "custos.json").exists())
-        cookie = "%s=%s" % (server.COOKIE, server.check_pin(TUNEL_IP, server.net_config()["pin"]))
+        cookie = _remoto.cookie(TUNEL_IP)
         for method, path, body in self.rotas():
             st = self.call(method, path, body, {**TUNEL, "Cookie": cookie})[0]
             self.assertNotEqual(st, 401, path)
