@@ -5,6 +5,7 @@ Dados num diretório temporário (NEST_DATA) por teste; relógio e pbkdf2 trocad
 
 import base64
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -13,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent   # pasta do módulo
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
@@ -46,6 +47,7 @@ class Base(unittest.TestCase):
         self.clk = 1000.0
         self.t = T0
         api._clock = lambda: self.clk
+        api._parede = lambda: self.clk
         api._agora = lambda: self.t
         api.ITER = 1000   # o real (100 000) é conferido em test_constantes
         fs = mock.patch("os.fsync", lambda fd: None)   # durabilidade é do store (testada lá); aqui só atrasa
@@ -122,6 +124,9 @@ class Base(unittest.TestCase):
     def notas(self, aud=None):
         return [(n["aud"], n["tipo"], n["dem"]) for n in self.disco()["notas"] if aud is None or n["aud"] == aud]
 
+    def pids(self):
+        return [n["pid"] for n in self.disco()["notas"]]
+
     def evs(self, did):
         return [e["ev"] for e in self.dem(did)["eventos"]]
 
@@ -183,7 +188,100 @@ class Contrato(Base):
             self.assertNotIn('"hash"', txt)
 
 
+class Email(Base):
+    """Campo email opcional de pessoa e setor: só o ADM edita e vê; validado contra cabeçalho injetado."""
+
+    def rv(self, chave, rid):
+        return next(r["_rv"] for r in self.disco()[chave] if r["id"] == rid)
+
+    def edita_setor(self, sid="CNC", **kw):
+        body = {"modo": "editar", "id": sid, "nome": "Corte CNC", "icone": "⚙️", "cor": "#3B82F6", "rev": self.rv("setores", sid)}
+        body.update(kw)
+        return self.adm("setor/salvar", body)
+
+    def edita_pessoa(self, pid=None, **kw):
+        pid = pid or self.carlos
+        p = next(r for r in self.disco()["pessoas"] if r["id"] == pid)
+        body = {"modo": "editar", "id": pid, "nome": p["nome"], "setor": p["setor"], "rev": p["_rv"]}
+        body.update(kw)
+        return self.adm("pessoa/salvar", body)
+
+    def test_grava_minusculas_mantem_e_apaga(self):
+        self.edita_setor(email="  Corte@Empresa.COM.br ")
+        self.assertEqual(next(s for s in self.disco()["setores"] if s["id"] == "CNC")["email"], "corte@empresa.com.br")
+        self.edita_setor(nome="Corte CNC 2")   # tela antiga, sem o campo: não mexe
+        self.assertEqual(next(s for s in self.disco()["setores"] if s["id"] == "CNC")["email"], "corte@empresa.com.br")
+        for vazio in ("", "   ", None):
+            self.edita_setor(email="x@y.com")
+            self.edita_setor(email=vazio)
+            self.assertNotIn("email", next(s for s in self.disco()["setores"] if s["id"] == "CNC"), repr(vazio))
+        self.edita_pessoa(email="carlos.souza@empresa.com.br")
+        self.assertEqual(next(p for p in self.disco()["pessoas"] if p["id"] == self.carlos)["email"], "carlos.souza@empresa.com.br")
+        self.edita_pessoa(email="")
+        self.assertNotIn("email", next(p for p in self.disco()["pessoas"] if p["id"] == self.carlos))
+
+    def test_novos_com_e_sem_email(self):
+        self.adm("setor/salvar", {"modo": "novo", "id": "PIN", "nome": "Pintura", "icone": "⚙️", "cor": "#3B82F6",
+                                  "rev": 0, "email": "pintura@empresa.com"})
+        self.adm("pessoa/salvar", {"modo": "novo", "nome": "Joana", "setor": "PIN", "codigo": "5555", "rev": 0,
+                                   "email": "joana@empresa.com"})
+        self.adm("pessoa/salvar", {"modo": "novo", "nome": "Rui", "setor": "PIN", "codigo": "6666", "rev": 0, "email": ""})
+        d = self.disco()
+        self.assertEqual(next(s for s in d["setores"] if s["id"] == "PIN")["email"], "pintura@empresa.com")
+        self.assertEqual({p["nome"]: p.get("email") for p in d["pessoas"] if p["setor"] == "PIN"},
+                         {"Joana": "joana@empresa.com", "Rui": None})
+        self.assertNotIn("email", next(s for s in d["setores"] if s["id"] == "PCP"))
+
+    def test_recusa_invalidos_sem_gravar(self):
+        rev = self.disco()["rev"]
+        ruins = ["sem-arroba", "a@@b.com", "a@b", "a@b.c", "com espaco@x.com", "a@x.com\r\nBcc: z@x.com", "a@x\n.com",
+                 "a,b@x.com", "a;b@x.com", "<a@x.com>", '"a"@x.com', "a@x_y.com", "@x.com", "a@.com" + "x",
+                 "x" * 65 + "@x.com", "a@" + "b" * 249 + ".com", 5, ["a@x.com"], True]
+        for e in ruins:
+            with self.subTest(e=e):
+                self.assertEqual(self.erro(self.edita_setor, email=e), 400)
+                self.assertEqual(self.erro(self.edita_pessoa, email=e), 400)
+        self.assertEqual(self.disco()["rev"], rev)
+        self.assertEqual(self.msg(self.edita_setor, email="ruim"), "E-mail inválido: use algo como nome@empresa.com.br.")
+        self.assertEqual(self.msg(self.edita_setor, email=5), "E-mail inválido.")
+        self.edita_setor(email=" a@x.com\n")   # espaço e quebra só nas pontas: saem antes de gravar
+        self.assertEqual(next(s for s in self.disco()["setores"] if s["id"] == "CNC")["email"], "a@x.com")
+
+    def test_limite_de_254(self):
+        local = "a" * 64
+        dominio = "b" * (254 - 64 - 1 - 4) + ".com"
+        self.edita_setor(email=local + "@" + dominio)   # exatamente 254
+        self.assertEqual(len(next(s for s in self.disco()["setores"] if s["id"] == "CNC")["email"]), 254)
+        self.assertEqual(self.erro(self.edita_setor, email=local + "@b" + dominio), 400, "255")
+        self.edita_setor(email="a@b.co")   # o menor razoável
+        self.assertEqual(self.erro(self.edita_setor, email="a" * 65 + "@b.co"), 400, "parte local acima de 64")
+
+    def test_so_o_adm_ve(self):
+        self.edita_setor(email="corte@empresa.com")
+        self.edita_pessoa(email="carlos@empresa.com")
+        for ctx in (ADM, {"papel": "completo"}):
+            v = self.get(ctx=ctx)
+            self.assertEqual(next(s for s in v["setores"] if s["id"] == "CNC")["email"], "corte@empresa.com")
+            self.assertEqual(next(p for p in v["pessoas"] if p["id"] == self.carlos)["email"], "carlos@empresa.com")
+            self.assertNotIn("email", next(p for p in v["pessoas"] if p["id"] == self.bruno))
+        for v in (self.pes(self.tk_c, "vista"), self.pes(self.tk_h, "vista"), self.get(ctx=OP)):
+            self.assertNotIn("@empresa.com", json.dumps(v), "operador não vê e-mail de ninguém")
+
+    def test_operador_nao_edita(self):
+        self.assertEqual(self.erro(self.pes, self.tk_c, "setor/salvar", {"modo": "editar", "id": "CNC", "nome": "Corte CNC",
+                                                                        "icone": "⚙️", "cor": "#3B82F6", "email": "a@b.com"}), 403)
+
+
 class Identidade(Base):
+    def test_esquecer_pessoas_depois_de_restaurar(self):
+        self.pes(self.tk_c, "vista")
+        self.pes(self.tk_h, "vista")
+        api.esquecer_pessoas()
+        self.assertEqual(len(api._TK), 0)
+        self.assertEqual(self.erro(self.pes, self.tk_c, "vista"), 401)
+        self.assertEqual(self.msg(self.pes, self.tk_h, "vista"), "Identifique-se de novo.")
+        self.assertEqual(self.adm("vista")["papel"], "adm", "o ADM não depende de token")
+
     def test_entrar(self):
         out = api.handle("POST", "entrar", {"pessoa": self.carlos, "codigo": "2222"}, OP)
         self.assertEqual(out["eu"], {"id": self.carlos, "nome": "Carlos", "setor": "CNC", "mat": "M101"})
@@ -254,7 +352,86 @@ class Identidade(Base):
         self.pes(self.tk_c, "vista")
         self.clk += 1
         self.assertEqual(self.erro(self.pes, self.tk_c, "vista"), 401)
-        self.assertNotIn(self.tk_c, api._TK)   # vencido sai da memória
+        self.assertNotIn(api._tk_h(self.tk_c), api._TK)   # vencido sai da memória
+
+    def reinicia(self):
+        """Como se o servidor tivesse reiniciado: a memória some, o arquivo fica."""
+        api._TK.clear()
+        api._TK_ARQ[0] = None
+
+    def sessoes(self):
+        return json.loads((self.dir / "pessoas-sessoes.json").read_text(encoding="utf-8"))
+
+    def test_sessao_sobrevive_ao_reinicio(self):
+        self.reinicia()
+        self.assertEqual(self.pes(self.tk_c, "vista")["eu"]["id"], self.carlos)
+        disco = self.sessoes()
+        self.assertEqual(disco["v"], 1)
+        self.assertEqual(disco["sessoes"][api._tk_h(self.tk_c)], [self.carlos, self.clk + api.TK_VIDA_S])
+        txt = (self.dir / "pessoas-sessoes.json").read_text(encoding="utf-8")
+        for tk in (self.tk_c, self.tk_b, self.tk_h, self.tk_f):
+            self.assertNotIn(tk, txt, "no disco só o hash")
+        self.clk += api.TK_VIDA_S
+        self.reinicia()
+        self.assertEqual(self.erro(self.pes, self.tk_c, "vista"), 401, "vencido não volta do disco")
+
+    def test_revogado_e_sair_valem_depois_do_reinicio(self):
+        api._tk_revoga(self.carlos)
+        self.adm("sair", {"tk": self.tk_b}, ctx=OP)
+        self.reinicia()
+        self.assertEqual(self.erro(self.pes, self.tk_c, "vista"), 401)
+        self.assertEqual(self.erro(self.pes, self.tk_b, "vista"), 401)
+        self.pes(self.tk_h, "vista")
+        api.esquecer_pessoas()
+        self.reinicia()
+        self.assertEqual(self.erro(self.pes, self.tk_h, "vista"), 401)
+        self.assertEqual(self.sessoes()["sessoes"], {})
+
+    def test_sair_e_revogar_sem_nada_nao_regrava(self):
+        antes = (self.dir / "pessoas-sessoes.json").stat().st_mtime_ns
+        with mock.patch.object(api.store, "atomic_write") as aw:
+            self.adm("sair", {"tk": "inventado"}, ctx=OP)
+            api._tk_revoga("p999")
+        aw.assert_not_called()
+        self.assertEqual((self.dir / "pessoas-sessoes.json").stat().st_mtime_ns, antes)
+
+    def test_arquivo_de_sessoes_ruim_ou_estranho(self):
+        h = "a" * 64
+        casos = ["{x", "[]", '{"sessoes": []}',
+                 json.dumps({"sessoes": {"curto": ["p1", 9e9], h.upper(): ["p1", 9e9], h + "0": ["p1", 9e9]}}),
+                 json.dumps({"sessoes": {h: ["p1"]}}), json.dumps({"sessoes": {h: [1, 9e9]}}),
+                 json.dumps({"sessoes": {h: ["p1", True]}}), json.dumps({"sessoes": {h: ["p1", "9e9"]}}),
+                 json.dumps({"sessoes": {h: ["p1", self.clk]}}), json.dumps({"sessoes": {h: ("p1", 9e9, 0)}})]
+        for c in casos:
+            (self.dir / "pessoas-sessoes.json").write_text(c, encoding="utf-8")
+            self.reinicia()
+            self.assertEqual(self.erro(self.pes, self.tk_c, "vista"), 401, c)
+            self.assertEqual(len(api._TK), 0, c)
+        (self.dir / "pessoas-sessoes.json").write_text(json.dumps({"sessoes": {h: ["p1", self.clk + 1]}}), encoding="utf-8")
+        self.reinicia()
+        api._tk_pessoa("x")
+        self.assertEqual(dict(api._TK), {h: ("p1", self.clk + 1)})
+
+    def test_teto_e_ordem_ao_ler(self):
+        hs = {("%064x" % i): ["p1", self.clk + 100 + i] for i in range(api.TK_MAX + 3)}
+        (self.dir / "pessoas-sessoes.json").write_text(json.dumps({"sessoes": hs}), encoding="utf-8")
+        self.reinicia()
+        api._tk_pessoa("x")
+        self.assertEqual(len(api._TK), api.TK_MAX)
+        self.assertEqual(next(iter(api._TK)), "%064x" % 3, "ficam as que vencem por último; a mais antiga primeiro")
+
+    def test_falha_ao_gravar_nao_impede_entrar(self):
+        with mock.patch.object(api.store, "atomic_write", side_effect=PermissionError("travado")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            tk = self.entrar(self.fer, "4444")
+        self.assertEqual(self.pes(tk, "vista")["eu"]["id"], self.fer)
+        self.assertEqual(err.getvalue(), "[sessões] não gravou: PermissionError('travado')\n")
+
+    def test_outra_pasta_de_dados_outro_arquivo(self):
+        outra = Path(tempfile.mkdtemp(prefix="dem-api-outra-"))
+        with mock.patch.dict(os.environ, {"NEST_DATA": str(outra)}):
+            self.assertIsNone(api._tk_pessoa(self.tk_c))
+        self.assertEqual(api._tk_pessoa(self.tk_c), self.carlos)
 
     def test_sem_tk(self):
         self.assertEqual(self.erro(self.adm, "vista", ctx=OP), 403)
@@ -319,7 +496,8 @@ class Identidade(Base):
                            ("setor/ativar", {"id": "CNC", "rev": 0}), ("setor/apagar", {"id": "CNC", "rev": 0}),
                            ("pessoa/salvar", {"modo": "novo", "nome": "Ze", "setor": "CNC", "codigo": "1234", "rev": 0}),
                            ("pessoa/ativar", {"id": self.bruno, "rev": 0}), ("pessoa/apagar", {"id": self.bruno, "rev": 0}),
-                           ("historico", {"de": 0, "ate": T0}), ("crono", {"dias": 7})):
+                           ("historico", {"de": 0, "ate": T0}), ("crono", {"dias": 7}),
+                           ("cronograma", {"de": 0, "ate": T0, "por": "setor"})):
             self.assertEqual(self.erro(self.pes, self.tk_c, rest, body), 403, rest)
             self.assertEqual(self.msg(self.pes, self.tk_c, rest, body), "Só o escritório pode fazer isso.")
 
@@ -418,7 +596,8 @@ class Transicoes(Base):
         d = self.nova(self.tk_b, para={"s": "CNC", "p": self.carlos})
         self.pes(self.tk_c, "demanda/aceitar", {"id": d["id"]})
         self.assertEqual(self.evs(d["id"]), ["created", "assigned", "started"])   # sem novo "assigned"
-        self.assertEqual(self.notas(), [("CNC", "new", d["id"])])                 # mesmo setor: sem "accepted"
+        self.assertEqual(self.notas(), [("CNC", "new", d["id"]), ("CNC", "accepted", d["id"])])
+        self.assertEqual(self.pids(), [self.carlos, self.bruno], "mesmo setor: o aviso vai para a pessoa, não para o setor")
 
     def test_pausar_retomar(self):
         did = self.aceita()
@@ -452,7 +631,8 @@ class Transicoes(Base):
         self.pes(self.tk_c, "demanda/aceitar", {"id": d["id"]})
         with mock.patch.dict(ds.MAX, {"pausas": 1}):
             self.pes(self.tk_c, "demanda/pausar", {"id": d["id"], "motivo": "Máquina parada"})
-            self.assertEqual(self.notas()[-1], ("adm", "pause", d["id"]))   # mesmo setor: só o adm
+            self.assertEqual(self.notas()[-2:], [("adm", "pause", d["id"]), ("CNC", "pause", d["id"])])
+            self.assertEqual(self.pids()[-1], self.bruno, "quem pediu, mesmo sendo do mesmo setor")
             self.pes(self.tk_c, "demanda/retomar", {"id": d["id"]})
             self.assertEqual(self.erro(self.pes, self.tk_c, "demanda/pausar", {"id": d["id"], "motivo": "Máquina parada"}), 400)
 
@@ -481,7 +661,8 @@ class Transicoes(Base):
         self.pes(self.tk_c, "demanda/concluir", {"id": d["id"]})
         r = self.dem(d["id"])
         self.assertEqual((r["iniciado"], r["fim"]), (self.t, self.t))
-        self.assertEqual(self.notas(), [("CNC", "new", d["id"])])   # mesmo setor: sem "done"
+        self.assertEqual(self.notas(), [("CNC", "new", d["id"]), ("CNC", "done", d["id"])])
+        self.assertEqual(self.pids(), [self.carlos, self.bruno])
 
     def test_cancelar(self):
         did = self.aceita()
@@ -519,7 +700,10 @@ class Transicoes(Base):
         self.assertEqual(self.erro(self.pes, self.tk_f, "demanda/reatribuir", {"id": d["id"], "s": "ESP"}), 403)
         self.pes(self.tk_b, "demanda/reatribuir", {"id": d["id"], "s": "CNC", "p": self.carlos})   # aberta: o setor repassa
         self.assertEqual(self.dem(d["id"])["para"], {"s": "CNC", "p": self.carlos})
-        self.assertEqual(self.notas(), [("CNC", "new", d["id"])])   # mesmo setor: sem nota nova
+        self.assertEqual(self.notas(), [("CNC", "new", d["id"])] * 2)
+        self.assertEqual(self.pids(), [None, self.carlos], "a fila avisou o setor; agora a pessoa escolhida")
+        self.pes(self.tk_b, "demanda/reatribuir", {"id": d["id"], "s": "CNC", "p": self.carlos})   # a mesma pessoa: sem aviso
+        self.assertEqual(len(self.notas()), 2)
         self.pes(self.tk_c, "demanda/aceitar", {"id": d["id"]})
         self.assertEqual(self.erro(self.pes, self.tk_b, "demanda/reatribuir", {"id": d["id"], "s": "ESP"}), 403)
         self.pes(self.tk_c, "demanda/reatribuir", {"id": d["id"], "s": "CNC", "p": self.bruno})
@@ -542,7 +726,9 @@ class Transicoes(Base):
         self.assertEqual(self.erro(self.pes, self.tk_c, "demanda/cobrar", {"id": d["id"]}), 403)
         self.pes(self.tk_h, "demanda/cobrar", {"id": d["id"]})
         self.adm("demanda/cobrar", {"id": d["id"]})
-        self.assertEqual(self.notas()[-2:], [("CNC", "nudge", d["id"])] * 2)
+        self.assertEqual(self.notas()[-3:], [("CNC", "nudge", d["id"]), ("adm", "nudge", d["id"]), ("CNC", "nudge", d["id"])],
+                         "cobrança de uma pessoa também avisa o escritório; a do escritório, não")
+        self.assertEqual([(n["texto"], n["quem"]) for n in self.disco()["notas"][-3:]], [("", "Helena"), ("", "Helena"), ("", "Escritório")])
         self.assertEqual([e["quem"] for e in self.dem(d["id"])["eventos"][-2:]], ["Helena", "Escritório"])
         self.adm("demanda/cancelar", {"id": d["id"]})
         self.assertEqual(self.erro(self.adm, "demanda/cobrar", {"id": d["id"]}), 409)
@@ -591,6 +777,48 @@ class Transicoes(Base):
         self.adm("demanda/cobrar", {"id": d["id"]})
         self.adm("demanda/estender", {"id": d["id"], "minutos": 1})   # prazo == agora: ainda conta como passado
         self.assertTrue(self.dem(d["id"])["atraso_avisado"])
+
+    def test_cid_nao_cria_duas_vezes(self):
+        cid = "3f2a9c1e-0b7d-4c55-9e21-7a1b2c3d4e5f"
+        a = self.nova(self.tk_h, cid=cid)
+        rev = self.disco()["rev"]
+        b = self.nova(self.tk_h, cid=cid, titulo="Reenvio da mesma tela")   # a resposta se perdeu: a tela manda de novo
+        self.assertEqual(b["id"], a["id"])
+        self.assertEqual(self.disco()["rev"], rev, "repetido não grava")
+        self.assertEqual([d["id"] for d in self.disco()["demandas"]].count(a["id"]), 1)
+        self.assertEqual(self.disco()["cids"], [[cid, a["id"]]])
+        c = self.nova(self.tk_h, cid="outra-chave-1")
+        self.assertNotEqual(c["id"], a["id"])
+        self.nova(self.tk_h)   # sem chave (tela antiga) continua valendo e não anota nada
+        self.assertEqual([x[0] for x in self.disco()["cids"]], [cid, "outra-chave-1"])
+        for ruim in ("curto", "x" * 65, "com espaço!", 12345678, True, ["a" * 8]):
+            self.assertEqual(self.msg(self.adm, "demanda/criar", {"cid": ruim}), "Chave do pedido inválida.", ruim)
+            self.assertEqual(self.erro(self.adm, "demanda/criar", {"cid": ruim}), 400, ruim)
+        self.assertEqual(self.nova(cid="a" * 8)["id"], "SOL-1004", "8 caracteres: o mínimo aceito")
+        self.nova(cid="b" * 64)
+
+    def test_cid_teto(self):
+        with mock.patch.dict(ds.MAX, {"cids": 2}):
+            for i in range(3):
+                self.nova(cid="chave-%03d" % i)
+        self.assertEqual([x[0] for x in self.disco()["cids"]], ["chave-001", "chave-002"])
+        with mock.patch.dict(ds.MAX, {"cids": 2}):
+            n = len(self.disco()["demandas"])
+            self.nova(cid="chave-000")   # saiu da lista: vale como nova
+        self.assertEqual(len(self.disco()["demandas"]), n + 1)
+
+    def test_cid_no_comentario(self):
+        d = self.nova(self.tk_h)
+        self.pes(self.tk_h, "demanda/comentar", {"id": d["id"], "texto": "uma vez só", "cid": "coment-0001"})
+        rev = self.disco()["rev"]
+        self.pes(self.tk_h, "demanda/comentar", {"id": d["id"], "texto": "uma vez só", "cid": "coment-0001"})
+        self.assertEqual(self.disco()["rev"], rev, "repetido não grava")
+        self.assertEqual([c["texto"] for c in self.dem(d["id"])["comentarios"]], ["uma vez só"])
+        self.assertEqual(self.disco()["cids"][-1], ["coment-0001", d["id"]])
+        self.assertEqual(self.erro(self.pes, self.tk_f, "demanda/comentar", {"id": d["id"], "texto": "x", "cid": "coment-0001"}),
+                         403, "a permissão vem antes da chave")
+        self.assertEqual(self.msg(self.pes, self.tk_h, "demanda/comentar", {"id": d["id"], "texto": "x", "cid": "ruim"}),
+                         "Chave do pedido inválida.")
 
     def test_comentar(self):
         d = self.nova(self.tk_h)
@@ -642,6 +870,20 @@ class Atrasos(Base):
         self.assertEqual(self.evs(d["id"]).count("late"), 1)
         self.assertEqual([n[1] for n in self.notas()].count("late"), 2)
 
+    def test_tick_marca_atraso_sem_ninguem_gravar(self):
+        d = self.nova(est=1)
+        r0 = self.rev()
+        self.assertFalse(api.tick(self.t + MIN), "no prazo exato ainda não")
+        self.assertEqual(self.rev(), r0, "nada mudou: não grava")
+        self.assertTrue(api.tick(self.t + MIN + 1))
+        self.assertEqual(self.rev(), r0 + 1)
+        self.assertTrue(self.dem(d["id"])["atraso_avisado"])
+        self.assertEqual(self.dem(d["id"])["_rv"], r0 + 1, "a tela aberta vê que a demanda mudou")
+        self.assertEqual(self.notas()[-2:], [("adm", "late", d["id"]), ("CNC", "late", d["id"])])
+        self.assertFalse(api.tick(self.t + 10 * MIN), "uma vez só")
+        self.assertEqual(self.rev(), r0 + 1)
+        self.assertEqual(self.dem(d["id"])["eventos"][-1]["t"], self.t + MIN + 1)
+
     def test_leitura_nao_marca(self):
         d = self.nova(est=1)
         self.t += 5 * MIN
@@ -650,6 +892,39 @@ class Atrasos(Base):
         self.pes(self.tk_c, "vista")
         self.assertEqual(self.rev(), r0)
         self.assertFalse(self.dem(d["id"])["atraso_avisado"])
+
+
+class Preferencias(Base):
+    """aviso/prefs: cada um só as próprias (ADM = "adm"), em data/avisos.json, sem mexer no rev do banco."""
+
+    def test_ler_gravar_e_voltar_ao_padrao(self):
+        r0 = self.rev()
+        p = self.pes(self.tk_c, "aviso/prefs")["prefs"]
+        self.assertEqual((p["eventos"]["fila"], p["silencio"]["ligado"], p["proprio"]), (True, False, False))
+        p = self.pes(self.tk_c, "aviso/prefs", {"prefs": {"eventos": {"fila": False}, "silencio": {"ligado": True}}})["prefs"]
+        self.assertEqual((p["eventos"]["fila"], p["silencio"]["ligado"], p["proprio"]), (False, True, True))
+        self.assertEqual(self.disco("avisos.json")["pessoas"], {self.carlos: {"eventos": {"fila": False}, "silencio": {"ligado": True}}})
+        self.assertFalse(self.pes(self.tk_b, "aviso/prefs")["prefs"]["proprio"], "o Bruno não vê as do Carlos")
+        self.assertEqual(self.adm("aviso/prefs", {"prefs": {"eventos": {"pause": False}}})["prefs"]["eventos"]["pause"], False)
+        self.assertEqual(sorted(self.disco("avisos.json")["pessoas"]), sorted([self.carlos, "adm"]))
+        self.assertFalse(self.pes(self.tk_c, "aviso/prefs", {"padrao": True})["prefs"]["proprio"])
+        self.assertEqual(list(self.disco("avisos.json")["pessoas"]), ["adm"])
+        self.assertEqual(self.rev(), r0, "preferência não muda o rev: as telas não recarregam")
+
+    def test_padrao_true_ganha_de_prefs(self):
+        self.pes(self.tk_c, "aviso/prefs", {"prefs": {"eventos": {"late": False}}})
+        p = self.pes(self.tk_c, "aviso/prefs", {"padrao": True, "prefs": {"eventos": {"done": False}}})["prefs"]
+        self.assertEqual((p["eventos"]["late"], p["eventos"]["done"], p["proprio"]), (True, True, False))
+        self.assertTrue(self.pes(self.tk_c, "aviso/prefs", {"padrao": 1, "prefs": {"eventos": {"done": False}}})["prefs"]["proprio"])
+
+    def test_erros(self):
+        self.assertEqual(self.msg(self.pes, self.tk_c, "aviso/prefs", {"prefs": {"silencio": {"ini": "25:00"}}}),
+                         "Horário de silêncio inválido: use HH:MM.")
+        self.assertEqual(self.erro(self.pes, self.tk_c, "aviso/prefs", {"prefs": [1]}), 400)
+        self.assertEqual(self.erro(self.pes, "tk-ruim", "aviso/prefs"), 401)
+        self.assertEqual(self.erro(api.handle, "POST", "aviso/prefs", {}, OP), 403, "operador sem tk não é o Escritório")
+        self.assertEqual(self.erro(api.handle, "GET", "aviso/prefs", {}, ADM), 404)
+        self.assertFalse((self.dir / "avisos.json").exists())
 
 
 class Notas(Base):
@@ -676,9 +951,84 @@ class Notas(Base):
         r0 = self.rev()
         self.adm("nota/todas")
         self.assertEqual(self.rev(), r0)
+        vb = self.pes(self.tk_b, "vista")
+        self.assertFalse(next(n for n in vb["notas"] if n["id"] == cnc)["lida"], "o Carlos leu; para o Bruno continua nova")
         self.pes(self.tk_b, "nota/todas")
-        self.assertTrue(all(n["lida"] for n in self.disco()["notas"]))
+        cncs = [n for n in self.disco()["notas"] if n["aud"] == "CNC"]
+        self.assertEqual([n["lidas"] for n in cncs], [[self.carlos, self.bruno], [self.bruno]])
+        self.assertFalse(any(n["lida"] for n in cncs), "a leitura das pessoas não mexe na do escritório")
+        r0 = self.rev()
+        self.pes(self.tk_b, "nota/todas")
+        self.assertEqual(self.rev(), r0)
+        self.assertNotIn("lidas", json.dumps(self.pes(self.tk_c, "vista")["notas"]), "quem mais leu não vai para a tela")
         self.assertEqual(d["id"], "SOL-1001")
+
+    def destinos(self):
+        return [(n["aud"], n["pid"], n["tipo"]) for n in self.disco()["notas"]]
+
+    def test_quem_recebe_cada_aviso(self):
+        d = self.nova(self.tk_h, para={"s": "CNC", "p": self.carlos})["id"]   # Helena (PCP) pede ao Carlos
+        self.pes(self.tk_h, "demanda/comentar", {"id": d, "texto": "quando fica pronto?" + "x" * 200})
+        self.pes(self.tk_c, "demanda/comentar", {"id": d, "texto": "amanhã"})
+        self.pes(self.tk_b, "demanda/comentar", {"id": d, "texto": "eu ajudo"})   # colega do Carlos: lado de quem atende
+        self.adm("demanda/comentar", {"id": d, "texto": "ok"})
+        self.pes(self.tk_h, "demanda/cancelar", {"id": d, "motivo": "não precisa"})
+        self.assertEqual(self.destinos(), [("CNC", self.carlos, "new"), ("CNC", self.carlos, "comment"),
+                                           ("PCP", self.helena, "comment"), ("PCP", self.helena, "comment"),
+                                           ("CNC", self.carlos, "comment"), ("CNC", self.carlos, "canc")])
+        notas = self.disco()["notas"]
+        self.assertEqual(len(notas[1]["texto"]), 120)
+        self.assertTrue(notas[1]["texto"].endswith("…"))
+        self.assertEqual((notas[2]["texto"], notas[2]["quem"], notas[4]["quem"]), ("amanhã", "Carlos", "Escritório"))
+
+    def test_pedido_do_escritorio_avisa_o_adm(self):
+        d = self.nova(para={"s": "CNC", "p": self.carlos})["id"]   # o Escritório pede (de.p = None)
+        self.pes(self.tk_c, "demanda/aceitar", {"id": d})
+        self.pes(self.tk_c, "demanda/comentar", {"id": d, "texto": "começando"})
+        self.pes(self.tk_c, "demanda/pausar", {"id": d, "motivo": "Máquina parada"})
+        self.pes(self.tk_c, "demanda/retomar", {"id": d})
+        self.pes(self.tk_c, "demanda/concluir", {"id": d})
+        self.assertEqual(self.destinos(), [("CNC", self.carlos, "new"), ("adm", None, "accepted"), ("adm", None, "comment"),
+                                           ("adm", None, "pause"), ("adm", None, "done")],
+                         "a pausa do pedido do Escritório avisa o adm uma vez só")
+
+    def test_fila_atraso_e_urgente(self):
+        d = self.nova(est=1)["id"]   # fila do CNC
+        self.adm("demanda/prioridade", {"id": d, "prio": "urg"})
+        self.t += 2 * MIN
+        self.adm("nota/todas")
+        self.assertEqual(self.destinos(), [("CNC", None, "new"), ("CNC", None, "nudge"), ("adm", None, "late"),
+                                           ("CNC", None, "late")])
+        d2 = self.nova(para={"s": "CNC", "p": self.bruno}, est=1)["id"]
+        self.t += 2 * MIN
+        self.adm("nota/todas")
+        self.assertEqual(self.destinos()[-2:], [("adm", None, "late"), ("CNC", self.bruno, "late")])
+        self.adm("pessoa/ativar", {"id": self.bruno, "rev": next(p["_rv"] for p in self.disco()["pessoas"] if p["id"] == self.bruno)})
+        self.assertEqual(self.destinos()[-1], ("CNC", None, "new"), "pessoa desativada: volta para a fila e avisa o setor")
+        self.assertEqual(self.dem(d2)["para"]["p"], None)
+
+    def test_nota_da_pessoa_so_ela_ve(self):
+        d = self.nova(para={"s": "CNC", "p": self.carlos})
+        nid = self.disco()["notas"][-1]["id"]
+        self.assertEqual([n["id"] for n in self.pes(self.tk_c, "vista")["notas"]], [nid])
+        self.assertEqual(self.pes(self.tk_b, "vista")["notas"], [], "o colega do setor não vê")
+        self.assertEqual(self.erro(self.pes, self.tk_b, "nota/lida", {"nid": nid}), 403)
+        self.pes(self.tk_b, "nota/todas")
+        self.assertEqual(self.disco()["notas"][-1]["lidas"], [])
+        self.assertEqual(d["id"], "SOL-1001")
+
+    def test_nota_antiga_sem_pid(self):
+        doc = self.disco()
+        doc["notas"] = [{"id": 1, "aud": "CNC", "tipo": "new", "dem": "SOL-1", "texto": "", "quem": "x", "t": 1, "lida": True},
+                        {"id": 2, "aud": "CNC", "tipo": "new", "dem": "SOL-2", "texto": "", "quem": "x", "t": 2, "lida": False}]
+        (self.dir / "demandas.json").write_text(json.dumps(doc), encoding="utf-8")
+        ds._CACHE.update(key=None, texto=None)
+        v = self.pes(self.tk_c, "vista")
+        self.assertEqual([(n["id"], n["lida"]) for n in v["notas"]], [(2, False), (1, True)],
+                         "nota de antes continua para o setor; a que o setor já tinha lido segue lida")
+        self.pes(self.tk_c, "nota/lida", {"nid": 2})
+        self.assertEqual([(n["id"], n["lida"]) for n in self.pes(self.tk_c, "vista")["notas"]], [(2, True), (1, True)])
+        self.assertFalse(next(n for n in self.pes(self.tk_b, "vista")["notas"] if n["id"] == 2)["lida"])
 
 
 class Setores(Base):
@@ -1057,11 +1407,72 @@ class Leituras(Base):
         for ruim in (2, True, "7", None):
             self.assertEqual(self.erro(self.adm, "crono", {"dias": ruim}), 400, ruim)
 
+    def test_cronograma(self):
+        d = self.nova(self.tk_h)
+        self.pes(self.tk_c, "demanda/aceitar", {"id": d["id"]})
+        morta = dict(self.dem(d["id"]), id="SOL-5", status="done", fim=self.t)
+        (self.dir / "demandas-arquivo.json").write_text(json.dumps({"v": 1, "demandas": [morta]}), encoding="utf-8")
+        de, ate = T0 - 86400000, self.t + 86400000
+        g = self.adm("cronograma", {"de": de, "ate": ate, "por": "setor"})
+        self.assertEqual(set(g), {"ini", "fim", "por", "agora", "cortado", "grupos"})
+        self.assertEqual((g["ini"], g["fim"], g["por"], g["agora"]), (de, ate, "setor", self.t))
+        ids = [ln["id"] for x in g["grupos"] for ln in x["linhas"]]
+        self.assertIn("SOL-5", ids)   # o arquivo morto entra, como no histórico
+        self.assertIn(d["id"], ids)
+        self.assertIn("plano", g["grupos"][0]["linhas"][0])
+        por_pessoa = self.adm("cronograma", {"de": de, "ate": ate, "por": "pessoa"})
+        self.assertEqual(por_pessoa["por"], "pessoa")
+        for ruim, txt in (({"de": de, "ate": de, "por": "setor"}, "Fim inválido."),
+                          ({"ate": ate, "por": "setor"}, "Início inválido."),
+                          ({"de": -1, "ate": ate, "por": "setor"}, "Início inválido."),
+                          ({"de": "0", "ate": ate, "por": "setor"}, "Início inválido."),
+                          ({"de": True, "ate": ate, "por": "setor"}, "Início inválido."),
+                          ({"de": de, "ate": ate}, "Agrupamento inválido."),
+                          ({"de": de, "ate": ate, "por": "setor "}, "Agrupamento inválido."),
+                          ({"de": de, "ate": ate, "por": True}, "Agrupamento inválido."),
+                          ({"de": de, "ate": ate, "por": 1}, "Agrupamento inválido.")):
+            self.assertEqual(self.erro(self.adm, "cronograma", ruim), 400, ruim)
+            self.assertEqual(self.msg(self.adm, "cronograma", ruim), txt, ruim)
+        self.adm("cronograma", {"de": 0, "ate": api.CRONO_MAX, "por": "setor"})   # 31 dias cabe
+        self.assertEqual(self.msg(self.adm, "cronograma", {"de": 0, "ate": api.CRONO_MAX + 1, "por": "setor"}),
+                         "Período de até 31 dias.")
+
+    def test_cronograma_e_leitura(self):
+        self.assertIn("cronograma", api.LEITURAS)
+        self.assertNotIn("cronograma", api.ESCRITAS)
+
+    def test_cronograma_limites_exatos(self):
+        """As bordas da validação, uma a uma: é onde o teste de mutação cobra."""
+        self.assertEqual(api.CRONO_MAX, 31 * 86400000)   # 31 dias; um teste que lesse a constante não a travaria
+        self.assertEqual(api.CRONO_POR, ("setor", "pessoa"))
+        de = T0 - 86400000
+        self.adm("cronograma", {"de": de, "ate": de + 1, "por": "setor"})   # fim = início + 1 ms já vale
+        self.assertEqual(self.erro(self.adm, "cronograma", {"de": de, "ate": de, "por": "setor"}), 400)
+        # o teto do _int é 10**15, nos dois campos
+        self.adm("cronograma", {"de": 10 ** 15 - 1, "ate": 10 ** 15, "por": "setor"})
+        self.assertEqual(self.msg(self.adm, "cronograma", {"de": 10 ** 15 + 1, "ate": 10 ** 15 + 2, "por": "setor"}),
+                         "Início inválido.")
+        self.assertEqual(self.msg(self.adm, "cronograma", {"de": 10 ** 15 - 1, "ate": 10 ** 15 + 1, "por": "setor"}),
+                         "Fim inválido.")
+        # a janela longa demais é 400, não 401: o status vai para a tela
+        longa = {"de": 0, "ate": api.CRONO_MAX + 1, "por": "setor"}
+        self.assertEqual(self.erro(self.adm, "cronograma", longa), 400)
+        self.assertEqual(self.msg(self.adm, "cronograma", longa), "Período de até 31 dias.")
+
+    def test_cronograma_corta_no_teto(self):
+        for _ in range(5):
+            self.nova()
+        with mock.patch.object(api.calc, "GANTT_MULTI", 2):
+            g = self.adm("cronograma", {"de": T0 - 86400000, "ate": self.t + 86400000, "por": "setor"})
+        self.assertIs(g["cortado"], True)
+        self.assertEqual(sum(len(x["linhas"]) for x in g["grupos"]), 2)
+
     def test_leitura_nao_grava(self):
         self.nova()
         r0 = self.rev()
         self.adm("historico", {"de": 0, "ate": T0})
         self.adm("crono", {"dias": 7})
+        self.adm("cronograma", {"de": T0 - 86400000, "ate": T0, "por": "setor"})
         self.adm("vista")
         self.assertEqual(self.rev(), r0)
 
@@ -1094,7 +1505,7 @@ class Mensagens(Base):
         f(400, "Título: texto com caractere não permitido.", self.nova, titulo="a\x00bcdef")
         f(400, "Título: de 5 a 140 caracteres.", self.nova, titulo="abc")
         f(400, "Motivo inválido.", self.nova, motivo="x")
-        f(400, "Prioridade inválido.", self.nova, prio="x")
+        f(400, "Prioridade inválida.", self.nova, prio="x")
         f(400, "Tempo estipulado inválido.", self.nova, est=0)
         f(400, "Descrição: de 0 a 2000 caracteres.", self.nova, desc="x" * 2001)
         f(400, "Setor responsável inválido.", self.nova, para=None)
@@ -1126,7 +1537,7 @@ class Mensagens(Base):
         f(400, "Observação: de 0 a 500 caracteres.", self.adm, "demanda/reatribuir", {"id": d, "s": "CNC", "nota": "x" * 501})
         f(400, "Motivo: de 0 a 500 caracteres.", self.adm, "demanda/cancelar", {"id": d, "motivo": "x" * 501})
         f(400, "Comentário: de 1 a 1000 caracteres.", self.adm, "demanda/comentar", {"id": d, "texto": ""})
-        f(400, "Prioridade inválido.", self.adm, "demanda/prioridade", {"id": d, "prio": "x"})
+        f(400, "Prioridade inválida.", self.adm, "demanda/prioridade", {"id": d, "prio": "x"})
         f(400, "Minutos inválido.", self.adm, "demanda/estender", {"id": d, "minutos": 0})
         with mock.patch.dict(ds.MAX, {"pausas": 0, "comentarios": 0}):
             f(400, "Limite de pausas desta demanda atingido.", self.pes, self.tk_c, "demanda/pausar",
@@ -1260,11 +1671,12 @@ class Detalhes(Base):
         self.adm("nota/todas")
         notas = [{k: v for k, v in n.items() if k != "id"} for n in self.disco()["notas"]]
 
-        def n(aud, tipo, dem, quem, lida=False, t=T0):
-            return {"aud": aud, "tipo": tipo, "dem": dem, "texto": "", "quem": quem, "t": t, "lida": lida}
+        def n(aud, tipo, dem, quem, lida=False, t=T0, pid=None):
+            return {"aud": aud, "pid": pid, "tipo": tipo, "dem": dem, "texto": "", "quem": quem, "t": t, "lida": lida,
+                    "lidas": []}
 
         self.assertEqual(notas, [n("CNC", "new", d, "Helena"), n("adm", "urg", d, "Helena", True),
-                                 n("PCP", "accepted", d, "Carlos"), n("PCP", "done", d, "Carlos"),
+                                 n("PCP", "accepted", d, "Carlos", pid=self.helena), n("PCP", "done", d, "Carlos", pid=self.helena),
                                  n("CNC", "new", d2, "Escritório"), n("CNC", "nudge", d2, "Escritório"),
                                  n("ESP", "new", d2, "Escritório"),
                                  n("adm", "late", d2, "Sistema", False, T0 + 2 * MIN),
@@ -1324,6 +1736,226 @@ class Detalhes(Base):
         self.assertEqual(api.CORES, ("#6366F1", "#3B82F6", "#0EA5E9", "#06B6D4", "#0D9488", "#10B981", "#65A30D",
                                      "#D97706", "#E4572E", "#EC4899", "#8B5CF6", "#64748B"))
         self.assertEqual(api.HIST_MAX, 5000)
+
+
+# ---------- horário de serviço ----------
+
+import datetime
+
+import demandas_agenda as ag
+
+
+def loc(a, m, d, h=0, mi=0):
+    return int(datetime.datetime(a, m, d, h, mi).timestamp() * 1000)
+
+
+HORA = 60 * MIN
+SEXTA_1630 = loc(2026, 11, 13, 16, 30)
+SEG_0730 = loc(2026, 11, 16, 7, 30)
+
+
+class Horario(Base):
+    def setUp(self):
+        super().setUp()
+        self.t = SEXTA_1630
+
+    def corpo(self, **kw):
+        return {"agenda": {**ag.padrao(), "ativa": True, **kw}}
+
+    def liga(self, **kw):
+        v = self.disco()["agenda"]["v"]
+        return self.adm("agenda/salvar", {"agenda": {**ag.padrao(), "ativa": True, "v": v, **kw}})
+
+    # --- salvar ---
+    def test_so_o_adm_salva(self):
+        self.assertEqual(self.erro(self.pes, self.tk_c, "agenda/salvar", self.corpo()), 403)
+        self.assertFalse(self.disco()["agenda"]["ativa"])
+
+    def test_salvar_sobe_a_versao_e_guarda_a_copia(self):
+        v = self.adm("agenda/salvar", self.corpo())
+        self.assertEqual((v["agenda"]["ativa"], v["agenda"]["v"]), (True, 1))
+        doc = self.disco()
+        self.assertEqual(doc["agenda"]["v"], 1)
+        self.assertEqual(list(doc["agendas"]), ["1"])
+        self.assertEqual(doc["agendas"]["1"], doc["agenda"])
+        self.assertEqual(doc["agenda"]["padrao"]["turnos"], [["07:00", "12:00"], ["13:00", "17:00"]])
+
+    def test_salvar_igual_nao_gasta_versao_nem_grava(self):
+        self.liga()
+        r = self.rev()
+        self.liga()
+        self.assertEqual((self.rev(), self.disco()["agenda"]["v"]), (r, 1))
+        self.liga(feriados=[{"data": "2026-12-25", "nome": "Natal", "setores": []}])
+        self.assertEqual((self.rev(), self.disco()["agenda"]["v"]), (r + 1, 2))
+        self.assertEqual(sorted(self.disco()["agendas"]), ["2"])   # a 1 ninguém usa: sai
+
+    def test_versao_velha_da_tela_e_recusada(self):
+        self.liga()
+        self.assertEqual(self.erro(self.adm, "agenda/salvar", self.corpo(v=0)), 409)
+        self.assertEqual(self.disco()["agenda"]["v"], 1)
+
+    def test_invalida_nao_grava(self):
+        casos = [({"ativa": "sim"}, "Informe se o horário"), ({"padrao": {"dias": [], "turnos": []}}, "15 minutos"),
+                 ({"setores": {"ZZ": {"dias": [1], "turnos": [["07:00", "08:00"]]}}}, "Setor inválido"),
+                 ({"feriados": [{"data": "2026-99-99"}]}, "Data de feriado inválida")]
+        for extra, trecho in casos:
+            body = self.corpo(**extra)
+            m = self.msg(self.adm, "agenda/salvar", body)
+            self.assertIn(trecho, m, extra)
+            self.assertEqual(self.erro(self.adm, "agenda/salvar", body), 400)
+        self.assertEqual(self.erro(self.adm, "agenda/salvar", {"agenda": "x"}), 400)
+        self.assertEqual(self.erro(self.adm, "agenda/salvar", {}), 400)
+        self.assertEqual(self.disco()["agenda"], ag.padrao())
+
+    def test_excecao_por_setor_e_feriado_de_setor(self):
+        v = self.liga(setores={"CNC": {"dias": [1, 2, 3, 4, 5, 6], "turnos": [["06:00", "14:00"]]}},
+                      feriados=[{"data": "2026-11-20", "nome": "X", "setores": ["ESP"]}])
+        self.assertEqual(sorted(v["agenda"]["setores"]), ["CNC"])
+        self.assertEqual(v["agenda"]["feriados"][0]["setores"], ["ESP"])
+
+    def test_desligar_volta_ao_corrido_nas_novas(self):
+        self.liga()
+        self.liga(ativa=False)
+        d = self.nova()
+        self.assertNotIn("prazo_em", self.dem(d["id"]))
+        self.assertNotIn("agenda_v", self.dem(d["id"]))
+
+    # --- criar, estender, fechar ---
+    def test_criar_grava_o_prazo_em_horario_de_servico(self):
+        self.liga()
+        d = self.nova(est=60)
+        r = self.dem(d["id"])
+        self.assertEqual((r["agenda_v"], r["prazo_em"]), (1, SEG_0730))   # sexta 16:30 + 60 min úteis
+        self.assertEqual(d["prazo"], SEG_0730)
+        self.assertEqual(r["criado"], SEXTA_1630)
+
+    def test_criar_sem_horario_e_como_sempre(self):
+        d = self.nova(est=60)
+        self.assertEqual(d["prazo"], SEXTA_1630 + 60 * MIN)
+        self.assertNotIn("agenda_v", self.dem(d["id"]))
+
+    def test_criar_usa_o_horario_do_setor_destino(self):
+        self.liga(setores={"CNC": {"dias": [6], "turnos": [["06:00", "10:00"]]}})
+        d = self.nova(est=60, para={"s": "CNC", "p": None})
+        self.assertEqual(self.dem(d["id"])["prazo_em"], loc(2026, 11, 14, 7, 0))   # sábado 06-07
+        e = self.nova(est=60, para={"s": "ESP", "p": None})
+        self.assertEqual(self.dem(e["id"])["prazo_em"], SEG_0730)
+
+    def test_criar_que_nao_cabe_no_horario_e_recusado(self):
+        self.liga(padrao={"dias": [1], "turnos": [["07:00", "07:15"]]})
+        self.assertEqual(self.erro(self.nova, est=43200), 400)
+        self.assertIn("não tem trabalho suficiente", self.msg(self.nova, est=43200))
+        self.assertEqual(self.disco()["demandas"], [])
+
+    def test_estender_soma_hora_de_trabalho(self):
+        self.liga()
+        d = self.nova(est=60)
+        self.adm("demanda/estender", {"id": d["id"], "minutos": 60})
+        r = self.dem(d["id"])
+        self.assertEqual((r["est"], r["prazo_em"]), (120, loc(2026, 11, 16, 8, 30)))
+        self.assertEqual(r["eventos"][-1]["ev"], "deadline")
+
+    def test_estender_sem_horario_segue_o_est(self):
+        d = self.nova(est=60)
+        self.adm("demanda/estender", {"id": d["id"], "minutos": 30})
+        r = self.dem(d["id"])
+        self.assertEqual(r["est"], 90)
+        self.assertNotIn("prazo_em", r)
+
+    def test_estender_zera_o_aviso_de_atraso_se_o_prazo_volta_ao_futuro(self):
+        self.liga()
+        d = self.nova(est=60)
+        self.t = SEG_0730 + 1
+        self.adm("nota/todas")
+        self.assertTrue(self.dem(d["id"])["atraso_avisado"])
+        self.adm("demanda/estender", {"id": d["id"], "minutos": 120})
+        self.assertFalse(self.dem(d["id"])["atraso_avisado"])
+
+    def test_concluir_e_cancelar_gravam_as_duracoes_uteis(self):
+        self.liga()
+        a, b = self.nova(est=60)["id"], None
+        b = self.nova(est=60, titulo="Outra demanda")["id"]
+        self.t = loc(2026, 11, 16, 9, 0)
+        self.pes(self.tk_c, "demanda/aceitar", {"id": a})
+        self.t = loc(2026, 11, 16, 11, 0)
+        self.pes(self.tk_c, "demanda/concluir", {"id": a})
+        self.assertEqual(self.dem(a)["util"], {"espera": 150 * MIN, "execucao": 2 * HORA, "pausado": 0, "total": 270 * MIN,
+                                          "atraso": 210 * MIN})   # prazo segunda 07:30, concluída 11:00
+        self.adm("demanda/cancelar", {"id": b})
+        self.assertEqual(self.dem(b)["util"], {"espera": 270 * MIN, "execucao": 0, "pausado": 0, "total": 270 * MIN,
+                                          "atraso": 210 * MIN})
+        v = self.adm("vista")
+        feita = next(x for x in v["demandas"] if x["id"] == a)
+        self.assertEqual((feita["espera"], feita["execucao"], feita["total"], feita["atraso"]), (150.0, 120.0, 270.0, 210.0))
+
+    def test_demanda_sem_horario_nao_ganha_util(self):
+        d = self.nova(est=60)
+        self.pes(self.tk_c, "demanda/aceitar", {"id": d["id"]})
+        self.pes(self.tk_c, "demanda/concluir", {"id": d["id"]})
+        self.assertNotIn("util", self.dem(d["id"]))
+
+    # --- atraso ---
+    def test_atraso_so_dispara_no_prazo_em_horario_de_servico(self):
+        self.liga()
+        d = self.nova(est=60)["id"]
+        for quando in (loc(2026, 11, 13, 23, 0), loc(2026, 11, 14, 10, 0), loc(2026, 11, 15, 10, 0), SEG_0730):
+            self.t = quando
+            self.assertFalse(api.tick(self.t), quando)
+            self.assertFalse(self.dem(d)["atraso_avisado"])
+        self.assertTrue(api.tick(SEG_0730 + 1))
+        self.assertTrue(self.dem(d)["atraso_avisado"])
+        self.assertEqual(self.dem(d)["eventos"][-1], {"t": SEG_0730 + 1, "ev": "late", "quem": "Sistema", "nota": ""})
+
+    # --- vistas e leituras ---
+    def test_vista_leva_a_agenda_e_as_versoes_das_ativas(self):
+        self.liga()
+        d = self.nova(est=60)["id"]
+        self.liga(feriados=[{"data": "2026-12-25", "nome": "Natal", "setores": []}])
+        v = self.pes(self.tk_c, "vista")
+        self.assertEqual(v["agenda"]["v"], 2)
+        self.assertEqual(sorted(v["agendas"]), ["1"])           # a demanda ainda está na versão 1
+        self.assertEqual(sorted(self.disco()["agendas"]), ["1", "2"])
+        self.assertEqual(self.dem(d)["agenda_v"], 1)
+
+    def test_versao_so_sai_quando_nenhuma_ativa_a_usa(self):
+        self.liga()
+        d = self.nova(est=60)["id"]
+        self.liga(feriados=[{"data": "2026-12-25", "nome": "Natal", "setores": []}])
+        self.pes(self.tk_c, "demanda/aceitar", {"id": d})
+        self.pes(self.tk_c, "demanda/concluir", {"id": d})
+        self.liga(feriados=[{"data": "2026-12-26", "nome": "Outro", "setores": []}])
+        self.assertEqual(sorted(self.disco()["agendas"]), ["3"])
+
+    def test_leituras_do_adm_usam_o_horario(self):
+        self.liga()
+        d = self.nova(est=60)["id"]
+        self.t = loc(2026, 11, 14, 12, 0)   # sábado
+        c = self.adm("crono", {"dias": 7})
+        self.assertIn("expediente", c["gantt"])
+        h = self.adm("historico", {"de": 0, "ate": 10 ** 15})["demandas"][0]
+        self.assertEqual((h["id"], h["total"]), (d, 30.0))       # só 16:30-17:00 de sexta conta
+        g = self.adm("cronograma", {"de": loc(2026, 11, 13), "ate": loc(2026, 11, 17), "por": "setor"})
+        self.assertEqual(len(g["expediente"]["geral"]), 4)       # sexta (2 turnos) e segunda (2 turnos)
+        self.assertEqual(g["expediente"]["setores"], {})
+
+    def test_leituras_sem_horario_nao_trazem_expediente(self):
+        self.nova()
+        self.assertNotIn("expediente", self.adm("crono", {"dias": 1})["gantt"])
+        g = self.adm("cronograma", {"de": loc(2026, 11, 13), "ate": loc(2026, 11, 17), "por": "setor"})
+        self.assertNotIn("expediente", g)
+
+    def test_migracao_de_arquivo_v1_deixa_o_corrido(self):
+        self.nova(est=60)
+        doc = self.disco()
+        for k in ("agenda", "agendas"):
+            doc.pop(k)
+        doc["v"] = 1
+        (self.dir / "demandas.json").write_text(json.dumps(doc), encoding="utf-8")
+        ds._CACHE.update(key=None, texto=None)
+        v = self.adm("vista")
+        self.assertFalse(v["agenda"]["ativa"])
+        self.assertEqual(v["demandas"][0]["prazo"], SEXTA_1630 + 60 * MIN)
+        self.assertTrue((self.dir / "demandas.json.v1.bak").exists())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-/* Demandas: porte da central de demandas (projeto DEMANDA) para o CutFlow. Referência visual: docs/mockup/demandas-v3.html.
+/* Central de demandas: tela do programa (porte do projeto DEMANDA).
    Script clássico numa IIFE: o único global novo é window.NestLocal.views.demandas = {open, rev, refresh}.
    Dados vêm de /api/local/demandas/... pelo api() do app.js (contrato em local/demandas/CONTRATO.md).
    Todo texto vindo da API entra por esc() ou textContent; cores passam por col(); nada de eval. */
@@ -12,7 +12,7 @@ const PAUSE_REASONS = ['Aguardando material', 'Aguardando outro setor', 'Máquin
 const PRIO = {low: ['Baixa', 0], norm: ['Normal', 1], high: ['Alta', 2], urg: ['Urgente', 3]};
 const STL = {new: 'Aberta', prog: 'Em andamento', pause: 'Pausada', late: 'Atrasada', done: 'Concluída', canc: 'Cancelada'};
 const EVL = {created: 'Solicitação criada', assigned: 'Responsável definido', started: 'Iniciada', paused: 'Pausada', resumed: 'Retomada', done: 'Concluída', canc: 'Cancelada', reassigned: 'Reatribuída', prio: 'Prioridade alterada', deadline: 'Prazo ajustado', nudge: 'Cobrança enviada', late: 'Prazo estourado', attach: 'Anexo enviado'};
-const NT = {urg: ['🚨', 'Solicitação urgente'], late: ['⏰', 'Prazo estourado'], pause: ['⏸', 'Solicitação pausada'], new: ['📥', 'Nova solicitação'], nudge: ['🔔', 'Cobrança'], canc: ['✕', 'Solicitação cancelada'], accepted: ['▶', 'Solicitação iniciada'], done: ['✅', 'Solicitação concluída']};
+const NT = {urg: ['🚨', 'Solicitação urgente'], late: ['⏰', 'Prazo estourado'], pause: ['⏸', 'Solicitação pausada'], new: ['📥', 'Nova solicitação'], nudge: ['🔔', 'Cobrança'], canc: ['✕', 'Solicitação cancelada'], accepted: ['▶', 'Solicitação iniciada'], done: ['✅', 'Solicitação concluída'], comment: ['💬', 'Novo comentário']};
 const ALERT_KINDS = ['urg', 'late', 'pause', 'new', 'nudge', 'canc'];
 const ICONS = ['🗂️', '⚙️', '🔩', '🪵', '🪚', '🧽', '🛠️', '🧵', '✂️', '🪡', '📦', '✅', '🔧', '🏷️', '🚚', '🎨', '🧪', '🖥️', '🧰', '🏭'];
 const COLORS = ['#6366F1', '#3B82F6', '#0EA5E9', '#06B6D4', '#0D9488', '#10B981', '#65A30D', '#D97706', '#E4572E', '#EC4899', '#8B5CF6', '#64748B'];
@@ -27,6 +27,8 @@ const D = {
   booted: false, srv: null, euPronto: false, pub: null, v: null, at: 0, tk: null, eu: null, role: null, imp: null,
   tab: 'painel', opTab: 'recv', opF: 'mine', view: 'board', mapSort: 'crit', q: '', fSt: '', fSec: '', fPrio: '', fType: '',
   hq: '', hSt: '', hFrom: '', hTo: '', hArq: '', arq: null, period: 7, crono: null, cronoP: 0,
+  cr: {modo: '13h', por: 'setor', desl: 0, dados: null, chave: ''},   // cronograma multidia
+  cal: {modo: 'mes', desl: 0, dia: 0, sec: '', arq: null, arqMes: ''},   // aba Calendário
   admSub: 'sectors', uq: '', uSec: '', uSt: '', open: null, notif: false, mod: null, form: null, sform: null, uform: null,
   lg: {k: 'op', sec: '', user: '', code: '', show: false, err: ''}, seen: null, feedSeen: null, lastKey: '', noIntro: false,
   dirty: false, ticks: 0, pubErr: '',
@@ -81,14 +83,90 @@ function fix(r){
   return r;
 }
 
+/* ---------- horário de serviço (porta do demandas_agenda.py) ----------
+   O servidor grava o prazo e as durações das demandas novas em tempo útil; aqui a tela só acompanha o relógio entre
+   duas vistas, então precisa da mesma conta. tests/vetores_agenda.json roda no Python e no jsdom: os dois concordam. */
+const HS_MEDE_DIAS = 3700;
+const hsMin = s => +s.slice(0, 2) * 60 + +s.slice(3);
+const hsFaixas = ts => ts.map(([a, b]) => {const x = hsMin(a), y = hsMin(b); return [x, y > x ? y : y + 1440]}).sort((p, q) => p[0] - q[0]);
+const hsIso = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+/* A grade do setor (null = tempo corrido: horário desligado ou demanda de antes dele). */
+function hsGrade(ag, setor){
+  if(!ag || !ag.ativa) return null;
+  const base = (ag.setores && setor && ag.setores[setor]) || ag.padrao;
+  const fer = new Set((ag.feriados || []).filter(f => !(f.setores && f.setores.length) || f.setores.includes(setor)).map(f => f.data));
+  return {dias: new Set(base.dias), faixas: hsFaixas(base.turnos), fer};
+}
+/* Os turnos [ini, fim] em ms que podem tocar [a, b], em ordem. Começa um dia antes: o turno da véspera atravessa a meia-noite. */
+function hsBlocos(g, a, b, dias){
+  const out = [], da = new Date(a), db = new Date(b);
+  const ultimo = new Date(db.getFullYear(), db.getMonth(), db.getDate()).getTime();
+  for(let i = -1; i <= dias; i++){
+    const d = new Date(da.getFullYear(), da.getMonth(), da.getDate() + i);
+    if(d.getTime() > ultimo) break;
+    if(!g.dias.has(d.getDay() || 7) || g.fer.has(hsIso(d))) continue;
+    for(const [x, y] of g.faixas){
+      const f = m => new Date(d.getFullYear(), d.getMonth(), d.getDate() + Math.floor(m / 1440), Math.floor(m % 1440 / 60), m % 60).getTime();
+      out.push([f(x), f(y)]);
+    }
+  }
+  return out;
+}
+/* Milissegundos de trabalho entre a e b (0 se b <= a). Sem grade, o tempo corrido. */
+function hsUtil(g, a, b){
+  if(b <= a) return 0;
+  if(!g) return b - a;
+  b = Math.min(b, a + HS_MEDE_DIAS * DAY);
+  let t = 0;
+  for(const [s, e] of hsBlocos(g, a, b, HS_MEDE_DIAS)){const x = Math.max(s, a), y = Math.min(e, b); if(y > x) t += y - x}
+  return t;
+}
+/* Os intervalos de trabalho dentro de [a, b], recortados e sem emendas. */
+function hsExpediente(g, a, b){
+  if(!g) return b > a ? [[a, b]] : [];
+  const out = [];
+  for(const [s, e] of hsBlocos(g, a, b, Math.min(HS_MEDE_DIAS, Math.max(0, Math.floor((b - a) / DAY)) + 2))){
+    const x = Math.max(s, a), y = Math.min(e, b);
+    if(y <= x) continue;
+    if(out.length && out[out.length - 1][1] >= x) out[out.length - 1][1] = Math.max(out[out.length - 1][1], y);
+    else out.push([x, y]);
+  }
+  return out;
+}
+/* O contrário: os intervalos de [a, b] fora do horário de serviço (o que a tela sombreia). */
+function hsFora(g, a, b){
+  const out = []; let c = a;
+  for(const [s, e] of hsExpediente(g, a, b)){if(s > c) out.push([c, s]); c = e}
+  if(c < b) out.push([c, b]);
+  return out;
+}
+/* O instante em que `min` minutos de trabalho se completam a partir de `ini` (null se não cabe em 400 dias). */
+function hsSoma(g, ini, min){
+  let falta = Math.round(min * MIN);
+  if(!g || falta <= 0) return ini + Math.max(0, falta);
+  for(const [s0, e] of hsBlocos(g, ini, ini + 402 * DAY, 400)){
+    const x = Math.max(s0, ini);
+    if(e <= x) continue;
+    if(e - x >= falta) return x + falta;
+    falta -= e - x;
+  }
+  return null;
+}
+const hsAberto = (g, t) => !g || hsBlocos(g, t, t + 1, 1).some(([s, e]) => s <= t && t < e);
+/* A grade que vale para esta solicitação: a versão gravada nela, no setor destino (null = tempo corrido). */
+const hsDe = r => r.agenda_v == null || !D.v || !D.v.agendas ? null : hsGrade(D.v.agendas[String(r.agenda_v)], r.para && r.para.s);
+/* Tempo entre a e b contado como a solicitação conta: útil se ela é de horário de serviço, corrido se não. */
+const hsEl = (r, a, b) => {const g = hsDe(r); return g ? hsUtil(g, a, b) : Math.max(0, b - a)};
+const hsDif = (r, a, b) => b >= a ? hsEl(r, a, b) : -hsEl(r, b, a);
+
 /* ---------- regras de tempo (derivados do servidor + o tempo que passou desde a vista) ---------- */
 const isAct = r => r.status === 'new' || r.status === 'prog' || r.status === 'pause';
 const lateNow = r => isAct(r) && (!!r.atrasada || now() > num(r.prazo));
-const lateDone = r => r.status === 'done' && num(r.fim) > num(r.prazo);
+const lateDone = r => r.status === 'done' && (r.atraso != null ? num(r.atraso) > 0 : num(r.fim) > num(r.prazo));
 const dispSt = r => lateNow(r) ? 'late' : r.status;
 const openPause = r => {const p = (r.pausas || [])[r.pausas.length - 1]; return p && !p.fim ? p : null};
 function mets(r){
-  const dt = isAct(r) && D.v ? Math.max(0, (now() - num(D.v.agora, now())) / MIN) : 0;
+  const dt = isAct(r) && D.v ? hsEl(r, num(D.v.agora, now()), now()) / MIN : 0;
   let w = num(r.espera), e = num(r.execucao), p = num(r.pausado), t = num(r.total);
   if(dt){t += dt; if(r.status === 'new') w += dt; else if(r.status === 'prog') e += dt; else p += dt}
   return {w, e, p, t, sla: r.est ? t / r.est * 100 : 0};
@@ -100,10 +178,10 @@ function slaCls(r){
   return p < 70 ? 'dm-ok' : p < 100 ? 'dm-warn' : 'dm-bad';
 }
 function remText(r){
-  if(r.status === 'done'){const d = (num(r.fim) - num(r.prazo)) / MIN; return d <= 0 ? 'Concluída ' + fT(r.fim) + ' · no prazo' : 'Concluída com atraso de ' + dur(d)}
+  if(r.status === 'done'){const d = r.atraso != null ? num(r.atraso) : (num(r.fim) - num(r.prazo)) / MIN; return d <= 0 ? 'Concluída ' + fT(r.fim) + ' · no prazo' : 'Concluída com atraso de ' + dur(d)}
   if(r.status === 'canc') return 'Cancelada ' + (r.fim ? fT(r.fim) : '');
-  const rem = (num(r.prazo) - now()) / MIN;
-  return rem >= 0 ? 'Faltam ' + dur(rem) : 'Atrasada há ' + dur(-rem);
+  const N = now(), pz = num(r.prazo);
+  return N > pz ? 'Atrasada há ' + dur(hsEl(r, pz, N) / MIN) : 'Faltam ' + dur(hsEl(r, N, pz) / MIN);
 }
 const sortAtt = (a, b) => (lateNow(b) - lateNow(a)) || ((PRIO[b.prio] || PRIO.norm)[1] - (PRIO[a.prio] || PRIO.norm)[1]) || (num(a.prazo) - num(b.prazo));
 const slaC = v => v == null ? '' : v >= 85 ? 'dm-good' : v >= 65 ? 'dm-warnc' : 'dm-badc';
@@ -155,7 +233,7 @@ async function call(rest, body, o){
   let b = body;
   if(b !== undefined && D.role === 'pessoa' && !o.notk) b = Object.assign({}, b, {tk: D.tk});
   try{
-    if(typeof window.api !== 'function') throw new Error('Sem conexão com o CutFlow.');
+    if(typeof window.api !== 'function') throw new Error('Sem conexão com o servidor.');
     const r = await window.api(path, b);
     if(!o.notake) take(r);
     return r;
@@ -184,6 +262,7 @@ function apply(v){
   if(v.eu && D.role === 'pessoa') D.eu = v.eu;
   notesCheck(firstLoad);
   renderBell();
+  if(firstLoad){loadPrefs(); telaAcesa()}
 }
 async function loadPub(){
   try{
@@ -201,7 +280,7 @@ function notesCheck(firstLoad){
   ns.forEach(n => D.seen.add(n.id));
   const me = myName();
   let ring = false;
-  fresh.filter(n => !n.lida && !(n.quem && n.quem === me)).sort((a, b) => num(a.t) - num(b.t)).forEach(n => {
+  fresh.filter(n => !n.lida && !(n.quem && n.quem === me) && avisoLigado(n)).sort((a, b) => num(a.t) - num(b.t)).forEach(n => {
     ring = true;
     const t = NT[n.tipo] || ['🔔', 'Aviso'];
     if(ALERT_KINDS.includes(n.tipo)){
@@ -209,8 +288,119 @@ function notesCheck(firstLoad){
       else gtoast(t[0] + ' Demandas: ' + t[1] + ' · ' + n.dem);
     }else if(n.tipo === 'accepted') dtoast(n.dem + ' iniciada por ' + (n.quem || 'o setor'));
     else if(n.tipo === 'done') dtoast('✅ ' + n.dem + ' foi concluída');
+    else if(n.tipo === 'comment') dtoast('💬 ' + (n.quem || 'Alguém') + ' comentou em ' + n.dem);
+    avisar(n);
   });
   if(ring) ringBell();
+}
+
+/* ---------- avisos da camada 1 (página aberta, funciona em http): som, vibração e título da aba ----------
+   Eventos, silêncio e "urgente fura o silêncio" são da pessoa (servidor, aviso/prefs: valem em qualquer aparelho).
+   Som, vibração e juntar avisos valem por aparelho (localStorage; o tablet do chão pode tocar e o celular não);
+   sem escolha no aparelho, vale o padrão da central. Evento desligado fica só no sino (sem banner, som e vibração).
+   Avisos da mesma demanda dentro do tempo de juntar tocam uma vez; no máximo um som a cada 20 s. */
+const AV_SOM_MIN = 20000, AV_AP = 'dm-avisos-aparelho', SONS = ['curto', 'sino', 'desligado'];
+const AV_PADRAO = {eventos: {}, som: 'curto', vibrar: true, agrupar_min: 10, silencio: {ligado: false, ini: '22:00', fim: '06:00'}, urgente_fura: true};
+const prefsAv = () => D.av || AV_PADRAO;
+async function loadPrefs(){   // as preferências de quem entrou; falhou = o padrão (os avisos não param por isso)
+  const quem = D.role + ' ' + D.tk, r = await call('aviso/prefs', {}, {quiet: true, notake: true});
+  if(r && r.prefs && quem === D.role + ' ' + D.tk) D.av = r.prefs;   // trocou de pessoa no meio: não vale
+}
+function apGet(){   // o que foi escolhido neste aparelho (só o que foi escolhido)
+  let p = null;
+  try{p = JSON.parse(localStorage.getItem(AV_AP) || 'null')}catch(_){/* sem armazenamento: o padrão */}
+  return p && typeof p === 'object' ? p : {};
+}
+function aparelho(){   // o que vale neste aparelho
+  const p = apGet(), c = prefsAv();
+  return {som: SONS.includes(p.som) ? p.som : c.som, vibrar: typeof p.vibrar === 'boolean' ? p.vibrar : c.vibrar !== false,
+    juntar: p.juntar !== false, sistema: p.sistema === true && noPc(), tela: p.tela === true && noPc()};
+}
+/* só no computador principal (http://127.0.0.1 é contexto seguro): aviso do Windows e tela acesa; nos celulares da rede
+   o navegador não deixa sem HTTPS. A permissão só é pedida num toque (Salvar em "Meus avisos"), nunca ao abrir. */
+const noPc = () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+const sisOk = () => noPc() && typeof window.Notification === 'function';
+const sisPerm = () => sisOk() ? Notification.permission : 'indisponivel';
+function notificar(n){   // só com a aba escondida (com ela à vista já há banner e som); a mesma demanda substitui o aviso anterior
+  if(!document.hidden || sisPerm() !== 'granted') return;
+  const r = byId(n.dem), t = NT[n.tipo] || ['🔔', 'Aviso'];
+  if(!r) return;
+  try{
+    const x = new Notification(t[1] + ' · ' + r.id, {body: r.titulo, tag: r.id});
+    x.onclick = () => {try{window.focus()}catch(_){/* sem foco */} x.close(); openDrawer(r.id)};
+  }catch(_){/* o navegador recusou: o resto do aviso já aconteceu */}
+}
+async function telaAcesa(){   // pede (ou solta) a tela acesa conforme a escolha deste aparelho; o navegador solta sozinho ao esconder a aba
+  const quer = aparelho().tela && !document.hidden && !!navigator.wakeLock;
+  try{
+    if(quer && !D.wl){
+      D.wl = await navigator.wakeLock.request('screen');
+      D.wl.addEventListener('release', () => {D.wl = null});
+    }else if(!quer && D.wl){const w = D.wl; D.wl = null; await w.release()}
+  }catch(_){D.wl = null}   // bateria fraca ou recusado: segue sem
+}
+// new com pessoa = escolheram você; new sem pessoa = a fila do setor; urgente (só do Escritório) conta como nova
+const evDe = n => n.tipo === 'urg' ? 'new' : n.tipo === 'new' && !n.pid && !isAdm() ? 'fila' : n.tipo;
+const avisoLigado = n => prefsAv().eventos[evDe(n)] !== false;
+const minDe = h => num(h.slice(0, 2)) * 60 + num(h.slice(3));
+function emSilencio(s, d){   // ini incluído, fim não; ini > fim atravessa a meia-noite (22:00 → 06:00)
+  if(!s || !s.ligado) return false;
+  const m = d.getHours() * 60 + d.getMinutes(), a = minDe(s.ini), b = minDe(s.fim);
+  return a <= b ? m >= a && m < b : m >= a || m < b;
+}
+let AUDIO = null;
+function audio(){   // o navegador só deixa tocar depois de um toque na página: o contexto nasce (ou volta) nesse toque
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AUDIO && AC) AUDIO = new AC();
+    if(AUDIO && AUDIO.state === 'suspended' && AUDIO.resume) AUDIO.resume();
+  }catch(_){AUDIO = null}
+  return AUDIO;
+}
+// curto = bipe duplo; sino = três notas descendo, mais longas; urgente = alarme de três notas, mais alto
+const TONS = {curto: [[880, 660], 0.16, 0.14], sino: [[1318, 1046, 784], 0.3, 0.5]};
+function tocar(urgente, som){
+  const ctx = audio();
+  if(!ctx) return false;
+  const [notas, passo, dura] = urgente ? [[988, 784, 988], 0.16, 0.14] : TONS[som] || TONS.curto, t0 = ctx.currentTime || 0;
+  notas.forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), ini = t0 + i * passo;
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(urgente ? 0.4 : 0.18, ini); g.gain.exponentialRampToValueAtTime(0.001, ini + dura);
+    o.connect(g); g.connect(ctx.destination); o.start(ini); o.stop(ini + dura + 0.01);
+  });
+  return true;
+}
+function avisar(n){
+  const agora = Date.now(), urg = n.tipo === 'urg' || n.tipo === 'late' || (byId(n.dem) || {}).prio === 'urg';
+  const p = prefsAv(), ap = aparelho(), junta = ap.juntar ? num(p.agrupar_min) * MIN : 0;
+  D.avDem = D.avDem || {};
+  const ultimo = D.avDem[n.dem];
+  D.avDem[n.dem] = agora;
+  piscar(n);
+  if(ultimo && agora - ultimo < junta && !urg) return;   // a mesma demanda há pouco: só o contador sobe
+  if(emSilencio(p.silencio, new Date(agora)) && !(urg && p.urgente_fura)) return;   // silêncio: o sino continua contando
+  if(ap.som !== 'desligado' && (!D.avSom || agora - D.avSom >= AV_SOM_MIN) && tocar(urg, ap.som)) D.avSom = agora;
+  if(ap.vibrar && navigator.vibrate) try{navigator.vibrate(urg ? [200, 100, 200, 100, 200] : [200, 100, 200])}catch(_){/* sem vibração */}
+  if(ap.sistema) notificar(n);
+}
+/* título da aba: "(3) Central de demandas"; com a aba escondida, pisca com o aviso até a pessoa voltar */
+const TITULO = 'Central de demandas';
+function titulo(){
+  const n = unread();
+  return (n ? '(' + (n > 99 ? '99+' : n) + ') ' : '') + TITULO;
+}
+function piscar(n){
+  if(!document.hidden) return;
+  const t = NT[n.tipo] || ['🔔', 'Aviso'];
+  D.avTexto = t[0] + ' ' + t[1] + ' · ' + n.dem;
+  if(D.avPisca) return;
+  let lig = false;
+  D.avPisca = setInterval(() => {lig = !lig; document.title = (lig ? '(' + unread() + ') ' + D.avTexto : titulo())}, 1000);
+}
+function paraDePiscar(){
+  if(D.avPisca){clearInterval(D.avPisca); D.avPisca = null}
+  document.title = titulo();
 }
 const unread = () => D.role && D.v ? D.v.notas.filter(n => !n.lida).length : 0;
 function renderBell(){
@@ -219,6 +409,7 @@ function renderBell(){
   b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
   // contador no botão do rail e na aba "Demandas" do tablet do chão (app.js)
   for(const nb of document.querySelectorAll('[data-local="demandas"] .dm-navbadge')){nb.hidden = !n; nb.textContent = n > 99 ? '99+' : String(n)}
+  if(!D.avPisca) document.title = titulo();
 }
 function ringBell(){const bt = $('dm-bell'); if(!bt) return; bt.classList.remove('dm-ring'); void bt.offsetWidth; bt.classList.add('dm-ring')}
 function showAlert(n){
@@ -244,6 +435,7 @@ function toast(m){
 function gtoast(m){if(typeof window.toast === 'function') try{window.toast(m)}catch(_){/* sem toast do app */}}
 const dtoast = m => visible() ? toast(m) : gtoast(m);
 async function markReadFor(id){
+  if(D.imp) return;   // "Ver como" é só leitura: não marca os avisos do Escritório como lidos
   const ids = D.v ? D.v.notas.filter(n => n.dem === id && !n.lida).map(n => n.id) : [];
   for(const nid of ids) await call('nota/lida', {nid}, {quiet: true});
   if(ids.length){renderBell(); if(D.notif) renderNotif()}
@@ -251,7 +443,7 @@ async function markReadFor(id){
 
 /* ---------- quem é você (no lugar do login do DEMANDA) ---------- */
 function become(role, eu, tk){
-  Object.assign(D, {role, eu: eu || null, tk: tk || null, imp: null, v: null, seen: null, feedSeen: null, arq: null, crono: null, cronoP: 0, open: null, notif: false, lastKey: ''});
+  Object.assign(D, {role, eu: eu || null, tk: tk || null, imp: null, v: null, seen: null, feedSeen: null, arq: null, crono: null, cronoP: 0, open: null, notif: false, lastKey: '', av: null});
   if(root){$('dm-alerts').textContent = ''; closePanels()}
 }
 // aparelho restrito (PIN do chão ou das Demandas): só operador; o servidor recusa o resto de qualquer jeito
@@ -277,7 +469,7 @@ function renderLogin(){
 function openWho(){
   D.mod = {kind: 'who'};
   const cur = D.role ? `<div class="dm-acct">${D.role === 'adm' ? '<span class="dm-av" style="--dm-sc:#6C8BFF">E</span>' : av(D.eu && D.eu.id)}<div><b>${esc(D.role === 'adm' ? 'Escritório' : myName())}</b><small>Você está aqui agora · ${D.role === 'adm' ? 'Administrador' : esc(sec(meSec()).nome) + ' · matrícula ' + esc(D.eu && D.eu.mat)}</small></div></div>` : '';
-  openModal(`<form id="dm-lgform" novalidate><h2>Quem é você?</h2><p class="dm-note" style="margin-top:0">Entre com o seu código pessoal de 4 dígitos.</p>${cur}<div id="dm-lgbody">${whoBody()}</div><div class="dm-mfoot">${D.role ? '<button type="button" class="dm-btn dm-danger" data-act="logout">Sair ⎋</button><span class="dm-spacer"></span>' : ''}<button type="button" class="dm-btn" data-act="mclose">Cancelar</button><button type="submit" class="dm-btn dm-primary">Entrar</button></div></form>`);
+  openModal(`<form id="dm-lgform" novalidate><h2>Quem é você?</h2><p class="dm-note" style="margin-top:0">Entre com o seu código pessoal de 4 dígitos.</p>${cur}<div id="dm-lgbody">${whoBody()}</div><div class="dm-mfoot">${D.role ? `<button type="button" class="dm-btn dm-danger" data-act="logout">Sair ⎋</button>${D.imp ? '' : '<button type="button" class="dm-btn" data-act="prefs">🔔 Meus avisos</button>'}<span class="dm-spacer"></span>` : ''}<button type="button" class="dm-btn" data-act="mclose">Cancelar</button><button type="submit" class="dm-btn dm-primary">Entrar</button></div></form>`);
 }
 const rerenderWho = () => {const b = $('dm-lgbody'); if(b) b.innerHTML = whoBody(); else if(D.mod && D.mod.kind === 'who') openWho(); else renderLogin(); if(D.lg.err){const f = $('dm-lg-code'); if(f) f.focus()}};
 async function doLogin(){
@@ -322,6 +514,7 @@ function lost(m){
   D.lg.err = m || 'Identifique-se de novo.'; D.lg.code = '';
   closeModal(); render();
   dtoast('🔒 ' + D.lg.err);
+  loadPub().then(() => {if(!D.role) render()});   // a lista de pessoas da entrada é a de agora, não a da abertura da página
 }
 
 /* ---------- cabeçalho, abas e visualização como pessoa ---------- */
@@ -339,7 +532,7 @@ function renderTabs(){
   const el = $('dm-tabs');
   if(!D.role){el.innerHTML = ''; return}
   let t, cur;
-  if(isAdm()){t = [['painel', 'Painel', ''], ['sol', 'Solicitações', reqs().filter(isAct).length], ['hist', 'Histórico', ''], ['crono', 'Cronoanálise', ''], ['admin', 'Administração', '']]; cur = D.tab}
+  if(isAdm()){t = [['painel', 'Painel', ''], ['sol', 'Solicitações', reqs().filter(isAct).length], ['hist', 'Histórico', ''], ['cal', 'Calendário', ''], ['crono', 'Cronoanálise', ''], ['admin', 'Administração', '']]; cur = D.tab}
   else{const me = meId(); t = [['recv', '📥 Recebidas', reqs().filter(r => r.para.p === me && isAct(r)).length], ['sent', '📤 Enviadas', reqs().filter(r => r.de.p === me && isAct(r)).length]]; cur = D.opTab}
   el.innerHTML = t.map(([k, l, n]) => `<button type="button" class="dm-tab" data-act="tab" data-v="${k}" aria-pressed="${k === cur}">${isAdm() ? tabIco(k) : ''}${l}${n !== '' ? `<span class="dm-cnt">${n}</span>` : ''}</button>`).join('');
 }
@@ -355,11 +548,12 @@ function attention(){
   for(const r of reqs()){
     if(!isAct(r)) continue;
     const tags = []; let score = 0;
-    if(lateNow(r)){tags.push({k: 'late', t: 'Atrasada há ' + dur((N - num(r.prazo)) / MIN)}); score += 100}
+    if(lateNow(r)){tags.push({k: 'late', t: 'Atrasada há ' + dur(hsEl(r, num(r.prazo), N) / MIN)}); score += 100}
     if(r.prio === 'urg'){tags.push({k: 'urg', t: 'Urgente'}); score += 60}
     const op = openPause(r);
-    if(op && (N - num(op.ini)) / MIN >= 20){tags.push({k: 'pause', t: 'Pausada há ' + dur((N - num(op.ini)) / MIN)}); score += 40}
-    if(r.status === 'new' && (N - num(r.criado)) / MIN >= 25){tags.push({k: 'wait', t: 'Sem aceite há ' + dur((N - num(r.criado)) / MIN)}); score += 30}
+    const pausa = op ? hsEl(r, num(op.ini), N) / MIN : 0, espera = hsEl(r, num(r.criado), N) / MIN;
+    if(op && pausa >= 20){tags.push({k: 'pause', t: 'Pausada há ' + dur(pausa)}); score += 40}
+    if(r.status === 'new' && espera >= 25){tags.push({k: 'wait', t: 'Sem aceite há ' + dur(espera)}); score += 30}
     if(tags.length) out.push({r, tags, score});
   }
   return out.sort((a, b) => b.score - a.score);
@@ -469,6 +663,147 @@ async function loadArq(){
   if(isAdm() && D.tab === 'hist') renderView();
 }
 
+/* ---------- ADM: calendário ----------
+   Tudo derivado da vista que a API já devolve, mais o arquivo morto pelo histórico: nenhuma rota nova.
+   As fronteiras de mês, semana e dia são calculadas aqui porque dependem do fuso do aparelho. */
+const CAL_H0 = 6, CAL_H1 = 22, CAL_PX = 38;   // faixa de horas das visões semana e dia, e altura da hora
+const CAL_EXP = [7, 17];                      // referência visual quando o horário de serviço está desligado
+const CAL_CHIPS = 3;                          // chips por dia na visão mês, antes do "+ n"
+const MES_NOME = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro',
+  'outubro', 'novembro', 'dezembro'];
+/* Quando a solicitação entra no calendário: a ativa pelo prazo, a encerrada pela conclusão. */
+const calWhen = r => isAct(r) ? num(r.prazo) : (num(r.fim) || num(r.prazo));
+/* A janela da visão. Reaproveita o crJanela do cronograma: mesma aritmética de data, um lugar só. */
+const calJanela = () => crJanela(D.cal.modo, D.cal.desl);
+/* Vista + arquivo morto, sem repetir id (o principal vence, como o _todas do api.py), já filtrado por setor. */
+function calBase(){
+  const vis = reqs(), vistos = new Set(vis.map(r => r.id));
+  const todas = vis.concat((D.cal.arq || []).filter(r => !vistos.has(r.id)));
+  return D.cal.sec ? todas.filter(r => r.para.s === D.cal.sec) : todas;
+}
+function calPorDia(GS, GE){
+  const m = new Map();
+  for(const r of calBase()){
+    const t = calWhen(r);
+    if(!t || t < GS || t >= GE) continue;
+    const d = new Date(t); d.setHours(0, 0, 0, 0);
+    const k = d.getTime();
+    if(!m.has(k)) m.set(k, []);
+    m.get(k).push(r);
+  }
+  for(const l of m.values()) l.sort((a, b) => calWhen(a) - calWhen(b));
+  return m;
+}
+/* O arquivo morto do mês visível, quando ele termina antes de hoje. A janela vai 31 dias para trás porque
+   o historico filtra por `criado` e o calendário mostra por prazo (limitação registrada no estudo 05). */
+async function loadCalArq(){
+  const [GS, GE] = calJanela(), chave = D.cal.modo + '|' + D.cal.desl;
+  if(GE >= now()){D.cal.arq = null; D.cal.arqMes = chave; return}
+  if(D.cal.arqMes === chave) return;
+  const r = await call('historico', {de: GS - 31 * DAY, ate: GE}, {notake: true});
+  if(r && Array.isArray(r.demandas)){
+    D.cal.arq = r.demandas.map(fix).filter(x => {const t = calWhen(x); return t >= GS && t < GE});
+    D.cal.arqMes = chave;
+  }
+  if(isAdm() && D.tab === 'cal' && !busyUI()) renderView();
+}
+function calBar(){
+  const c = D.cal, [GS, GE] = calJanela();
+  const d = new Date(GS);
+  const titulo = c.modo === 'mes' ? MES_NOME[d.getMonth()] + ' de ' + d.getFullYear()
+    : c.modo === 'semana' ? fD(GS) + ' a ' + fD(GE - 1) : DOW[d.getDay()] + ', ' + fD(GS);
+  const base = calBase().filter(r => {const t = calWhen(r); return t >= GS && t < GE});
+  const atrasadas = base.filter(lateNow).length, feitas = base.filter(r => r.status === 'done');
+  const noPrazo = feitas.filter(r => !lateDone(r)).length;
+  const pct = feitas.length ? Math.round(noPrazo / feitas.length * 100) + '%' : '—';
+  const hoje = c.modo === 'mes' ? 'Este mês' : c.modo === 'semana' ? 'Esta semana' : 'Hoje';
+  const modos = [['mes', 'Mês'], ['semana', 'Semana'], ['dia', 'Dia']];
+  return `<div class="dm-filters cal-bar"><h3 class="dm-h3">Calendário de prazos</h3>
+   <div class="cal-nav"><button type="button" class="dm-btn dm-sm" data-act="calnav" data-v="-1" aria-label="Anterior">‹</button><button type="button" class="dm-btn dm-sm" data-act="calnav" data-v="0">${hoje}</button><button type="button" class="dm-btn dm-sm" data-act="calnav" data-v="1" aria-label="Seguinte">›</button></div>
+   <b class="cal-tit">${esc(titulo)}</b><span class="dm-spacer"></span>
+   <div class="cal-sum"><span>${base.length} no período</span><span class="${atrasadas ? 'dm-badc' : ''}">${atrasadas} atrasada${atrasadas === 1 ? '' : 's'}</span><span>${pct} no prazo</span></div>
+   <select id="dm-calSec" aria-label="Setor">${opt('', 'Todos os setores', c.sec)}${secOpts(c.sec, true)}</select>
+   <div class="dm-seg" role="group" aria-label="Visão">${modos.map(([v, l]) => `<button type="button" data-act="calmode" data-v="${v}" aria-pressed="${c.modo === v}">${l}</button>`).join('')}</div></div>`;
+}
+function calChip(r){
+  const ds = dispSt(r);
+  return `<button type="button" class="cal-chip" data-st="${esc(ds)}" data-act="open" data-id="${esc(r.id)}" title="${esc(r.id + ' · ' + r.titulo + ' · ' + fT(calWhen(r)))}"><i>${fT(calWhen(r))}</i><b>${esc(r.id)}</b><span>${esc(r.titulo)}</span></button>`;
+}
+function calMes(){
+  const [GS, GE] = calJanela(), porDia = calPorDia(GS, GE);
+  const ini = new Date(GS); ini.setDate(ini.getDate() - ini.getDay());   // começa no domingo, como o DOW
+  const hoje = crJanela('dia', 0)[0], mes = new Date(GS).getMonth();
+  let cel = '';
+  for(let i = 0; i < 42; i++){
+    const d = new Date(ini); d.setDate(d.getDate() + i); d.setHours(0, 0, 0, 0);
+    const k = d.getTime(), l = porDia.get(k) || [], fora = d.getMonth() !== mes;
+    const atras = l.some(lateNow);
+    const chips = l.slice(0, CAL_CHIPS).map(calChip).join('')
+      + (l.length > CAL_CHIPS ? `<button type="button" class="cal-more" data-act="calday" data-v="${k}">+ ${l.length - CAL_CHIPS} mais</button>` : '');
+    cel += `<div class="cal-day${fora ? ' cal-out' : ''}${d.getDay() === 0 || d.getDay() === 6 ? ' cal-we' : ''}${k === hoje ? ' cal-today' : ''}${k === D.cal.dia ? ' cal-sel' : ''}${atras ? ' cal-lt' : ''}" data-act="calday" data-v="${k}"><div class="cal-dh"><span class="cal-dn">${d.getDate()}</span>${l.length ? `<span class="dm-s">${l.length}</span>` : ''}</div><div class="cal-chips">${chips}</div></div>`;
+  }
+  return `<div class="cal-wrap"><div><div class="cal-dow">${DOW.map(x => `<span>${x}</span>`).join('')}</div><div class="cal-grid">${cel}</div></div>${calSide()}</div>`;
+}
+/* As faixas fora do horário de serviço de um dia (do setor filtrado, ou o padrão). Com o horário desligado, só a
+   referência fixa das 7h às 17h. */
+function calFora(k, g){
+  const H = CAL_H1 - CAL_H0;
+  if(!g) return `<i class="cal-off" style="top:0;height:${Math.max(0, (CAL_EXP[0] - CAL_H0) * CAL_PX)}px"></i><i class="cal-off" style="top:${(CAL_EXP[1] - CAL_H0) * CAL_PX}px;bottom:0"></i>`;
+  const d = new Date(k), a = new Date(d.getFullYear(), d.getMonth(), d.getDate(), CAL_H0).getTime(), b = new Date(d.getFullYear(), d.getMonth(), d.getDate(), CAL_H1).getTime();
+  const px = t => ((t - a) / HOUR * CAL_PX).toFixed(1);
+  return hsFora(g, a, b).map(([x, y]) => `<i class="cal-off" style="top:${px(x)}px;height:${Math.min(H * CAL_PX, (y - x) / HOUR * CAL_PX).toFixed(1)}px"></i>`).join('');
+}
+function calGrade(dias){
+  const grade = hsGrade(D.v.agenda, D.cal.sec || null);
+  const porDia = calPorDia(dias[0], dias[dias.length - 1] + DAY);
+  const hoje = crJanela('dia', 0)[0], H = CAL_H1 - CAL_H0;
+  const horas = [];
+  for(let h = CAL_H0; h <= CAL_H1; h++) horas.push(`<span style="top:${(h - CAL_H0) * CAL_PX}px">${p2(h)}h</span>`);
+  const topo = t => {const d = new Date(t); return (d.getHours() + d.getMinutes() / 60 - CAL_H0) * CAL_PX};
+  const cols = dias.map(k => {
+    const d = new Date(k), l = porDia.get(k) || [];
+    const blocos = l.map(r => {
+      const fim = calWhen(r), ini = Math.max(num(r.iniciado) || num(r.criado), k);
+      const a = Math.max(0, topo(ini)), b = Math.min(H * CAL_PX, topo(fim));
+      const corta = topo(fim) > H * CAL_PX || topo(ini) < 0;
+      return `<button type="button" class="cal-blk${corta ? ' cal-cut' : ''}" data-st="${esc(dispSt(r))}" data-act="open" data-id="${esc(r.id)}" style="top:${a.toFixed(1)}px;height:${Math.max(18, b - a).toFixed(1)}px" title="${esc(r.id + ' · ' + r.titulo)}"><b class="cal-bt">${esc(r.id)}</b><span class="cal-bn">${esc(r.titulo)}</span><i class="cal-bh">${fT(fim)}</i></button>`;
+    }).join('');
+    const agora = now(), nd = new Date(agora); nd.setHours(0, 0, 0, 0);
+    const linhaAgora = nd.getTime() === k ? `<i class="cal-now" style="top:${Math.max(0, Math.min(H * CAL_PX, topo(agora))).toFixed(1)}px"></i>` : '';
+    return `<div class="cal-col${k === hoje ? ' cal-today' : ''}${d.getDay() === 0 || d.getDay() === 6 ? ' cal-we' : ''}">${calFora(k, grade)}${blocos}${linhaAgora}</div>`;
+  }).join('');
+  const cab = dias.map(k => {const d = new Date(k); return `<span class="${k === hoje ? 'cal-today' : ''}" data-act="calday" data-v="${k}" role="button" tabindex="0"><b>${DOW[d.getDay()]}</b> ${fD(k)}</span>`}).join('');
+  return `<div class="cal-week"><div class="cal-wh" style="--dm-cols:${dias.length}"><span class="cal-tcol"></span>${cab}</div><div class="cal-wb" style="--dm-cols:${dias.length};height:${H * CAL_PX}px"><div class="cal-hours2">${horas.join('')}</div>${cols}</div><div class="dm-note">${grade ? 'A faixa sombreada é fora do horário de serviço (turnos, dias de folga e feriados).' : `O horário de serviço está desligado: a faixa sombreada é só uma referência (${p2(CAL_EXP[0])}h às ${p2(CAL_EXP[1])}h). Para configurar, vá em Administração, Expediente.`}</div></div>`;
+}
+function calSemana(){
+  const [GS] = calJanela(), dias = [];
+  for(let i = 0; i < 7; i++){const d = new Date(GS); d.setDate(d.getDate() + i); d.setHours(0, 0, 0, 0); dias.push(d.getTime())}
+  return `<div class="cal-wrap"><div>${calGrade(dias)}</div>${calSide()}</div>`;
+}
+function calDia(){
+  const [GS] = calJanela();
+  return `<div class="cal-wrap"><div>${calGrade([GS])}</div>${calSide()}</div>`;
+}
+function calSide(){
+  const c = D.cal, [GS, GE] = calJanela();
+  const hoje0 = crJanela('dia', 0)[0], dia = c.dia && c.dia >= GS && c.dia < GE ? c.dia : (c.modo === 'mes' ? 0 : (hoje0 >= GS && hoje0 < GE ? hoje0 : GS));
+  if(!dia) return `<div class="cal-side"><div class="dm-empty">Clique num dia para ver as solicitações dele.</div></div>`;
+  const l = calPorDia(dia, dia + DAY).get(dia) || [];
+  const faixas = [[0, 6, 'madrugada'], [6, 12, 'manhã'], [12, 18, 'tarde'], [18, 24, 'noite']];
+  const cont = faixas.map(([a, b, nome]) => ({nome, n: l.filter(r => {const h = new Date(calWhen(r)).getHours(); return h >= a && h < b}).length}));
+  const pico = Math.max(1, ...cont.map(x => x.n));
+  const dens = cont.map(x => `<span class="${x.n === pico && x.n ? 'cal-pk' : ''}"><i style="height:${Math.round(x.n / pico * 100)}%"></i><small>${x.nome}</small><b>${x.n}</b></span>`).join('');
+  const d = new Date(dia);
+  return `<div class="cal-side"><div class="dm-ph"><h3>${DOW[d.getDay()]}, ${fD(dia)}</h3><span class="dm-s">${l.length} solicitaç${l.length === 1 ? 'ão' : 'ões'}</span></div>
+   <div class="cal-dens">${dens}</div>
+   <div class="cal-list">${l.map(card).join('') || '<div class="dm-empty">Nada neste dia.</div>'}</div></div>`;
+}
+function vCal(){
+  const c = D.cal;
+  const corpo = c.modo === 'mes' ? calMes() : c.modo === 'semana' ? calSemana() : calDia();
+  return calBar() + corpo;
+}
+
 /* ---------- ADM: cronoanálise ---------- */
 async function loadCrono(quiet){
   const p = D.period;
@@ -476,27 +811,136 @@ async function loadCrono(quiet){
   if(r && r.kpis && p === D.period){D.crono = r; D.cronoP = p}
   if(isAdm() && D.tab === 'crono' && !busyUI()) renderView();
 }
-function gantt(g){
-  if(!g || !Array.isArray(g.linhas)) return '<div class="dm-empty">Sem solicitações no intervalo.</div>';
-  const GS = num(g.ini), GE = num(g.fim), span = Math.max(1, GE - GS), L = t => Math.max(0, Math.min(100, (num(t) - GS) / span * 100)), NOWg = GE - 3 * HOUR;
-  let axis = '';
-  for(let t = Math.ceil(GS / HOUR) * HOUR; t <= GE; t += HOUR){const h = new Date(t).getHours(); if(h % 2 === 0) axis += `<span style="left:${L(t).toFixed(2)}%">${p2(h)}h</span>`}
-  const body = g.linhas.map(r => {
-    const segs = (r.segs || []).map(s => {
-      const l = L(s.a), w = L(s.b) - l;
-      if(w <= 0) return '';
-      const k = {wait: 'dm-wait', exec: 'dm-exec', pause: 'dm-pause'}[s.k] || 'dm-wait', live = r.viva && s.k !== 'wait' && num(s.b) >= NOWg - MIN;
-      return `<i class="dm-gs ${k}${live ? ' dm-live' : ''}" style="left:${l.toFixed(2)}%;width:${Math.max(0.4, w).toFixed(2)}%"></i>`;
-    }).join('');
-    const dl = num(r.prazo), dm = dl >= GS && dl <= GE ? `<i class="dm-gd${r.atrasada ? ' dm-late' : ''}" style="left:${L(dl).toFixed(2)}%" title="Prazo ${fT(dl)}"></i>` : '';
-    return `<div class="dm-grow" role="button" tabindex="0" data-act="open" data-id="${esc(r.id)}"><div class="dm-glab"><b>${esc(r.id)}</b>${chip(r.de)}→${chip(r.para)}<span class="dm-gt" title="${esc(r.titulo)}">${esc(r.titulo)}</span></div><div class="dm-gtrack">${segs}${dm}<i class="dm-gnow" style="left:${L(NOWg).toFixed(2)}%"></i></div></div>`;
+/* Janela do cronograma por modo. Anda de dia em dia com setDate, nunca somando 86400000: com horário de
+   verão um dia tem 23 h ou 25 h, e a soma crua erraria a coluna. */
+function crJanela(modo, desl){
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  if(modo === 'dia'){
+    d.setDate(d.getDate() + desl);
+    const b = new Date(d); b.setDate(b.getDate() + 1);
+    return [d.getTime(), b.getTime()];
+  }
+  if(modo === 'semana'){
+    d.setDate(d.getDate() - d.getDay() + 7 * desl);
+    const b = new Date(d); b.setDate(b.getDate() + 7);
+    return [d.getTime(), b.getTime()];
+  }
+  d.setDate(1);
+  d.setMonth(d.getMonth() + desl);
+  const b = new Date(d); b.setMonth(b.getMonth() + 1);
+  return [d.getTime(), b.getTime()];
+}
+/* Os dias que a janela cobre, com as bordas cortadas nela. */
+function crDias(GS, GE){
+  const out = [], d = new Date(GS);
+  d.setHours(0, 0, 0, 0);
+  while(d.getTime() < GE){
+    const a = d.getTime(), nx = new Date(d);
+    nx.setDate(nx.getDate() + 1);
+    out.push({a: Math.max(a, GS), b: Math.min(nx.getTime(), GE), dia: a, dow: new Date(a).getDay()});
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+function crEixo(GS, GE, modo, L, ds){
+  if(modo === '13h' || modo === 'dia'){
+    let ax = '';
+    for(let t = Math.ceil(GS / HOUR) * HOUR; t <= GE; t += HOUR){const h = new Date(t).getHours(); if(h % 2 === 0) ax += `<span style="left:${L(t).toFixed(2)}%">${p2(h)}h</span>`}
+    return `<div class="dm-gaxis">${ax}</div>`;
+  }
+  const hoje = crJanela('dia', 0)[0];
+  const faixa = ds.map(x => `<span class="cr-d${x.dia === hoje ? ' cr-today' : ''}" style="left:${L(x.a).toFixed(3)}%;width:${(L(x.b) - L(x.a)).toFixed(3)}%"><b>${DOW[x.dow]}</b> ${fD(x.dia)}</span>`).join('');
+  let ticks = '';
+  ds.forEach(x => [6, 12, 18].forEach(h => {
+    const dt = new Date(x.dia); dt.setHours(h, 0, 0, 0);
+    const t = dt.getTime();
+    if(t > GS && t < GE) ticks += `<span style="left:${L(t).toFixed(3)}%">${p2(h)}h</span>`;
+  }));
+  return `<div class="dm-gaxis cr-axis">${faixa}</div><div class="dm-gaxis cr-ticks">${ticks}</div>`;
+}
+function crLinha(r, L, NOWg, GS, GE, cols, we){
+  const segs = (r.segs || []).map(s => {
+    const l = L(s.a), w = L(s.b) - l;
+    if(w <= 0) return '';
+    const k = {wait: 'dm-wait', exec: 'dm-exec', pause: 'dm-pause'}[s.k] || 'dm-wait', live = r.viva && s.k !== 'wait' && num(s.b) >= NOWg - MIN;
+    return `<i class="dm-gs ${k}${live ? ' dm-live' : ''}" style="left:${l.toFixed(2)}%;width:${Math.max(0.4, w).toFixed(2)}%"></i>`;
   }).join('');
-  return `<div class="dm-gaxis">${axis}</div>${body || '<div class="dm-empty">Sem solicitações no intervalo.</div>'}<div class="dm-legend"><span><i style="background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--dm-s-new) 45%,transparent) 0 3px,transparent 3px 6px);border:1px solid var(--dm-s-new)"></i>Espera</span><span><i style="background:var(--dm-s-prog)"></i>Execução</span><span><i style="background:var(--dm-s-pause)"></i>Pausa</span><span><i style="background:var(--dm-s-late)"></i>Prazo</span><span><i style="background:var(--dm-brand)"></i>Agora</span></div>`;
+  const dl = num(r.prazo), dm = dl >= GS && dl <= GE ? `<i class="dm-gd${r.atrasada ? ' dm-late' : ''}" style="left:${L(dl).toFixed(2)}%" title="Prazo ${fT(dl)}"></i>` : '';
+  const pl = r.plano ? `<i class="cr-plan" style="left:${L(r.plano.a).toFixed(2)}%;width:${Math.max(0.3, L(r.plano.b) - L(r.plano.a)).toFixed(2)}%"></i>` : '';
+  const st = cols ? ` style="--dm-gcols:${cols}"` : '';
+  return `<div class="dm-grow" role="button" tabindex="0" data-act="open" data-id="${esc(r.id)}"><div class="dm-glab"><b>${esc(r.id)}</b>${chip(r.de)}→${chip(r.para)}${r.p ? av(r.p) : ''}<span class="dm-gt" title="${esc(r.titulo)}">${esc(r.titulo)}</span></div><div class="dm-gtrack"${st}>${we}${pl}${segs}${dm}${NOWg >= GS && NOWg <= GE ? `<i class="dm-gnow" style="left:${L(NOWg).toFixed(2)}%"></i>` : ''}</div></div>`;
+}
+function gantt(g, o){
+  const modo = (o && o.modo) || '13h';
+  if(!g || (!Array.isArray(g.linhas) && !Array.isArray(g.grupos))) return '<div class="dm-empty">Sem solicitações no intervalo.</div>';
+  const GS = num(g.ini), GE = num(g.fim), span = Math.max(1, GE - GS), L = t => Math.max(0, Math.min(100, (num(t) - GS) / span * 100));
+  const NOWg = g.agora != null ? num(g.agora) : GE - 3 * HOUR;   // na janela de hoje o fim menos 3 h dá o mesmo instante
+  const multi = modo !== '13h', ds = multi ? crDias(GS, GE) : [];
+  const cols = !multi ? 0 : modo === 'dia' ? 24 : ds.length;
+  const we = multi ? ds.filter(x => x.dow === 0 || x.dow === 6).map(x => `<i class="cr-we" style="left:${L(x.a).toFixed(3)}%;width:${(L(x.b) - L(x.a)).toFixed(3)}%"></i>`).join('') : '';
+  const ex = g.expediente, foraDe = {};
+  /* O sombreado de fora do expediente: o do setor da linha (se tem horário ou feriado próprio) ou o geral. */
+  const fora = r => {
+    if(!ex) return '';
+    const s = r.para, ivs = ex.setores && ex.setores[s] ? ex.setores[s] : ex.geral;
+    if(!foraDe[s]){
+      const vis = []; let c = GS;
+      for(const [a, b] of ivs){if(a > c) vis.push([c, a]); c = b}
+      if(c < GE) vis.push([c, GE]);
+      foraDe[s] = vis.map(([a, b]) => `<i class="cr-off" style="left:${L(a).toFixed(3)}%;width:${(L(b) - L(a)).toFixed(3)}%"></i>`).join('');
+    }
+    return foraDe[s];
+  };
+  const linha = r => crLinha(r, L, NOWg, GS, GE, cols, we + fora(r));
+  const body = Array.isArray(g.grupos)
+    ? g.grupos.map(gr => {
+      const nome = g.por === 'pessoa'
+        ? (gr.chave ? av(gr.chave) + '<b>' + esc(pname(gr.chave)) + '</b>' : '<b>Fila do setor</b>')
+        : chip(gr.chave) + '<b>' + esc(sec(gr.chave).nome) + '</b>';
+      return `<div class="cr-grp"><div class="dm-glab">${nome}<span class="dm-gt">${gr.n} ${gr.n === 1 ? 'solicitação' : 'solicitações'} · ${gr.ativas} ativa${gr.ativas === 1 ? '' : 's'}</span></div></div>` + gr.linhas.map(linha).join('');
+    }).join('')
+    : g.linhas.map(linha).join('');
+  const dentro = crEixo(GS, GE, modo, L, ds) + (body || '<div class="dm-empty">Sem solicitações no intervalo.</div>');
+  const leg = `<div class="dm-legend"><span><i style="background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--dm-s-new) 45%,transparent) 0 3px,transparent 3px 6px);border:1px solid var(--dm-s-new)"></i>Espera</span><span><i style="background:var(--dm-s-prog)"></i>Execução</span><span><i style="background:var(--dm-s-pause)"></i>Pausa</span>${multi ? '<span><i style="background:color-mix(in srgb,var(--dm-ink) 14%,transparent)"></i>Plano (criado → prazo)</span>' : ''}<span><i style="background:var(--dm-s-late)"></i>Prazo</span><span><i style="background:var(--dm-brand)"></i>Agora</span>${ex ? '<span><i style="background:color-mix(in srgb,var(--dm-muted) 22%,transparent)"></i>Fora do horário de serviço</span>' : ''}</div>`;
+  return (multi ? `<div class="cr-scroll"><div class="cr-in">${dentro}</div></div>` : dentro) + leg;
+}
+const CR_MODOS = [['13h', '13 h'], ['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês']];
+function crTitulo(){
+  const c = D.cr;
+  if(c.modo === '13h') return 'Linha do tempo (últimas 10h + próximas 3h)';
+  const [de, ate] = crJanela(c.modo, c.desl);
+  return c.modo === 'dia' ? 'Cronograma · ' + fD(de) : 'Cronograma · ' + fD(de) + ' a ' + fD(ate - 1);
+}
+function crTools(){
+  const c = D.cr;
+  const janela = `<div class="dm-seg" role="group" aria-label="Linha do tempo">${CR_MODOS.map(([v, l]) => `<button type="button" data-act="crwin" data-v="${v}" aria-pressed="${c.modo === v}">${l}</button>`).join('')}</div>`;
+  if(c.modo === '13h') return `<div class="cr-tools">${janela}</div>`;
+  const por = `<div class="dm-seg" role="group" aria-label="Agrupar">${[['setor', 'Por setor'], ['pessoa', 'Por pessoa']].map(([v, l]) => `<button type="button" data-act="crby" data-v="${v}" aria-pressed="${c.por === v}">${l}</button>`).join('')}</div>`;
+  const nav = `<div class="cal-nav"><button type="button" class="dm-btn dm-sm" data-act="crnav" data-v="-1" aria-label="Anterior">‹</button><button type="button" class="dm-btn dm-sm" data-act="crnav" data-v="0">${c.modo === 'dia' ? 'Hoje' : c.modo === 'semana' ? 'Esta semana' : 'Este mês'}</button><button type="button" class="dm-btn dm-sm" data-act="crnav" data-v="1" aria-label="Seguinte">›</button></div>`;
+  return `<div class="cr-tools">${janela}${por}${nav}</div>`;
+}
+function crCorpo(c){
+  const cr = D.cr;
+  if(cr.modo === '13h') return gantt(c.gantt, {modo: '13h'});
+  if(!cr.dados || cr.chave !== cr.modo + '|' + cr.por + '|' + cr.desl) return '<div class="dm-loading">Carregando o cronograma…</div>';
+  const aviso = cr.dados.cortado ? `<div class="dm-note">Muitas solicitações nesta janela: mostrando as ${CR_TETO_TXT} mais urgentes. Escolha uma janela menor para ver o resto.</div>` : '';
+  return gantt(cr.dados, {modo: cr.modo}) + aviso;
+}
+const CR_TETO_TXT = '120';
+async function loadCronograma(quiet){
+  const c = D.cr, chave = c.modo + '|' + c.por + '|' + c.desl;
+  if(c.modo === '13h') return;
+  const [de, ate] = crJanela(c.modo, c.desl);
+  const r = await call('cronograma', {de, ate, por: c.por}, {quiet, notake: true});
+  if(r && Array.isArray(r.grupos) && chave === c.modo + '|' + c.por + '|' + c.desl){c.dados = r; c.chave = chave}
+  if(isAdm() && D.tab === 'crono' && !busyUI()) renderView();
 }
 function vCrono(){
   const seg = `<div class="dm-filters"><h3 class="dm-h3">Cronoanálise das solicitações</h3><span class="dm-spacer"></span><div class="dm-seg" role="group" aria-label="Período">${[[1, 'Hoje'], [7, '7 dias'], [30, '30 dias']].map(([v, l]) => `<button type="button" data-act="period" data-v="${v}" aria-pressed="${D.period === v}">${l}</button>`).join('')}</div></div>`;
   const c = D.crono;
   if(!c || D.cronoP !== D.period) return seg + '<div class="dm-loading">Carregando a cronoanálise…</div>';
+  const foraAviso = hsAvisoFora();
   const k = c.kpis || {}, ab = num(k.abertas), cc = num(k.concluidas);
   const ck = [['📨', 'Solicitações', ab, 'abertas no período'], ['✅', 'Concluídas', cc, 'de ' + ab + ' abertas'], ['🎯', 'Cumprimento do prazo', k.pct_prazo == null ? '—' : num(k.pct_prazo) + '%', num(k.no_prazo) + ' de ' + cc + ' no prazo'],
     ['⏳', 'Espera média', dur(k.espera), 'até alguém iniciar'], ['⚙️', 'Execução média', dur(k.execucao), 'estimado ' + dur(k.estimado)], ['⏸', 'Tempo em pausa', dur(k.pausado), 'média por solicitação']];
@@ -513,18 +957,109 @@ function vCrono(){
   if(rl.length) ins.push(['📌 Motivo mais comum', esc(rl[0][0]) + ': ' + rl[0][1] + ' solicitações (' + Math.round(rl[0][1] / rtot * 100) + '%).']);
   const rk = (c.ranking || []).map(x => ({p: x.p, n: num(x.n), sla: x.sla == null ? null : Math.round(num(x.sla))})), rkMax = rk.length ? Math.max(1, ...rk.map(x => x.n)) : 1;
   let cum = 0;
-  return seg + `<div class="dm-ckpis">${ck.map(([i, l, v, s]) => `<div class="dm-ck"><span>${i} ${l}</span><b>${esc(v)}</b><small>${esc(s)}</small></div>`).join('')}</div>
+  return seg + foraAviso + `<div class="dm-ckpis">${ck.map(([i, l, v, s]) => `<div class="dm-ck"><span>${i} ${l}</span><b>${esc(v)}</b><small>${esc(s)}</small></div>`).join('')}</div>
    ${ins.length ? `<div class="dm-insights">${ins.map(([t, d]) => `<div class="dm-ins"><b>${t}</b>${d}</div>`).join('')}</div>` : ''}
    <div class="dm-panel"><div class="dm-ph"><h3>Tempo por setor responsável</h3><span class="dm-s">Espera + execução + pausas × tempo estimado (traço preto)</span></div>
     <div class="dm-chead"><span>Setor</span><span>Concl.</span><span>Espera</span><span>Execução</span><span>Estimado</span><span>No prazo</span><span>Distribuição do tempo</span></div>
     ${rows.map(x => `<div class="dm-crow"><div class="dm-sn">${chip(x.s)}<span>${esc(sec(x.s).nome)}</span></div><div>${x.n}</div><div>${dur(x.w)}</div><div>${dur(x.e)}</div><div>${dur(x.es)}</div><div class="${slaC(x.sla)}">${x.sla == null ? '—' : x.sla + '%'}</div>
       <div class="dm-cbar"><div class="dm-stack"><i class="dm-w" style="width:${(x.w / scale * 100).toFixed(2)}%"></i><i class="dm-e" style="width:${(x.e / scale * 100).toFixed(2)}%"></i><i class="dm-p" style="width:${(x.p / scale * 100).toFixed(2)}%"></i><span class="dm-est" style="left:${(x.es / scale * 100).toFixed(2)}%"></span></div></div></div>`).join('') || '<div class="dm-empty">Sem solicitações concluídas neste período.</div>'}
     <div class="dm-legend"><span><i style="background:var(--dm-s-new)"></i>Espera até iniciar</span><span><i style="background:var(--dm-s-prog)"></i>Execução</span><span><i style="background:var(--dm-s-pause)"></i>Pausas</span><span><i style="background:var(--dm-ink)"></i>Tempo estimado</span></div></div>
-   <div class="dm-panel"><div class="dm-ph"><h3>Linha do tempo (últimas 10h + próximas 3h)</h3><span class="dm-s">Clique em uma linha para abrir a solicitação</span></div>${gantt(c.gantt)}</div>
+   <div class="dm-panel"><div class="dm-ph"><h3>${crTitulo()}</h3><span class="dm-s">Clique em uma linha para abrir a solicitação</span></div>${crTools()}${crCorpo(c)}</div>
    <div class="dm-grid2" style="grid-template-columns:1fr 1fr">
     <div class="dm-panel"><div class="dm-ph"><h3>Motivos mais frequentes</h3></div>${rl.map(([m, n]) => {cum += n; return `<div class="dm-par"><span class="dm-pl" title="${esc(m)}">${esc(m)}</span><div class="dm-pbar"><span style="width:${(n / rmax * 100).toFixed(1)}%"></span></div><b>${n}</b><small>${Math.round(cum / rtot * 100)}%</small></div>`}).join('') || '<div class="dm-empty">Sem dados.</div>'}<div class="dm-note">A coluna da direita mostra o percentual acumulado (Pareto).</div></div>
     <div class="dm-panel"><div class="dm-ph"><h3>Ranking de responsáveis</h3></div>${rk.map((x, i) => `<div class="dm-rk"><b>${i + 1}º</b>${av(x.p)}<div class="dm-rn"><span>${esc(pname(x.p))}</span>${per(x.p) ? chip(per(x.p).setor) : ''}</div><div class="dm-barc"><div class="dm-pbar dm-pg"><span style="width:${(x.n / rkMax * 100).toFixed(1)}%"></span></div></div><b class="${slaC(x.sla)}">${x.sla == null ? '—' : x.sla + '%'}</b></div>`).join('') || '<div class="dm-empty">Sem dados.</div>'}<div class="dm-note">Concluídas no período e % entregue dentro do prazo.</div></div>
    </div>`;
+}
+
+/* ---------- ADM: expediente (horário de serviço) ----------
+   O formulário edita uma cópia (D.hs.cfg) da agenda da vista; Salvar manda a cópia inteira. O servidor confere
+   tudo de novo e só uma versão igual à vigente é aceita (outro aparelho pode ter salvo no meio). */
+const HS_DIAS = [[1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb'], [7, 'Dom']];
+const hsClone = o => JSON.parse(JSON.stringify(o));
+const hsSemV = c => {const o = hsClone(c); delete o.v; return JSON.stringify(o)};
+const hsSujo = () => !!D.hs && hsSemV(D.hs.cfg) !== D.hs.base;   // contra o que o formulário recebeu, não contra a vista de agora
+function hsIni(){
+  const a = D.v && D.v.agenda ? D.v.agenda : null;
+  if(!a) return false;
+  if(!D.hs || ((!hsSujo() || hsSemV(D.hs.cfg) === hsSemV(a)) && D.hs.cfg.v !== a.v)){   // sem alteração minha, ou outro aparelho gravou o mesmo que eu editei
+    const e = (D.hs && D.hs.escopo) || D.hsEscopo || '';
+    D.hsEscopo = '';
+    D.hs = {cfg: hsClone(a), base: hsSemV(a), escopo: e && a.padrao && setores().some(x => x.id === e && x.ativo) ? e : ''};
+  }
+  return true;
+}
+/* A grade em edição: a do setor escolhido (se tem a própria) ou a padrão. */
+const hsAlvo = () => {const h = D.hs; return h.escopo && h.cfg.setores[h.escopo] ? h.cfg.setores[h.escopo] : h.cfg.padrao};
+function vHours(){
+  if(!hsIni()) return '<div class="dm-loading">Carregando…</div>';
+  const h = D.hs, c = h.cfg, esc_ = h.escopo, propria = !!(esc_ && c.setores[esc_]), alvo = hsAlvo(), usaPadrao = esc_ && !propria;
+  const escopos = [['', 'Horário padrão da fábrica']].concat(setores().filter(s => s.ativo).map(s => [s.id, 'Setor ' + s.id + ' · ' + s.nome]));
+  const turnos = alvo.turnos.map((t, i) => `<div class="hs-turno"><label>Das <input type="time" id="hs-ta-${i}" value="${esc(t[0])}" aria-label="Início do turno ${i + 1}"></label><label>às <input type="time" id="hs-tb-${i}" value="${esc(t[1])}" aria-label="Fim do turno ${i + 1}"></label><button type="button" class="dm-btn dm-sm" data-act="hs-del" data-v="${i}" aria-label="Remover turno ${i + 1}">✕</button></div>`).join('');
+  const grade = usaPadrao ? '<p class="dm-note">Este setor usa o horário padrão da fábrica. Marque a opção acima para dar um horário só dele.</p>'
+    : `<div class="hs-dias" role="group" aria-label="Dias da semana">${HS_DIAS.map(([n, l]) => `<button type="button" class="dm-opt" data-act="hs-dia" data-v="${n}" aria-pressed="${alvo.dias.includes(n)}">${l}</button>`).join('')}</div>
+     <div class="hs-turnos">${turnos || '<p class="dm-note">Nenhum turno: não há trabalho nestes dias.</p>'}</div>
+     <button type="button" class="dm-btn dm-sm" data-act="hs-add">＋ Turno</button>
+     <p class="dm-note">Um turno que termina antes de começar (ex.: 22:00 às 06:00) atravessa a meia-noite e pertence ao dia em que começa.</p>`;
+  const fer = c.feriados.map((f, i) => `<div class="hs-fer"><input type="date" id="hs-fd-${i}" value="${esc(f.data)}" aria-label="Data do feriado ${i + 1}"><input type="text" id="hs-fn-${i}" value="${esc(f.nome)}" maxlength="60" placeholder="Nome (ex.: Natal)" aria-label="Nome do feriado ${i + 1}"><select id="hs-fs-${i}" aria-label="Setor do feriado ${i + 1}">${f.setores.length > 1 ? `<option value="__varios" selected>${esc(f.setores.join(', '))}</option>` : ''}${opt('', 'Todos os setores', f.setores.length > 1 ? '__varios' : f.setores[0] || '')}${secOpts(f.setores.length > 1 ? '' : f.setores[0] || '', true)}</select><button type="button" class="dm-btn dm-sm" data-act="hs-fdel" data-v="${i}" aria-label="Remover feriado ${i + 1}">✕</button></div>`).join('');
+  const sujo = hsSujo();
+  return `<div class="dm-panel hs-box"><div class="dm-ph"><h3>Horário de serviço</h3><span class="dm-s">Versão ${num(c.v)}${sujo ? ' · alterações não salvas' : ''}</span></div>
+   <label class="hs-on"><input type="checkbox" id="hs-ativa"${c.ativa ? ' checked' : ''}> <b>Contar o tempo só em horário de serviço</b></label>
+   <p class="dm-note">Ligado, o prazo, a espera, a execução, as pausas e os avisos das solicitações <b>criadas daqui para frente</b> só contam dentro dos turnos, e não contam em dias de folga nem em feriados. As solicitações já abertas e as antigas seguem como estavam. Desligado, tudo conta em tempo corrido.</p>
+   <div class="dm-fld"><span class="dm-lbl">Horário de</span><select id="hs-escopo" aria-label="Horário de">${escopos.map(([v, l]) => opt(v, l, esc_)).join('')}</select></div>
+   ${esc_ ? `<label class="hs-on"><input type="checkbox" id="hs-propria"${propria ? ' checked' : ''}> Este setor tem horário próprio (dias e turnos diferentes do padrão)</label>` : ''}
+   ${grade}</div>
+   <div class="dm-panel hs-box"><div class="dm-ph"><h3>Feriados e dias de parada</h3><span class="dm-s">Não há trabalho nesses dias, para todos os setores ou só para um</span></div>
+   <div class="hs-fers">${fer || '<p class="dm-note">Nenhum feriado cadastrado.</p>'}</div>
+   <button type="button" class="dm-btn dm-sm" data-act="hs-fadd">＋ Feriado</button></div>
+   <div class="hs-bar"><button type="button" class="dm-btn dm-primary" data-act="hs-save"${sujo ? '' : ' disabled'}>Salvar horário</button><button type="button" class="dm-btn" data-act="hs-undo"${sujo ? '' : ' disabled'}>Descartar alterações</button></div>`;
+}
+/* Digitar em hora, data e nome só grava no formulário: redesenhar a cada tecla tiraria o foco. */
+function hsInput(id, v){
+  const h = D.hs; if(!h) return;
+  let m;
+  if((m = /^hs-t([ab])-(\d+)$/.exec(id))){const t = hsAlvo().turnos[+m[2]]; if(t) t[m[1] === 'a' ? 0 : 1] = v}
+  else if((m = /^hs-f([dns])-(\d+)$/.exec(id))){
+    const f = h.cfg.feriados[+m[2]]; if(!f) return;
+    if(m[1] === 'd') f.data = v; else if(m[1] === 'n') f.nome = v; else if(v !== '__varios') f.setores = v ? [v] : [];
+  }
+  else return;
+  const salvar = document.querySelector('[data-act=hs-save]'), desfazer = document.querySelector('[data-act=hs-undo]');
+  if(salvar) salvar.disabled = !hsSujo();
+  if(desfazer) desfazer.disabled = !hsSujo();
+}
+function hsMuda(a, d){
+  const h = D.hs; if(!h) return;
+  const alvo = hsAlvo();
+  if(a === 'hs-dia'){const n = num(d.v), i = alvo.dias.indexOf(n); if(i < 0) alvo.dias.push(n); else alvo.dias.splice(i, 1); alvo.dias.sort((x, y) => x - y)}
+  else if(a === 'hs-add') alvo.turnos.push(alvo.turnos.length ? [alvo.turnos[alvo.turnos.length - 1][1], alvo.turnos[alvo.turnos.length - 1][1]] : ['07:00', '17:00']);
+  else if(a === 'hs-del') alvo.turnos.splice(num(d.v), 1);
+  else if(a === 'hs-fadd') h.cfg.feriados.push({data: '', nome: '', setores: []});
+  else if(a === 'hs-fdel') h.cfg.feriados.splice(num(d.v), 1);
+  else if(a === 'hs-undo'){D.hsEscopo = h.escopo; D.hs = null}
+  renderView();
+}
+function hsChange(id, el){
+  const h = D.hs; if(!h) return;
+  if(/^hs-(t[ab]|f[dns])-\d+$/.test(id)){hsInput(id, el.value); return}   // o seletor de setor do feriado e a hora, quando o aparelho só avisa no fim
+  if(id === 'hs-ativa') h.cfg.ativa = el.checked;
+  else if(id === 'hs-escopo') h.escopo = el.value;
+  else if(id === 'hs-propria'){if(el.checked) h.cfg.setores[h.escopo] = hsClone(h.cfg.padrao); else delete h.cfg.setores[h.escopo]}
+  else return;
+  renderView();
+}
+async function hsSalva(el){
+  const h = D.hs; if(!h) return;
+  const cfg = hsClone(h.cfg);
+  cfg.feriados = cfg.feriados.filter(f => f.data || f.nome.trim());   // linha em branco que sobrou não é feriado
+  const r = await run(el, 'agenda/salvar', {agenda: cfg}, 'Horário de serviço salvo.');
+  if(r){D.hsEscopo = h.escopo; D.hs = null}
+  renderView();
+}
+/* No Cronoanálise: avisa quando as contagens estão paradas por causa do horário. */
+function hsAvisoFora(){
+  const a = D.v && D.v.agenda;
+  if(!a || !a.ativa || hsAberto(hsGrade(a, null), now())) return '';
+  return '<div class="dm-note hs-fora">⏸ Fora do horário de serviço: os prazos e as contagens estão parados até a próxima abertura.</div>';
 }
 
 /* ---------- ADM: administração ---------- */
@@ -538,11 +1073,12 @@ function userStats(pid){
 }
 const ativoPill = on => on ? '<span class="dm-pill" data-st="prog">Ativo</span>' : '<span class="dm-pill" data-st="canc">Inativo</span>';
 function vAdmin(){
-  const sub = D.admSub, users = sub === 'users', u = D.v.anexos_uso;
-  const head = `<div class="dm-filters"><div class="dm-seg" role="group" aria-label="Administração"><button type="button" data-act="admsub" data-v="sectors" aria-pressed="${!users}">Setores</button><button type="button" data-act="admsub" data-v="users" aria-pressed="${users}">Usuários</button></div>
+  const sub = D.admSub, users = sub === 'users', hours = sub === 'hours', u = D.v.anexos_uso;
+  const head = `<div class="dm-filters"><div class="dm-seg" role="group" aria-label="Administração"><button type="button" data-act="admsub" data-v="sectors" aria-pressed="${!users && !hours}">Setores</button><button type="button" data-act="admsub" data-v="users" aria-pressed="${users}">Usuários</button><button type="button" data-act="admsub" data-v="hours" aria-pressed="${hours}">Expediente</button></div>
    ${users ? `<input type="search" id="dm-uq" placeholder="Buscar usuário ou matrícula" aria-label="Buscar usuário" value="${esc(D.uq)}"><select id="dm-uSec" aria-label="Setor">${opt('', 'Todos os setores', D.uSec)}${secOpts(D.uSec, true)}</select><select id="dm-uSt" aria-label="Status">${[['', 'Todos os status'], ['on', 'Ativos'], ['off', 'Inativos']].map(([v, t]) => opt(v, t, D.uSt)).join('')}</select>` : ''}
-   <span class="dm-spacer"></span><span class="dm-count">${users ? '' : setores().length + ' setores · ' + pessoas().filter(p => p.ativo).length + ' usuários ativos'}${u ? ' · anexos ' + fBytes(u.bytes) + ' de ' + fBytes(u.cota) : ''}</span>
-   <button type="button" class="dm-btn" data-act="newuser">＋ Novo usuário</button>${users ? '' : '<button type="button" class="dm-btn dm-primary" data-act="newsector">＋ Novo setor</button>'}</div>`;
+   <span class="dm-spacer"></span><span class="dm-count">${users || hours ? '' : setores().length + ' setores · ' + pessoas().filter(p => p.ativo).length + ' usuários ativos'}${u ? ' · anexos ' + fBytes(u.bytes) + ' de ' + fBytes(u.cota) : ''}</span>
+   ${hours ? '' : '<button type="button" class="dm-btn" data-act="newuser">＋ Novo usuário</button>'}${users || hours ? '' : '<button type="button" class="dm-btn dm-primary" data-act="newsector">＋ Novo setor</button>'}</div>`;
+  if(hours) return head + vHours();
   if(!users) return head + `<div class="dm-sgrid">${setores().map(s => {
     const st = sectorStats(s.id), us = usersOf(s.id).filter(p => p.ativo);
     return `<div class="dm-scard${s.ativo ? '' : ' dm-off'}" style="--dm-sc:${col(s.cor)}">
@@ -652,7 +1188,7 @@ function renderDrawer(){
    <div class="dm-secx">Descrição</div><div class="dm-desc">${esc(r.desc || 'Sem descrição adicional.')}</div>
    <div class="dm-secx">Anexos</div><div class="dm-files">${r.anexos.map(a => `<span class="dm-file"><button type="button" class="dm-fo" data-act="aopen" data-aid="${esc(a.id)}" title="${esc(a.nome)} · enviado por ${esc(a.por)}">${a.tipo === 'pdf' ? '📄' : '🖼️'} ${esc(a.nome)} · ${fBytes(a.bytes)}</button>${canDelAttach(r, a) ? `<button type="button" class="dm-fx" data-act="adel" data-id="${id}" data-aid="${esc(a.id)}" aria-label="Remover anexo">✕</button>` : ''}</span>`).join('')}${!r.anexos.length ? '<span class="dm-note">Nenhum anexo.</span>' : ''}${canAttach(r) ? `<button type="button" class="dm-btn dm-sm" data-act="aadd" data-id="${id}">＋ Adicionar foto/arquivo</button>` : ''}</div>
    ${r.pausas.length ? `<div class="dm-secx">Pausas registradas</div>${r.pausas.map(p => `<div class="dm-pcard"><b>${esc(p.motivo)}</b><div class="dm-note" style="margin:2px 0 0">${fT(p.ini)} → ${p.fim ? fT(p.fim) + ' (' + dur((num(p.fim) - num(p.ini)) / MIN) + ')' : 'em andamento'} · por ${esc(p.por)}${p.obs ? ' · ' + esc(p.obs) : ''}</div></div>`).join('')}` : ''}
-   <div class="dm-secx">Histórico</div><ul class="dm-tl">${logs.map(e => `<li data-ev="${esc(e.ev)}"><i></i><b>${esc(EVL[e.ev] || e.ev)}</b><time>${fDT(e.t)}</time><small>${esc(e.quem)}${e.nota ? ' · ' + esc(e.nota) : ''}</small></li>`).join('')}</ul>
+   <div class="dm-secx">Histórico</div><ul class="dm-tl">${logs.map(e => `<li data-ev="${esc(e.ev)}"><i></i><b>${esc(e.rotulo || EVL[e.ev] || e.ev)}</b><time>${fDT(e.t)}</time><small>${esc(e.quem)}${e.nota ? ' · ' + esc(e.nota) : ''}</small></li>`).join('')}</ul>
    <div class="dm-secx">Comentários</div><div class="dm-cmts">${r.comentarios.map(c => `<div class="dm-cmt"><small>${esc(c.quem)} · ${fDT(c.t)}</small>${esc(c.texto)}</div>`).join('') || '<div class="dm-note">Nenhum comentário ainda.</div>'}</div>
    ${canComment(r) ? `<div class="dm-cmtf"><input type="text" id="dm-cmt" maxlength="1000" placeholder="Escreva um comentário" aria-label="Comentário"><button type="button" class="dm-btn dm-primary" data-act="comment" data-id="${id}">Enviar</button></div>` : ''}`;
   const ci2 = $('dm-cmt');
@@ -675,18 +1211,44 @@ function closePanels(){
   $('dm-drawer').classList.remove('dm-on'); $('dm-notif').classList.remove('dm-on'); $('dm-scrim').classList.remove('dm-on');
   if(had && D.dirty && !modalOn()) render();
 }
+/* gaveta do sino (mockup 02-central-avisos): filtros, grupos por período e por demanda, ação direta */
+const avUrg = n => n.tipo === 'urg' || n.tipo === 'late' || (byId(n.dem) || {}).prio === 'urg';
+function periodo(t){
+  const agora = now();
+  return agora - t < 15 * MIN ? 'Agora' : sameDay(t, agora) ? 'Hoje' : sameDay(t, agora - DAY) ? 'Ontem' : 'Antes';
+}
+function grupos(lista){   // [{per, dem, notas}] na ordem das notas (mais novas primeiro)
+  const out = [];
+  for(const n of lista){
+    const per = periodo(num(n.t));
+    let g = out.find(x => x.per === per && x.dem === n.dem);
+    if(!g){g = {per, dem: n.dem, notas: []}; out.push(g)}
+    g.notas.push(n);
+  }
+  return out;
+}
+function notifCard(g){
+  const n0 = g.notas[0], r = byId(g.dem), t = NT[n0.tipo] || ['🔔', 'Aviso'], resto = g.notas.slice(1);
+  const nova = g.notas.some(n => !n.lida), fala = n => n.texto ? `<span>· ${n.tipo === 'comment' ? '“' + esc(n.texto) + '”' : `<b>${n.tipo === 'pause' ? 'Motivo:' : 'Obs.:'}</b> ${esc(n.texto)}`}</span>` : '';
+  const aceita = !isAdm() && !D.imp && r.status === 'new' && r.para.s === meSec();
+  return `<div class="dm-pcard${nova ? ' dm-new' : ''}" data-grupo="${esc(g.dem)}"><div class="dm-nfh"><b>${t[0]} ${t[1]}${g.notas.length > 1 ? `<span class="dm-nfcnt">${g.notas.length}</span>` : ''}</b><span class="dm-note" style="margin:0">${g.per === 'Agora' || g.per === 'Hoje' ? fT(n0.t) : fDT(n0.t)}</span></div>
+   <div style="margin:4px 0;font-weight:600">${esc(r.id)} · ${esc(r.titulo)}</div>
+   <div class="dm-al-m">${chip(r.de.s)}→${chip(r.para.s)}<span>${esc(pname(r.para.p))}</span>${fala(n0)}${n0.quem ? `<span>· por ${esc(n0.quem)}</span>` : ''}</div>
+   ${resto.length ? `<details class="dm-nfmais"><summary>Mais ${resto.length} ${resto.length === 1 ? 'aviso' : 'avisos'} desta demanda</summary>${resto.map(n => `<div class="dm-note">${fT(n.t)} · ${(NT[n.tipo] || ['🔔', 'Aviso']).join(' ')}${n.quem ? ' · ' + esc(n.quem) : ''}${n.texto ? ': ' + esc(n.texto) : ''}</div>`).join('')}</details>` : ''}
+   <div class="dm-acts2" style="margin-top:8px">${aceita ? `<button type="button" class="dm-btn dm-sm dm-go" data-act="accept" data-id="${esc(r.id)}">▶ Aceitar e iniciar</button>` : ''}<button type="button" class="dm-btn dm-sm dm-primary" data-act="noteopen" data-id="${esc(r.id)}">Ver solicitação</button></div></div>`;
+}
 function renderNotif(){
-  const list = (D.v ? D.v.notas : []).slice(0, 40), un = list.filter(n => !n.lida).length;
-  $('dm-notif').innerHTML = `<button type="button" class="dm-btn dm-x" data-act="close" aria-label="Fechar">✕</button><h2>Notificações</h2><div class="dm-hsub">${un} não lidas</div>
-   <div class="dm-acts2"><button type="button" class="dm-btn dm-sm" data-act="noteall"${un ? '' : ' disabled'}>Marcar todas como lidas</button></div>
-   ${list.map(n => {
-     const r = byId(n.dem), t = NT[n.tipo] || ['🔔', 'Aviso'];
-     if(!r) return '';
-     return `<div class="dm-pcard${n.lida ? '' : ' dm-new'}"><div style="display:flex;justify-content:space-between;gap:8px"><b>${t[0]} ${t[1]}</b><span class="dm-note" style="margin:0">${fDT(n.t)}</span></div>
-      <div style="margin:4px 0;font-weight:600">${esc(r.id)} · ${esc(r.titulo)}</div>
-      <div class="dm-al-m">${chip(r.de.s)}→${chip(r.para.s)}<span>${esc(pname(r.para.p))}</span>${n.texto ? `<span>· <b>${n.tipo === 'pause' ? 'Motivo:' : 'Obs.:'}</b> ${esc(n.texto)}</span>` : ''}${n.quem ? `<span>· por ${esc(n.quem)}</span>` : ''}</div>
-      <div class="dm-acts2" style="margin-top:8px"><button type="button" class="dm-btn dm-sm dm-primary" data-act="noteopen" data-id="${esc(r.id)}" data-n="${esc(n.id)}">Ver solicitação</button></div></div>`;
-   }).join('') || '<div class="dm-empty" style="margin-top:14px">Nenhuma notificação.</div>'}`;
+  const todas = D.v ? D.v.notas : [], un = todas.filter(n => !n.lida).length, f = D.nf || 'todos';
+  const desde = D.nfAntigos ? -Infinity : now() - 7 * DAY;
+  const lista = todas.filter(n => num(n.t) >= desde && byId(n.dem) && (f === 'nao' ? !n.lida : f === 'urg' ? avUrg(n) : true));
+  const gs = grupos(lista), pers = [...new Set(gs.map(g => g.per))];
+  const quem = isAdm() ? '' : ` · só os seus e os da fila do ${esc((sec(meSec()) || {}).nome || 'setor')}`;
+  const seg = [['todos', 'Todos'], ['nao', 'Não lidos'], ['urg', 'Urgentes']].map(([k, l]) => `<button type="button" data-act="nf" data-v="${k}" aria-pressed="${f === k}">${l}</button>`).join('');
+  $('dm-notif').innerHTML = `<button type="button" class="dm-btn dm-x" data-act="close" aria-label="Fechar">✕</button><h2>Avisos</h2><div class="dm-hsub" id="dm-nf-sub">${un} ${un === 1 ? 'não lido' : 'não lidos'}${quem}</div>
+   <div class="dm-nfbar"><div class="dm-seg" role="group" aria-label="Filtro dos avisos">${seg}</div><button type="button" class="dm-btn dm-sm" data-act="noteall"${un ? '' : ' disabled'}>✓ Marcar todos como lidos</button>${D.imp ? '' : '<button type="button" class="dm-btn dm-sm" data-act="prefs">⚙ Meus avisos</button>'}</div>
+   ${pers.map(p => `<div class="dm-secx">${p}</div>${gs.filter(g => g.per === p).map(notifCard).join('')}`).join('')
+     || `<div class="dm-empty" style="margin-top:14px">${f === 'todos' ? 'Nenhum aviso.' : f === 'nao' ? 'Nada novo.' : 'Nenhum aviso urgente.'}</div>`}
+   ${D.nfAntigos ? '' : '<p class="dm-note">Mostrando os últimos 7 dias · <button type="button" class="dm-btn dm-sm" data-act="nfantigos">ver mais antigos</button></p>'}`;
 }
 function openNotif(){
   if(!D.role) return;
@@ -695,20 +1257,103 @@ function openNotif(){
   $('dm-notif').classList.add('dm-on'); $('dm-scrim').classList.add('dm-on');
 }
 
+/* ---------- "Meus avisos" (mockup 02-preferencias-avisos): o que avisa, como avisa e quando fica em silêncio ---------- */
+const PF_EV = [['new', '📥', 'Demanda nova para mim', 'Quando alguém escolhe você como responsável'], ['fila', '🗂️', 'Demanda nova na fila do setor', 'Sem responsável: qualquer um do setor pode pegar'],
+  ['accepted', '▶', 'O que eu pedi foi aceito', 'Demandas que você enviou'], ['pause', '⏸', 'O que eu pedi foi pausado', ''], ['done', '✅', 'O que eu pedi foi concluído', ''],
+  ['nudge', '🔔', 'Cobrança', 'Alguém cobrou andamento de uma demanda'], ['late', '⏰', 'Prazo estourado', ''], ['comment', '💬', 'Comentário do outro lado', ''], ['canc', '✕', 'Demanda cancelada', '']];
+const TURNOS = [['A', '06:00', '14:00'], ['B', '14:00', '22:00'], ['C', '22:00', '06:00']];   // o silêncio é o que fica fora do turno
+const sw = (id, on, titulo, sub) => `<label class="dm-cfgsw dm-pfrow"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><i aria-hidden="true"></i><span><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
+async function openPrefs(){
+  if(!D.role || D.imp || !root) return;
+  closePanels();
+  await loadPrefs();
+  D.mod = {kind: 'prefs'};
+  openModal(prefsHtml(prefsAv(), aparelho()));
+}
+function prefsHtml(p, ap){
+  const fila = 'Demanda nova na fila do ' + esc((sec(meSec()) || {}).nome || 'setor');
+  const evs = PF_EV.filter(([k]) => !(k === 'fila' && isAdm()));   // o Escritório não tem fila
+  const turno = TURNOS.find(([, a, b]) => p.silencio.ini === b && p.silencio.fim === a);
+  const ag = num(p.agrupar_min);
+  return `<h2>Meus avisos</h2><p class="dm-note" style="margin-top:0">${esc(isAdm() ? 'Escritório' : myName() + ' · ' + sec(meSec()).nome)}</p>
+   <div class="dm-secx">Neste aparelho</div>
+   <div class="dm-avst"><span aria-hidden="true">🟢</span><span><b>Avisos com o app aberto: ativos</b><small>Banner, som, vibração e contador na aba.</small></span></div>
+   <div class="dm-avst"><span aria-hidden="true">🔒</span><span><b>Avisos com o app fechado: disponível só com HTTPS</b><small>Este endereço é ${esc(location.origin)}.</small></span></div>
+   ${noPc() ? `${sw('dm-pf-sis', ap.sistema, '🖥️ Aviso do Windows neste computador', sisOk() ? ({granted: 'Com a aba escondida, mostra o título da demanda. Permitido pelo navegador.', denied: 'O navegador bloqueou: libere em Configurações do site, no cadeado da barra de endereço.', default: 'Com a aba escondida, mostra o título da demanda. O navegador pergunta ao salvar.'}[sisPerm()] || '') : 'Este navegador não tem aviso do sistema.')}
+   ${sw('dm-pf-tela', ap.tela, '💡 Manter a tela acesa', navigator.wakeLock ? 'Enquanto a página estiver à vista.' : 'Este navegador não deixa manter a tela acesa.')}` : `<div class="dm-avst"><span aria-hidden="true">🖥️</span><span><b>Aviso do Windows e tela acesa</b><small>Disponíveis só no computador principal (endereço 127.0.0.1).</small></span></div>`}
+   <div class="dm-secx">O que me avisa</div><p class="dm-note" style="margin-top:0">Vale em qualquer aparelho em que você entrar. Desligado, o aviso fica só no sino.</p>
+   ${evs.map(([k, ic, l, s]) => sw('dm-pf-ev-' + k, p.eventos[k] !== false, ic + ' ' + (k === 'fila' ? fila : l), s)).join('')}
+   <div class="dm-secx">Como me avisa</div><p class="dm-note" style="margin-top:0">Só neste aparelho: o tablet do chão pode tocar e o seu celular não.</p>
+   <div class="dm-cfglinha"><label for="dm-pf-som">🔊 Som</label><select id="dm-pf-som">${[['curto', 'Curto (bipe duplo)'], ['sino', 'Sino'], ['desligado', 'Desligado']].map(([v, l]) => `<option value="${v}"${ap.som === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button type="button" class="dm-btn dm-sm" data-act="pf-teste">▶ Testar</button></div>
+   <p class="dm-note">Toca depois do primeiro toque na tela (regra do navegador).</p>
+   ${sw('dm-pf-vib', ap.vibrar, '📳 Vibração', 'Android. iPhone não vibra pelo navegador.')}
+   ${sw('dm-pf-jun', ap.juntar && ag > 0, '🧺 Juntar avisos da mesma demanda', ag ? `Dentro de ${ag} min, toca uma vez só` : 'A central está configurada para não juntar.')}
+   <div class="dm-secx">Horário de silêncio</div><p class="dm-note" style="margin-top:0">Fora do seu turno nada toca nem vibra. O sino continua contando.</p>
+   ${sw('dm-pf-sil', p.silencio.ligado, '🌙 Silêncio ligado', '')}
+   <div class="dm-cfglinha"><label for="dm-pf-ini">das</label><input type="time" id="dm-pf-ini" value="${esc(p.silencio.ini)}"><label for="dm-pf-fim">às</label><input type="time" id="dm-pf-fim" value="${esc(p.silencio.fim)}"></div>
+   <div class="dm-seg" role="group" aria-label="Preencher pelo turno">${TURNOS.map(([t, a, b]) => `<button type="button" data-act="pf-turno" data-v="${t}" aria-pressed="${turno && turno[0] === t ? 'true' : 'false'}">Turno ${t} ${a.slice(0, 2)}–${b.slice(0, 2)}</button>`).join('')}</div>
+   <p class="dm-note">O programa ainda não tem turnos: os botões só preenchem o silêncio com o horário fora do turno.</p>
+   ${sw('dm-pf-urg', p.urgente_fura, '🚨 Urgente toca mesmo no silêncio', '')}
+   <div class="dm-mfoot"><button type="button" class="dm-btn" data-act="pf-padrao">Voltar ao padrão</button><span class="dm-spacer"></span><button type="button" class="dm-btn" data-act="mclose">Cancelar</button><button type="button" class="dm-btn dm-primary" data-act="pf-salvar">Salvar</button></div>`;
+}
+function pfTurno(t){   // preenche sem redesenhar: o resto do que foi mexido continua no formulário
+  const tr = TURNOS.find(x => x[0] === t);
+  if(!tr) return;
+  $('dm-pf-ini').value = tr[2]; $('dm-pf-fim').value = tr[1]; $('dm-pf-sil').checked = true;
+  for(const b of root.querySelectorAll('[data-act=pf-turno]')) b.setAttribute('aria-pressed', String(b.dataset.v === t));
+}
+function apSet(o){   // guarda só o que difere do padrão da central (se a central mudar, vale a mudança)
+  const c = prefsAv(), x = {};
+  if(o.som !== c.som) x.som = o.som;
+  if(o.vibrar !== (c.vibrar !== false)) x.vibrar = o.vibrar;
+  if(!o.juntar) x.juntar = false;
+  if(o.sistema) x.sistema = true;
+  if(o.tela) x.tela = true;
+  try{if(Object.keys(x).length) localStorage.setItem(AV_AP, JSON.stringify(x)); else localStorage.removeItem(AV_AP)}catch(_){/* sem armazenamento: vale o padrão */}
+}
+async function pfSalvar(el){
+  const v = id => $('dm-pf-' + id), prefs = {eventos: {}, silencio: {ligado: v('sil').checked, ini: v('ini').value, fim: v('fim').value}, urgente_fura: v('urg').checked};
+  for(const [k] of PF_EV) if(v('ev-' + k)) prefs.eventos[k] = v('ev-' + k).checked;
+  const ap = {som: v('som').value, vibrar: v('vib').checked, juntar: v('jun').checked || !num(prefsAv().agrupar_min),
+    sistema: !!v('sis') && v('sis').checked, tela: !!v('tela') && v('tela').checked};
+  if(ap.sistema && sisPerm() === 'default'){   // o pedido do navegador precisa nascer deste toque, antes de qualquer espera
+    try{await Notification.requestPermission()}catch(_){/* navegador antigo: fica como estava */}
+  }
+  if(ap.sistema && sisPerm() !== 'granted'){ap.sistema = false; toast('O navegador não permitiu o aviso do Windows.')}
+  el.disabled = true;
+  const r = await call('aviso/prefs', {prefs}, {notake: true});
+  if(el.isConnected) el.disabled = false;
+  if(!r || !r.prefs) return;
+  D.av = r.prefs;
+  apSet(ap);
+  telaAcesa();
+  closeModal(); toast('🔔 Avisos salvos');
+}
+async function pfPadrao(el){
+  el.disabled = true;
+  const r = await call('aviso/prefs', {padrao: true}, {notake: true});
+  if(el.isConnected) el.disabled = false;
+  if(!r || !r.prefs) return;
+  D.av = r.prefs;
+  try{localStorage.removeItem(AV_AP)}catch(_){/* sem armazenamento */}
+  telaAcesa();
+  closeModal(); toast('🔔 Avisos de volta ao padrão');
+}
+
 /* ---------- modais ---------- */
 const modalOn = () => !!root && $('dm-modal').classList.contains('dm-on');
-function openModal(html, wide){
+function openModal(html, wide, semFoco){   // wide: true = largo; texto = classe própria da caixa; semFoco: redesenho, o foco fica onde estava
   const box = $('dm-mbox');
-  box.className = 'dm-mbox' + (wide ? ' dm-wide' : '');
+  box.className = 'dm-mbox' + (wide ? ' ' + (wide === true ? 'dm-wide' : wide) : '');
   box.innerHTML = html;
   $('dm-modal').classList.add('dm-on');
-  const f = box.querySelector('input:not([type=radio]):not([disabled]),textarea,select');
+  const f = semFoco ? null : box.querySelector('input:not([type=radio]):not([disabled]),textarea,select');
   if(f && f.focus) try{f.focus({preventScroll: true})}catch(_){f.focus()}
 }
 function closeModal(){
   if(!root) return;
   if(D.mod && D.mod.url && window.URL && URL.revokeObjectURL) URL.revokeObjectURL(D.mod.url);
-  $('dm-modal').classList.remove('dm-on'); $('dm-mbox').textContent = '';
+  $('dm-modal').classList.remove('dm-on'); $('dm-mbox').textContent = ''; $('dm-mbox').removeAttribute('aria-labelledby'); delete $('dm-mbox').dataset.sec;
   D.mod = null; D.form = null; D.sform = null; D.uform = null;
   if(D.dirty && !D.open && !D.notif) render();
 }
@@ -746,19 +1391,50 @@ function modalCancel(r){
 }
 
 /* nova solicitação */
-function openNew(){
+/* rascunho da nova solicitação: neste aparelho, por pessoa, por 24 h; sobrevive à queda da conexão e ao "Identifique-se
+   de novo". Nunca guarda o tk. O cid (chave do pedido) vai junto: reenviar depois de uma resposta perdida não duplica. */
+const RASC_VIDA = 24 * 3600000, CID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const novoCid = () => window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+const rascKey = () => 'dm-rascunho:' + (D.role === 'adm' ? 'adm' : meId());
+function rascLe(){
+  try{const r = JSON.parse(localStorage.getItem(rascKey()) || 'null'); return r && typeof r === 'object' && num(r.t) > Date.now() - RASC_VIDA ? r : null}
+  catch(_){return null}
+}
+const rascSig = f => JSON.stringify([f.tipo, f.titulo, f.desc, f.fromS, f.toS, f.toP, f.motivo, f.prio, f.est]);
+function rascGrava(){
+  const f = D.form;
+  if(!f || !D.role) return;
+  try{
+    if(!f.titulo.trim() && !f.desc.trim()) localStorage.removeItem(rascKey());
+    else localStorage.setItem(rascKey(), JSON.stringify({t: f.sig0 && rascSig(f) === f.sig0 ? f.t0 : Date.now(), /* abrir sem mexer não renova as 24 h */ cid: f.cid, tipo: f.tipo, titulo: f.titulo, desc: f.desc, fromS: f.fromS, toS: f.toS, toP: f.toP, motivo: f.motivo, prio: f.prio, est: f.est, anexos: f.files.length}));
+  }catch(_){/* sem armazenamento no aparelho: o rascunho só não sobrevive */}
+}
+function rascApaga(){try{localStorage.removeItem(rascKey())}catch(_){/* idem */}}
+function openNew(fresh){
   if(!D.role) return;
-  const act = activeSectors(), adm = D.role === 'adm';
+  const act = activeSectors(), adm = D.role === 'adm', sids = act.map(s => s.id);
   const fromS = adm ? ((act.find(s => s.id === 'PCP') || act[0] || {}).id || '') : meSec();
-  D.form = {tipo: 'dem', titulo: '', desc: '', fromS, toS: '', toP: '', motivo: '', prio: 'norm', est: 60, files: [], err: {}};
+  D.form = {tipo: 'dem', titulo: '', desc: '', fromS, toS: '', toP: '', motivo: '', prio: 'norm', est: 60, files: [], err: {}, cid: novoCid()};
+  const r = fresh ? null : rascLe();
+  if(r){   // o que veio do aparelho passa pelas mesmas listas da tela
+    const est = num(r.est), toS = sids.includes(r.toS) ? r.toS : '';
+    Object.assign(D.form, {tipo: TYPE[r.tipo] ? r.tipo : 'dem', titulo: String(r.titulo || '').slice(0, 140), desc: String(r.desc || '').slice(0, 2000),
+      fromS: adm && sids.includes(r.fromS) ? r.fromS : fromS, toS, toP: toS && peopleOf(toS).some(p => p.id === r.toP) ? r.toP : '',
+      motivo: REASONS.includes(r.motivo) ? r.motivo : '', prio: PRIO[r.prio] ? r.prio : 'norm', est: est >= 1 && est <= 43200 ? est : 60,
+      recup: num(r.t), semAnexos: num(r.anexos) > 0});
+    if(typeof r.cid === 'string' && CID_RE.test(r.cid)) D.form.cid = r.cid;
+    D.form.sig0 = rascSig(D.form); D.form.t0 = num(r.t);
+  }
   D.mod = {kind: 'new'};
   renderForm();
 }
 function renderForm(){
+  const aberto = $('dm-modal').classList.contains('dm-on') && D.mod && D.mod.kind === 'new', foco = aberto ? focoDe(document.activeElement) : null;
   const f = D.form, e = f.err, chipsEst = [30, 60, 120, 240, 480], custom = !chipsEst.includes(f.est);
   const cu = f.est % 60 === 0 && f.est >= 60 ? 'h' : 'm', cv = cu === 'h' ? f.est / 60 : f.est;
   const me = per(meId());
   openModal(`<h2>Nova solicitação</h2><div class="dm-note" style="margin-top:0">Preencha os dados. O setor responsável é avisado na hora e você acompanha o andamento em tempo real.</div>
+   ${f.recup ? `<div class="dm-rasc" id="dm-fm-rasc"><span>📝 Rascunho recuperado de ${fD(f.recup)} ${fT(f.recup)}${f.semAnexos ? ' · refaça os anexos' : ''}</span><button type="button" class="dm-btn dm-sm" data-act="m-draft-x">Descartar</button></div>` : ''}
    <div class="dm-fld"><span class="dm-lbl">Tipo</span><div class="dm-opts">${Object.entries(TYPE).map(([k, v]) => `<button type="button" class="dm-opt" data-act="m-type" data-v="${k}" aria-pressed="${f.tipo === k}">${v[0]} ${v[1]}</button>`).join('')}</div></div>
    <div class="dm-fld${e.titulo ? ' dm-err' : ''}"><label for="dm-fm-title">Título</label><input type="text" id="dm-fm-title" maxlength="140" placeholder="Ex.: Corte de 8 chapas de MDF 15mm" value="${esc(f.titulo)}"><span class="dm-em">Descreva a solicitação com 5 a 140 caracteres.</span></div>
    <div class="dm-fld"><label for="dm-fm-desc">Descrição (opcional)</label><textarea id="dm-fm-desc" rows="3" maxlength="2000" placeholder="Detalhes, medidas, referências...">${esc(f.desc)}</textarea></div>
@@ -769,28 +1445,54 @@ function renderForm(){
    <div class="dm-fld"><label for="dm-fm-toP">Pessoa responsável</label><select id="dm-fm-toP"${f.toS ? '' : ' disabled'}>${f.toS ? peopleOpts(f.toS, f.toP) : opt('', 'Escolha o setor primeiro', '')}</select>${f.toS && !peopleOf(f.toS).length ? '<div class="dm-note">⚠️ Este setor ainda não tem usuários ativos. A solicitação ficará aguardando até alguém ser cadastrado.</div>' : ''}</div>
    <div class="dm-fld${e.motivo ? ' dm-err' : ''}"><span class="dm-lbl">Motivo</span><div class="dm-opts">${REASONS.map(k => `<button type="button" class="dm-opt" data-act="m-reason" data-v="${esc(k)}" aria-pressed="${f.motivo === k}">${esc(k)}</button>`).join('')}</div><span class="dm-em">Selecione o motivo da solicitação.</span></div>
    <div class="dm-fld"><span class="dm-lbl">Prioridade</span><div class="dm-opts">${Object.keys(PRIO).map(k => `<button type="button" class="dm-opt" data-p="${k}" data-act="m-prio" data-v="${k}" aria-pressed="${f.prio === k}">${PRIO[k][0]}</button>`).join('')}</div></div>
-   <div class="dm-fld${e.est ? ' dm-err' : ''}"><span class="dm-lbl">Tempo estipulado para concluir</span><div class="dm-opts">${[['30', '30 min'], ['60', '1 h'], ['120', '2 h'], ['240', '4 h'], ['480', '1 dia útil (8h)']].map(([m, l]) => `<button type="button" class="dm-opt" data-act="m-est" data-v="${m}" aria-pressed="${!custom && f.est === +m}">${l}</button>`).join('')}</div>
+   <div class="dm-fld${e.est ? ' dm-err' : ''}"><span class="dm-lbl">Tempo estipulado para concluir</span><div class="dm-opts">${[['30', '30 min'], ['60', '1 h'], ['120', '2 h'], ['240', '4 h'], ['480', '8 h']].map(([m, l]) => `<button type="button" class="dm-opt" data-act="m-est" data-v="${m}" aria-pressed="${!custom && f.est === +m}">${l}</button>`).join('')}</div>
     <div class="dm-row"><span class="dm-note" style="margin:0">Personalizado:</span><input type="number" min="1" max="43200" id="dm-fm-estN" value="${esc(cv)}" style="width:92px;flex:none" aria-label="Tempo"><select id="dm-fm-estU" aria-label="Unidade">${opt('m', 'minutos', cu)}${opt('h', 'horas', cu)}</select></div>
     <div class="dm-prev" id="dm-fm-prev">${prevTxt(f.est)}</div><span class="dm-em">Informe um tempo entre 1 minuto e 30 dias.</span></div>
    <div class="dm-fld"><span class="dm-lbl">Anexos (JPG, PNG ou PDF, até 5 MB, no máximo 5)</span><div class="dm-files">${f.files.map((x, i) => `<span class="dm-file">📎 ${esc(x.name)} · ${fBytes(x.size)}<button type="button" class="dm-fx" data-act="m-rmfile" data-v="${i}" aria-label="Remover">✕</button></span>`).join('')}${f.files.length < ANX.n ? '<button type="button" class="dm-btn dm-sm" data-act="m-addfile">＋ Adicionar foto/arquivo</button>' : ''}</div></div>
-   <div class="dm-mfoot"><button type="button" class="dm-btn" data-act="mclose">Cancelar</button><button type="button" class="dm-btn dm-primary" data-act="m-submit">Enviar solicitação</button></div>`);
+   <div class="dm-mfoot"><button type="button" class="dm-btn" data-act="mclose">Cancelar</button><button type="button" class="dm-btn dm-primary" data-act="m-submit">Enviar solicitação</button></div>`, false, aberto);
+  if(foco){const x = $('dm-mbox').querySelector(foco.sel); if(x){try{x.focus({preventScroll: true})}catch(_){x.focus()} if(foco.ini != null && x.setSelectionRange) try{x.setSelectionRange(foco.ini, foco.fim)}catch(_){/* tipo sem seleção */}}}
+  rascGrava();
 }
-const prevTxt = est => est > 0 ? `Prazo final: <b>${fDT(now() + est * MIN)}</b> (${dur(est)} a partir de agora)` : 'Informe o tempo estipulado.';
+/* Onde está o foco dentro do formulário (para voltar a ele depois de redesenhar): por id, ou pela ação e valor do botão. */
+function focoDe(a){
+  if(!a || !a.closest || !a.closest('#dm-mbox')) return null;
+  if(a.id) return {sel: '#' + a.id, ini: a.selectionStart, fim: a.selectionEnd};
+  if(a.dataset && a.dataset.act) return {sel: '[data-act="' + a.dataset.act + '"]' + (a.dataset.v != null ? '[data-v="' + String(a.dataset.v).replace(/"/g, '') + '"]' : '')};
+  return null;
+}
+function prevTxt(est){
+  if(!(est > 0)) return 'Informe o tempo estipulado.';
+  const g = hsGrade(D.v && D.v.agenda, D.form && D.form.toS || null);   // com o horário de serviço ligado, o prazo é o que o servidor vai gravar
+  if(!g) return `Prazo final: <b>${fDT(now() + est * MIN)}</b> (${dur(est)} a partir de agora)`;
+  const fim = hsSoma(g, now(), est);
+  return fim == null ? 'O horário de serviço não comporta esse tempo.' : `Prazo final: <b>${fDT(fim)}</b> (${dur(est)} de trabalho, em horário de serviço)`;
+}
 function setEstFromInputs(rerender){
   const n = parseFloat($('dm-fm-estN').value), u = $('dm-fm-estU').value;
   D.form.est = n > 0 ? Math.round(n * (u === 'h' ? 60 : 1)) : 0; D.form.err.est = 0;
-  if(rerender) renderForm(); else $('dm-fm-prev').innerHTML = prevTxt(D.form.est);
+  if(rerender) renderForm();
+  else{
+    $('dm-fm-prev').innerHTML = prevTxt(D.form.est);
+    $('dm-fm-estN').closest('.dm-fld').classList.remove('dm-err');
+    for(const b of $('dm-mbox').querySelectorAll('[data-act=m-est]')) b.setAttribute('aria-pressed', String(D.form.est === +b.dataset.v));
+  }
+}
+/* O que o servidor recusa num texto (tab, controles, separadores Unicode, meio emoji solto) sai daqui antes de enviar. */
+function limpaTxt(t, nl){
+  t = String(t == null ? '' : t).replace(/\t/g, ' ').replace(/\r\n?/g, nl ? '\n' : ' ');
+  t = t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0085\u2028\u2029]/g, ' ').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
+  return nl ? t : t.replace(/\n/g, ' ');
 }
 async function submitNew(el){
-  const f = D.form, err = {}, t = f.titulo.trim();
-  if(t.length < 5 || t.length > 140) err.titulo = 1;
+  const f = D.form, err = {}, t = limpaTxt(f.titulo, false).trim(), comp = [...t].length;   // o servidor conta caracteres, não unidades UTF-16
+  if(comp < 5 || comp > 140 || !/[^\s\u200b-\u200f\u2060\ufeff]/.test(t)) err.titulo = 1;
   if(!f.toS) err.toS = 1;
   if(!f.motivo) err.motivo = 1;
   if(!(f.est >= 1 && f.est <= 43200)) err.est = 1;
   if(D.role === 'adm' && !f.fromS) err.fromS = 1;
   f.err = err;
   if(Object.keys(err).length){renderForm(); const e1 = $('dm-mbox').querySelector('.dm-fld.dm-err'); if(e1 && e1.scrollIntoView) e1.scrollIntoView({block: 'center'}); return}
-  const body = {titulo: t, tipo: f.tipo, motivo: f.motivo, prio: f.prio, est: Math.round(f.est), para: {s: f.toS, p: f.toP || null}, desc: f.desc.trim().slice(0, 2000)};
+  const body = {titulo: t, tipo: f.tipo, motivo: f.motivo, prio: f.prio, est: Math.round(f.est), para: {s: f.toS, p: f.toP || null}, desc: limpaTxt(f.desc, true).trim().slice(0, 2000), cid: f.cid};
   if(D.role === 'adm') body.de_s = f.fromS;
   const before = new Set(reqs().map(r => r.id)), files = f.files.slice(), to = f.toS;
   el.disabled = true;
@@ -798,6 +1500,7 @@ async function submitNew(el){
   if(el.isConnected) el.disabled = false;
   if(!r) return;
   const nid = reqs().map(x => x.id).filter(id => !before.has(id)).sort((a, b) => sidNum(a) - sidNum(b)).pop();
+  rascApaga();   // só depois de o servidor confirmar
   closeModal();
   toast('✅ Solicitação enviada para ' + sec(to).nome);
   if(D.role === 'pessoa' && !D.imp){D.opTab = 'sent'; D.opF = 'pend'}
@@ -818,7 +1521,7 @@ function suggestId(name){
 }
 function openSF(mode, id){
   const s = id ? sec(id) : null, n = setores().length;
-  D.sform = mode === 'edit' ? {mode, id, name: s.nome, icon: s.icone, color: col(s.cor), idTouched: true, err: {}} : {mode, id: '', name: '', icon: ICONS[n % ICONS.length], color: COLORS[n % COLORS.length], idTouched: false, err: {}};
+  D.sform = mode === 'edit' ? {mode, id, rev: num(s._rv), name: s.nome, icon: s.icone, color: col(s.cor), idTouched: true, err: {}} : {mode, id: '', name: '', icon: ICONS[n % ICONS.length], color: COLORS[n % COLORS.length], idTouched: false, err: {}};
   D.mod = {kind: 'sector'};
   renderSF();
 }
@@ -848,7 +1551,7 @@ function genCode(){
 }
 function openUF(mode, id, setor){
   const p = id ? per(id) : null;
-  D.uform = mode === 'edit' ? {mode, id, name: p.nome, setor: p.setor, code: '', show: false, err: {}} : {mode, id: null, name: '', setor: setor || '', code: genCode(), show: true, err: {}};
+  D.uform = mode === 'edit' ? {mode, id, rev: num(p._rv), name: p.nome, setor: p.setor, code: '', show: false, err: {}} : {mode, id: null, name: '', setor: setor || '', code: genCode(), show: true, err: {}};
   D.mod = {kind: 'user'};
   renderUF();
 }
@@ -890,7 +1593,7 @@ function b64(f){
     fr.readAsDataURL(f);
   });
 }
-async function upload(id, files){
+async function upload(id, files, extra){
   let ok = 0;
   for(const f of files){
     const e = checkFile(f);
@@ -901,15 +1604,19 @@ async function upload(id, files){
     if(!r) break;
     ok++;
   }
-  if(ok) toast('📎 ' + ok + ' anexo(s) enviado(s)');
+  if(ok) toast('📎 ' + ok + ' anexo(s) enviado(s)' + (extra || ''));
   return ok;
 }
 function addFilesTo(r){
   pickFiles(async fs => {
     const room = ANX.n - r.anexos.length, ok = [];
     for(const f of fs){const e = checkFile(f); if(e) toast('⚠️ ' + e); else ok.push(f)}
-    if(ok.length > room) toast('⚠️ No máximo ' + ANX.n + ' anexos por solicitação.');
-    if(ok.length && room > 0){await upload(r.id, ok.slice(0, room)); render()}
+    const fora = Math.max(0, ok.length - Math.max(0, room));
+    if(fora && room <= 0) toast('⚠️ No máximo ' + ANX.n + ' anexos por solicitação.');
+    if(ok.length && room > 0){
+      await upload(r.id, ok.slice(0, room), fora ? ' · ' + fora + ' ficou(aram) de fora: o máximo é ' + ANX.n + ' por solicitação' : '');
+      render();
+    }
   });
 }
 async function openAnexo(aid){
@@ -946,10 +1653,11 @@ const busyUI = () => modalOn() || !!D.open || D.notif || typing();
 function renderView(){
   const el = $('dm-view');
   if(!D.role || !D.v){el.innerHTML = ''; return}
-  const key = D.role + '|' + (D.imp || '') + '|' + (isAdm() ? D.tab + (D.tab === 'admin' ? D.admSub : '') : D.opTab), intro = key !== D.lastKey && !D.noIntro;
+  const sub = D.tab === 'admin' ? D.admSub : D.tab === 'cal' ? D.cal.modo : D.tab === 'crono' ? D.cr.modo : '';
+  const key = D.role + '|' + (D.imp || '') + '|' + (isAdm() ? D.tab + sub : D.opTab), intro = key !== D.lastKey && !D.noIntro;
   D.lastKey = key;
   const sc = $('dm-scroll'), top = sc.scrollTop, a = document.activeElement, fid = a && el.contains(a) && a.id ? a.id : '', sel = fid && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null;
-  el.innerHTML = !isAdm() ? vOp() : D.tab === 'painel' ? vPainel(intro) : D.tab === 'sol' ? vSol() : D.tab === 'hist' ? vHist() : D.tab === 'crono' ? vCrono() : vAdmin();
+  el.innerHTML = !isAdm() ? vOp() : D.tab === 'painel' ? vPainel(intro) : D.tab === 'sol' ? vSol() : D.tab === 'hist' ? vHist() : D.tab === 'cal' ? vCal() : D.tab === 'crono' ? vCrono() : vAdmin();
   if(intro) sc.scrollTop = 0; else sc.scrollTop = top;
   if(fid){const f = $(fid); if(f){f.focus(); if(sel && f.setSelectionRange) try{f.setSelectionRange(sel[0], sel[1])}catch(_){/* tipo sem seleção */}}}
   if(intro) countUp(el);
@@ -962,7 +1670,7 @@ function render(){
   $('dm-sub').textContent = who ? 'Identifique-se para ver as solicitações.' : isAdm() ? SUB_ADM : SUB_OP;
   renderChip(); renderImp(); renderTabs(); renderView(); renderBell();
   root.querySelector('.dm-fab').hidden = who || !!D.imp;
-  root.querySelector('.dm-hdnew').hidden = who;
+  root.querySelector('.dm-hdnew').hidden = who || !!D.imp;
   $('dm-bell').disabled = who;
   if(D.open) renderDrawer();
   if(D.notif) renderNotif();
@@ -1013,7 +1721,7 @@ function act(a, d, el, ev){
   const r = d.id ? byId(d.id) : null;
   switch(a){
     case 'tab':
-      if(isAdm()){D.tab = d.v; if(d.v === 'crono' && (!D.crono || D.cronoP !== D.period)) loadCrono()}
+      if(isAdm()){D.tab = d.v; if(d.v === 'crono' && (!D.crono || D.cronoP !== D.period)) loadCrono(); if(d.v === 'cal') loadCalArq()}
       else{D.opTab = d.v; D.opF = d.v === 'recv' ? 'mine' : 'pend'}
       closePanels(); render(); break;
     case 'kpi': D.fSec = ''; D.fPrio = ''; D.fType = ''; D.q = ''; if(d.v === 'urg'){D.fPrio = 'urg'; D.fSt = 'open'} else D.fSt = d.v; D.tab = 'sol'; render(); break;
@@ -1030,17 +1738,27 @@ function act(a, d, el, ev){
     case 'view': D.view = d.v; renderView(); break;
     case 'opf': D.opF = d.v; renderView(); break;
     case 'period': D.period = num(d.v, 7); renderView(); loadCrono(); break;
+    case 'calmode': D.cal.modo = d.v; D.cal.desl = 0; D.cal.dia = 0; renderView(); loadCalArq(); break;
+    case 'calnav': D.cal.desl = num(d.v) === 0 ? 0 : D.cal.desl + num(d.v); D.cal.dia = 0; renderView(); loadCalArq(); break;
+    case 'calday': D.cal.dia = num(d.v); renderView(); break;
+    case 'crwin': D.cr.modo = d.v; D.cr.desl = 0; renderView(); loadCronograma(); break;
+    case 'crby': D.cr.por = d.v; renderView(); loadCronograma(); break;
+    case 'crnav': D.cr.desl = num(d.v) === 0 ? 0 : D.cr.desl + num(d.v); renderView(); loadCronograma(); break;
     case 'hclear': D.hq = D.hSt = D.hFrom = D.hTo = ''; renderView(); break;
     case 'hrel': D.hFrom = d.from; D.hTo = d.to; renderView(); break;
     case 'admsub': D.admSub = d.v; renderView(); break;
+    case 'hs-dia': case 'hs-add': case 'hs-del': case 'hs-fadd': case 'hs-fdel': case 'hs-undo': hsMuda(a, d); break;
+    case 'hs-save': hsSalva(el); break;
     case 'open': openDrawer(d.id); break;
     case 'close': closePanels(); break;
     case 'bell': openNotif(); break;
-    case 'noteall': run(el, 'nota/todas', {}, '', () => {}).then(() => {if(D.notif) renderNotif()}); break;
-    case 'noteopen': call('nota/lida', {nid: num(d.n)}, {quiet: true}).then(() => {renderBell(); openDrawer(d.id)}); break;
+    case 'noteall': if(D.imp) break; run(el, 'nota/todas', {}, '', () => {}).then(() => {if(D.notif) renderNotif()}); break;
+    case 'noteopen': openDrawer(d.id); break;   // abrir marca como lidos todos os avisos da demanda
+    case 'nf': D.nf = d.v; renderNotif(); break;
+    case 'nfantigos': D.nfAntigos = true; renderNotif(); break;
     case 'alertview': {const al = el.closest('.dm-alert'); if(al) al.remove(); openDrawer(d.id); break}
-    case 'ax': {const al = el.closest('.dm-alert'); if(al){const nid = al.dataset.n; al.remove(); if(nid) call('nota/lida', {nid: num(nid)}, {quiet: true}).then(renderBell)} break}
-    case 'new': if(!D.role) return; openNew(); break;
+    case 'ax': {const al = el.closest('.dm-alert'); if(al){const nid = al.dataset.n; al.remove(); if(nid) call('nota/lida', {nid: num(nid)}, {quiet: true}).then(() => {renderBell(); if(D.notif) renderNotif()})} break}
+    case 'new': if(!D.role || D.imp) return; openNew(); break;
     case 'theme': root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; break;
     case 'who': if(D.role) openWho(); else{const f = $('dm-login').querySelector('button'); if(f) f.focus({preventScroll: true})} break;
     case 'mclose': closeModal(); break;
@@ -1062,7 +1780,8 @@ function act(a, d, el, ev){
     case 'comment': {
       const inp = $('dm-cmt'), text = inp ? inp.value.trim() : '';
       if(!r || !text) return;
-      run(el, 'demanda/comentar', {id: r.id, texto: text.slice(0, 1000)}, '', () => {const b = $('dm-cmt'); if(b) b.value = ''});
+      if(!D.cmt || D.cmt.id !== r.id || D.cmt.texto !== text) D.cmt = {id: r.id, texto: text, cid: novoCid()};   // mesmo texto reenviado = mesma chave
+      run(el, 'demanda/comentar', {id: r.id, texto: text.slice(0, 1000), cid: D.cmt.cid}, '', () => {D.cmt = null; const b = $('dm-cmt'); if(b) b.value = ''});
       break;
     }
     case 'aopen': openAnexo(d.aid); break;
@@ -1073,6 +1792,11 @@ function act(a, d, el, ev){
       break;
     }
     case 'cf-ok': if(D.mod && D.mod.run) D.mod.run(el); break;
+    case 'prefs': openPrefs(); break;
+    case 'pf-teste': if($('dm-pf-som').value === 'desligado') toast('O som está desligado neste aparelho.'); else tocar(false, $('dm-pf-som').value); break;
+    case 'pf-turno': pfTurno(d.v); break;
+    case 'pf-salvar': pfSalvar(el); break;
+    case 'pf-padrao': pfPadrao(el); break;
     case 'm-type': D.form.tipo = d.v; renderForm(); break;
     case 'm-reason': D.form.motivo = d.v; D.form.err.motivo = 0; renderForm(); break;
     case 'm-prio': D.form.prio = d.v; renderForm(); break;
@@ -1084,6 +1808,7 @@ function act(a, d, el, ev){
     }); break;
     case 'm-rmfile': D.form.files.splice(num(d.v), 1); renderForm(); break;
     case 'm-submit': submitNew(el); break;
+    case 'm-draft-x': openNew(true); break;   // o formulário vazio apaga o rascunho ao desenhar
     case 'm-pause-ok': {
       const id = D.mod && D.mod.id, s = root.querySelector('input[name=dm-pr]:checked');
       if(!id || !s) return;
@@ -1107,15 +1832,15 @@ function act(a, d, el, ev){
       f.err = e;
       if(Object.keys(e).length){renderSF(); return}
       const s = edit ? sec(f.id) : null;
-      run(el, 'setor/salvar', {modo: edit ? 'editar' : 'novo', id: edit ? f.id : id, nome: name, icone: f.icon, cor: f.color, rev: s ? num(s._rv) : 0}, edit ? 'Setor atualizado' : '✅ Setor ' + id + ' criado. Agora cadastre os usuários dele.', closeModal);
+      run(el, 'setor/salvar', {modo: edit ? 'editar' : 'novo', id: edit ? f.id : id, nome: name, icone: f.icon, cor: f.color, rev: edit ? f.rev : 0},edit ? 'Setor atualizado' : '✅ Setor ' + id + ' criado. Agora cadastre os usuários dele.', closeModal);
       break;
     }
-    case 'sf-toggle': {const s = sec(D.sform.id); run(el, 'setor/ativar', {id: s.id, rev: num(s._rv)}, s.ativo ? 'Setor desativado' : 'Setor reativado', closeModal); break}
+    case 'sf-toggle': {const s = sec(D.sform.id); run(el, 'setor/ativar', {id: s.id, rev: D.sform.rev}, s.ativo ? 'Setor desativado' : 'Setor reativado', closeModal); break}
     case 'sf-del': {
       const s = sec(D.sform.id);
       if(reqs().some(x => x.de.s === s.id || x.para.s === s.id)){toast('Este setor tem histórico de solicitações. Desative em vez de excluir.'); return}
-      const n = usersOf(s.id).length;
-      modalConfirm('Excluir setor', 'Excluir <b>' + esc(s.nome) + '</b>' + (n ? ' e ' + n + ' usuário(s)' : '') + '? Esta ação não pode ser desfeita.', 'Excluir setor', b => run(b, 'setor/apagar', {id: s.id, rev: num(s._rv)}, 'Setor excluído', () => {if(D.fSec === s.id) D.fSec = ''; if(D.uSec === s.id) D.uSec = ''; closeModal()}));
+      const n = usersOf(s.id).length, sRev = D.sform.rev;
+      modalConfirm('Excluir setor', 'Excluir <b>' + esc(s.nome) + '</b>' + (n ? ' e ' + n + ' usuário(s)' : '') + '? Esta ação não pode ser desfeita.', 'Excluir setor', b => run(b, 'setor/apagar', {id: s.id, rev: sRev}, 'Setor excluído', () => {if(D.fSec === s.id) D.fSec = ''; if(D.uSec === s.id) D.uSec = ''; closeModal()}));
       break;
     }
     case 'uf-gen': D.uform.code = genCode(); D.uform.show = true; D.uform.err.code = 0; renderUF(); break;
@@ -1127,18 +1852,18 @@ function act(a, d, el, ev){
       if(edit ? f.code && !/^[0-9]{4}$/.test(f.code) : !/^[0-9]{4}$/.test(f.code)) e.code = 1;
       f.err = e;
       if(Object.keys(e).length){renderUF(); return}
-      const p = edit ? per(f.id) : null, body = {modo: edit ? 'editar' : 'novo', nome: name, setor: f.setor, rev: p ? num(p._rv) : 0};
+      const p = edit ? per(f.id) : null, body = {modo: edit ? 'editar' : 'novo', nome: name, setor: f.setor, rev: edit ? f.rev : 0};
       if(edit) body.id = f.id;
       if(f.code) body.codigo = f.code;
       const msg = edit ? (f.code ? 'Dados e código atualizados' : 'Usuário atualizado') : '✅ ' + name + ' cadastrado(a) em ' + sec(f.setor).nome + ' · código ' + f.code;
       run(el, 'pessoa/salvar', body, msg, closeModal);
       break;
     }
-    case 'uf-toggle': {const p = per(D.uform.id); if(p) run(el, 'pessoa/ativar', {id: p.id, rev: num(p._rv)}, p.nome + (p.ativo ? ' desativado(a)' : ' reativado(a)'), closeModal); break}
+    case 'uf-toggle': {const p = per(D.uform.id); if(p) run(el, 'pessoa/ativar', {id: p.id, rev: D.uform.rev}, p.nome + (p.ativo ? ' desativado(a)' : ' reativado(a)'), closeModal); break}
     case 'uf-del': {
-      const p = per(D.uform.id); if(!p) return;
+      const p = per(D.uform.id), pRev = D.uform.rev; if(!p) return;
       if(reqs().some(x => x.de.p === p.id || x.para.p === p.id)){toast('Este usuário tem histórico de solicitações. Desative em vez de excluir.'); return}
-      modalConfirm('Excluir usuário', 'Excluir <b>' + esc(p.nome) + '</b> definitivamente? Esta ação não pode ser desfeita.', 'Excluir usuário', b => run(b, 'pessoa/apagar', {id: p.id, rev: num(p._rv)}, 'Usuário excluído', closeModal));
+      modalConfirm('Excluir usuário', 'Excluir <b>' + esc(p.nome) + '</b> definitivamente? Esta ação não pode ser desfeita.', 'Excluir usuário', b => run(b, 'pessoa/apagar', {id: p.id, rev: pRev}, 'Usuário excluído', closeModal));
       break;
     }
   }
@@ -1154,22 +1879,25 @@ function onClick(e){
 }
 function onInput(e){
   const id = e.target.id, v = e.target.value;
-  if(id === 'dm-q'){D.q = v; renderView()}
+  if(id.startsWith('hs-')) hsInput(id, v);
+  else if(id === 'dm-q'){D.q = v; renderView()}
   else if(id === 'dm-hq'){D.hq = v; renderView()}
   else if(id === 'dm-uq'){D.uq = v; renderView()}
   else if(id === 'dm-lg-code'){const c = v.replace(/\D/g, '').slice(0, 4); if(c !== v) e.target.value = c; D.lg.code = c; if(D.lg.err){D.lg.err = ''; const f = $('dm-lg-fld'); if(f) f.classList.remove('dm-err')}}
-  else if(id === 'dm-fm-title' && D.form){D.form.titulo = v; if(D.form.err.titulo && v.trim().length >= 5){D.form.err.titulo = 0; e.target.closest('.dm-fld').classList.remove('dm-err')}}
-  else if(id === 'dm-fm-desc' && D.form) D.form.desc = v;
+  else if(id === 'dm-fm-title' && D.form){D.form.titulo = v; rascGrava(); if(D.form.err.titulo && v.trim().length >= 5){D.form.err.titulo = 0; e.target.closest('.dm-fld').classList.remove('dm-err')}}
+  else if(id === 'dm-fm-desc' && D.form){D.form.desc = v; rascGrava()}
   else if(id === 'dm-fm-estN' && D.form) setEstFromInputs();
   else if(id === 'dm-sf-name' && D.sform){const f = D.sform; f.name = v; if(f.mode === 'new' && !f.idTouched){f.id = suggestId(v); $('dm-sf-id').value = f.id} f.err.name = 0; e.target.closest('.dm-fld').classList.remove('dm-err'); updateSFPrev()}
-  else if(id === 'dm-sf-id' && D.sform){const f = D.sform; f.id = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); e.target.value = f.id; f.idTouched = true; updateSFPrev()}
-  else if(id === 'dm-uf-name' && D.uform) D.uform.name = v;
-  else if(id === 'dm-uf-code' && D.uform){const c = v.replace(/\D/g, '').slice(0, 4); if(c !== v) e.target.value = c; D.uform.code = c}
+  else if(id === 'dm-sf-id' && D.sform){const f = D.sform; f.id = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); e.target.value = f.id; f.idTouched = true; f.err.id = 0; e.target.closest('.dm-fld').classList.remove('dm-err'); updateSFPrev()}
+  else if(id === 'dm-uf-name' && D.uform){D.uform.name = v; if(D.uform.err.name && v.trim().length >= 2){D.uform.err.name = 0; e.target.closest('.dm-fld').classList.remove('dm-err')}}
+  else if(id === 'dm-uf-code' && D.uform){const c = v.replace(/\D/g, '').slice(0, 4); if(c !== v) e.target.value = c; D.uform.code = c; if(D.uform.err.code && /^[0-9]{4}$/.test(c)){D.uform.err.code = 0; e.target.closest('.dm-fld').classList.remove('dm-err')}}
 }
 function onChange(e){
   const id = e.target.id, v = e.target.value;
-  if(id === 'dm-fSt'){D.fSt = v; renderView()}
+  if(id.startsWith('hs-')) hsChange(id, e.target);
+  else if(id === 'dm-fSt'){D.fSt = v; renderView()}
   else if(id === 'dm-fSec'){D.fSec = v; renderView()}
+  else if(id === 'dm-calSec'){D.cal.sec = v; renderView()}
   else if(id === 'dm-fPrio'){D.fPrio = v; renderView()}
   else if(id === 'dm-fType'){D.fType = v; renderView()}
   else if(id === 'dm-hSt'){D.hSt = v; renderView()}
@@ -1179,9 +1907,9 @@ function onChange(e){
   else if(id === 'dm-uSec'){D.uSec = v; renderView()}
   else if(id === 'dm-uSt'){D.uSt = v; renderView()}
   else if(id === 'dm-dr-prio'){const r = byId(e.target.dataset.id); if(r) run(null, 'demanda/prioridade', {id: r.id, prio: v}, 'Prioridade: ' + (PRIO[v] || [v])[0])}
-  else if(id === 'dm-fm-fromS' && D.form){D.form.fromS = v; D.form.err.fromS = 0}
+  else if(id === 'dm-fm-fromS' && D.form){D.form.fromS = v; D.form.err.fromS = 0; rascGrava()}
   else if(id === 'dm-fm-toS' && D.form){D.form.toS = v; D.form.toP = ''; D.form.err.toS = 0; renderForm()}
-  else if(id === 'dm-fm-toP' && D.form) D.form.toP = v;
+  else if(id === 'dm-fm-toP' && D.form){D.form.toP = v; rascGrava()}
   else if(id === 'dm-fm-estU' && D.form) setEstFromInputs(true);
   else if(id === 'dm-ra-s'){$('dm-ra-p').innerHTML = peopleOpts(v, '')}
   else if(id === 'dm-uf-sec' && D.uform){D.uform.setor = v; D.uform.err.setor = 0; renderUF()}
@@ -1206,10 +1934,15 @@ async function boot(){
   render();
 }
 async function refresh(){
-  if(!D.role) return;
+  if(!D.role){   // na tela "Quem é você?": a lista de setores e pessoas acompanha o cadastro (pessoa nova, pessoa desativada)
+    const antes = JSON.stringify(D.pub);
+    await loadPub();
+    if(!D.role && JSON.stringify(D.pub) !== antes && !document.activeElement.closest('#dm-lgform')) render();
+    return;
+  }
   const r = D.role === 'adm' ? await call('', undefined, {quiet: true}) : await call('vista', {}, {quiet: true});
   if(!r || !root) return;
-  if(isAdm() && D.tab === 'crono' && visible()) loadCrono(true);
+  if(isAdm() && D.tab === 'crono' && visible()){loadCrono(true); if(D.cr.modo !== '13h') loadCronograma(true)}
   soft();
 }
 function tick(){
@@ -1223,6 +1956,7 @@ const LIVE = {
   open(){if(!D.booted) boot(); else{render(); refresh()}},
   rev: () => D.v ? D.v.rev : null,
   refresh: () => refresh(),
+  hs: {grade: hsGrade, util: hsUtil, soma: hsSoma, expediente: hsExpediente, aberto: hsAberto},   // contas puras do horário de serviço (os testes conferem a paridade com o Python)
 };
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1234,12 +1968,13 @@ function symbols(host){
     kids.forEach(([t, a]) => s.appendChild(svgEl(t, a)));
     host.appendChild(s);
   };
-  // rail: prancheta com linhas (traço no estilo dos ícones do CutFlow)
+  // ícone: prancheta com linhas
   S('dm-i-dem', '0 0 24 24', [['rect', {x: '5', y: '4', width: '14', height: '17', rx: '2'}], ['path', {d: 'M9 4V2.8h6V4M8.5 10h7M8.5 14h7M8.5 18h4'}]], '1.75');
   // abas (icons.svg do DEMANDA)
   S('dm-i-painel', '0 0 16 16', [['rect', {x: '1.2', y: '1.2', width: '5.4', height: '5.4'}], ['rect', {x: '9.4', y: '1.2', width: '5.4', height: '5.4'}], ['rect', {x: '1.2', y: '9.4', width: '5.4', height: '5.4'}], ['rect', {x: '9.4', y: '9.4', width: '5.4', height: '5.4'}]]);
   S('dm-i-sol', '0 0 16 16', [['rect', {x: '1.2', y: '2.2', width: '9.2', height: '11.6'}], ['path', {d: 'M12.2 6.2H15M13.4 4.6 15 6.2 13.4 7.8'}]]);
   S('dm-i-hist', '0 0 16 16', [['path', {d: 'M1.4 3.2H6.2M8.6 3.2h2.2v2.2'}], ['path', {d: 'M1.4 8H14.6'}], ['path', {d: 'M1.4 12.8H14.6'}]]);
+  S('dm-i-cal', '0 0 16 16', [['rect', {x: '1.4', y: '2.8', width: '13.2', height: '11.8', rx: '1.4'}], ['path', {d: 'M1.4 6.4H14.6M5 1.4v2.4M11 1.4v2.4'}]]);
   S('dm-i-crono', '0 0 16 16', [['path', {d: 'M1.2 8h3.6M6.2 8h3.6M11.2 8h3.6'}]]);
   S('dm-i-admin', '0 0 16 16', [['path', {d: 'M1.2 4.6H14.8'}], ['rect', {x: '4.2', y: '2.6', width: '3.2', height: '4'}], ['path', {d: 'M1.2 11.4H14.8'}], ['rect', {x: '8.6', y: '9.4', width: '3.2', height: '4'}]]);
 }
@@ -1301,6 +2036,8 @@ const SKELETON = '<div class="dm-scroll" id="dm-scroll"><div class="dm-wrap">'
   root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', () => {if(!document.hidden) paraDePiscar(); telaAcesa()});
+  document.addEventListener('pointerdown', audio, {passive: true});   // libera o som no primeiro toque
   setInterval(tick, 1000);
   window.NestLocal = window.NestLocal || {views: {}};
   window.NestLocal.views = window.NestLocal.views || {};

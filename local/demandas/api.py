@@ -1,7 +1,8 @@
-"""Demandas: rotas, autorização e regras (porte de DEMANDA/src/models/requests.js e factory.js).
+"""Demandas: rotas, autorização e regras de negócio, portadas de um projeto anterior e hoje mantidas aqui.
 
 Contrato em CONTRATO.md. Banco em demandas_store (o LOCK dele é segurado aqui em toda leitura+escrita);
-cálculos de tempo e vista em demandas_calc. Pessoa age com um token (tk) que só existe em memória.
+cálculos de tempo e vista em demandas_calc. Pessoa age com um token (tk); o servidor guarda só o sha256 dele, em
+memória e em data/pessoas-sessoes.json (o reinício do servidor não derruba ninguém). A página guarda o tk só em memória.
 """
 
 from __future__ import annotations
@@ -10,20 +11,29 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import re
 import secrets
+import sys
 import threading
 import time
+import unicodedata
 from collections import OrderedDict
 
+import demandas_agenda as ag
+import demandas_avisos as av
 import demandas_calc as calc
 import demandas_store as ds
+import store
 
 LOCK = ds.LOCK
 CODE_RE = re.compile(r"^[0-9]{4}$")
 SAL_RE = re.compile(r"^[0-9a-f]{32}$")
-CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
-CTRL_NL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")   # descrição e comentário aceitam \n
+CTRL_RE = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029\ud800-\udfff]")   # inclui separadores Unicode de linha e meio emoji solto
+CTRL_NL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\x85\u2028\u2029\ud800-\udfff]")   # descrição e comentário aceitam \n
+CID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")          # chave do pedido gerada pela tela (UUID)
+EMAIL_RE = re.compile(r"^[^@\s,;<>\"]{1,64}@[A-Za-z0-9.-]{1,252}\.[A-Za-z]{2,}$")   # sem espaço/quebra: nada de cabeçalho extra
+EMAIL_MAX = 254
 TIPOS = ("dem", "alt", "set", "man", "mat")
 MOTIVOS = ("Falta de material", "Quebra de máquina", "Defeito de qualidade", "Mudança de projeto",
            "Ajuste de planejamento", "Retrabalho", "Solicitação do cliente", "Outro")
@@ -37,6 +47,8 @@ CORES = ("#6366F1", "#3B82F6", "#0EA5E9", "#06B6D4", "#0D9488", "#10B981", "#65A
 EST_MAX = 43200
 ESTENDER_MAX = 1440
 HIST_MAX = 5000            # demandas por pedido de histórico (a tela mostra 400)
+CRONO_MAX = 31 * calc.DIA  # janela máxima do cronograma: o maior mês
+CRONO_POR = ("setor", "pessoa")
 ITER = 100_000             # pbkdf2-sha256, igual à Produção: o bloqueio online é a defesa principal
 TENTATIVAS = 5
 BLOQUEIO_S = 60
@@ -57,18 +69,22 @@ def _agora() -> int:
     return int(time.time() * 1000)
 
 
-# Relógio do bloqueio e dos tokens; os testes trocam.
+# Relógios que os testes trocam: o do bloqueio (monotônico) e o da validade do tk (de parede: ela vai para o disco e
+# precisa valer depois de reiniciar o PC).
 _clock = time.monotonic
+_parede = time.time
 
 
 # ---------- entradas ----------
 
-def _texto(v, nome: str, lo: int, hi: int, nl: bool = False) -> str:
+def _texto(v, nome: str, lo: int, hi: int, nl: bool = False, visivel: bool = False) -> str:
     if not isinstance(v, str) or (CTRL_NL_RE if nl else CTRL_RE).search(v):
         raise ApiError(400, nome + ": texto com caractere não permitido.")
     s = v.strip()
     if not lo <= len(s) <= hi:
         raise ApiError(400, "%s: de %d a %d caracteres." % (nome, lo, hi))
+    if visivel and not any(unicodedata.category(c)[0] not in "CZ" for c in s):   # só invisíveis (largura zero, etc.)
+        raise ApiError(400, nome + ": escreva ao menos uma letra ou número visível.")
     return s
 
 
@@ -82,9 +98,9 @@ def _int(v, nome: str, lo: int, hi: int) -> int:
     return v
 
 
-def _de(v, opcoes, nome: str):
+def _de(v, opcoes, nome: str, fem: bool = False):
     if not isinstance(v, str) or v not in opcoes:
-        raise ApiError(400, nome + " inválido.")
+        raise ApiError(400, nome + (" inválida." if fem else " inválido."))
     return v
 
 
@@ -128,7 +144,7 @@ def _check_code(pid: str, sal: str, hsh: str, codigo) -> None:
         st[2] += 1
     ok = False
     try:
-        ok = isinstance(codigo, str) and bool(CODE_RE.match(codigo)) and hmac.compare_digest(_hash(codigo, sal), hsh)
+        ok = isinstance(codigo, str) and bool(CODE_RE.fullmatch(codigo)) and hmac.compare_digest(_hash(codigo, sal), hsh)
     finally:
         with _FAILS_LOCK:
             st[2] -= 1
@@ -144,34 +160,98 @@ def _check_code(pid: str, sal: str, hsh: str, codigo) -> None:
         raise ApiError(403, "Código errado.")
 
 
-_TK: OrderedDict = OrderedDict()   # tk -> (pessoa, vence); o mais antigo sai primeiro
+_TK: OrderedDict = OrderedDict()   # sha256(tk) -> (pessoa, vence); o mais antigo sai primeiro
 _TK_LOCK = threading.Lock()
+_TK_ARQ: list = [None]             # de que arquivo _TK veio (outra pasta de dados = outro arquivo)
+_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _tk_h(tk: str) -> str:
+    return hashlib.sha256(tk.encode("utf-8")).hexdigest()
+
+
+def _tk_path():
+    return store.data_dir() / "pessoas-sessoes.json"
+
+
+def _tk_carrega() -> None:
+    """Com _TK_LOCK. Lê data/pessoas-sessoes.json na primeira vez (ou se a pasta de dados mudou). Linha estranha ou
+    vencida fica de fora; arquivo ruim = ninguém identificado."""
+    p = _tk_path()
+    if _TK_ARQ[0] == p:
+        return
+    _TK_ARQ[0] = p
+    _TK.clear()
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    rows = raw.get("sessoes") if isinstance(raw, dict) else None
+    agora, validas = _parede(), []
+    for h, v in rows.items() if isinstance(rows, dict) else ():
+        if (isinstance(h, str) and _HASH_RE.fullmatch(h) and isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)
+                and isinstance(v[1], (int, float)) and not isinstance(v[1], bool) and v[1] > agora):
+            validas.append((v[1], h, v[0]))
+    for vence, h, pid in sorted(validas)[-TK_MAX:]:   # o mais antigo primeiro: é o que sai quando passa do teto
+        _TK[h] = (pid, vence)
+
+
+def _tk_grava() -> None:
+    """Com _TK_LOCK. Falha ao gravar não derruba a entrada da pessoa: ela só não sobrevive a um reinício."""
+    try:
+        store.atomic_write(_tk_path(), json.dumps({"v": 1, "sessoes": {h: list(v) for h, v in _TK.items()}}))
+    except OSError as exc:
+        print("[sessões] não gravou: %r" % exc, file=sys.stderr)
 
 
 def _tk_novo(pid: str) -> str:
     tk = secrets.token_urlsafe(24)
     with _TK_LOCK:
-        _TK[tk] = (pid, _clock() + TK_VIDA_S)
+        _tk_carrega()
+        _TK[_tk_h(tk)] = (pid, _parede() + TK_VIDA_S)
         while len(_TK) > TK_MAX:
             _TK.popitem(last=False)
+        _tk_grava()
     return tk
 
 
 def _tk_pessoa(tk):
+    if not isinstance(tk, str):
+        return None
     with _TK_LOCK:
-        hit = _TK.get(tk) if isinstance(tk, str) else None
+        _tk_carrega()
+        h = _tk_h(tk)
+        hit = _TK.get(h)
         if hit is None:
             return None
-        if hit[1] <= _clock():
-            del _TK[tk]
+        if hit[1] <= _parede():
+            del _TK[h]   # no disco ele fica até a próxima gravação; vencido não volta na leitura
             return None
         return hit[0]
 
 
+def _tk_tira(hs) -> None:
+    """Com _TK_LOCK: tira estes hashes e grava se algum existia."""
+    tirou = False
+    for h in hs:
+        if _TK.pop(h, None) is not None:
+            tirou = True
+    if tirou:
+        _tk_grava()
+
+
+def esquecer_pessoas() -> None:
+    """Depois de restaurar um backup (o backup.py do núcleo leva demandas.json): todo mundo se identifica de novo (a
+    pessoa pode não existir na cópia, ou ter outro código)."""
+    with _TK_LOCK:
+        _tk_carrega()
+        _tk_tira(list(_TK))
+
+
 def _tk_revoga(pid: str) -> None:
     with _TK_LOCK:
-        for k in [k for k, v in _TK.items() if v[0] == pid]:
-            del _TK[k]
+        _tk_carrega()
+        _tk_tira([h for h, v in _TK.items() if v[0] == pid])
 
 
 def _setor_ok(doc: dict, sid, nome: str) -> str:
@@ -186,7 +266,7 @@ def _pessoa_entrar(doc: dict, body: dict) -> dict:
     p = _find(doc["pessoas"], pid) if isinstance(pid, str) else None
     s = _find(doc["setores"], p.get("setor")) if p else None
     if p is None or not p.get("ativo") or s is None or not s.get("ativo") \
-            or not isinstance(p.get("sal"), str) or not SAL_RE.match(p["sal"]) or not isinstance(p.get("hash"), str):
+            or not isinstance(p.get("sal"), str) or not SAL_RE.fullmatch(p["sal"]) or not isinstance(p.get("hash"), str):
         raise ApiError(404, "Pessoa não encontrada.")
     return p
 
@@ -231,12 +311,22 @@ def _evento(d: dict, ev: str, quem: str, nota: str, t: int) -> None:
         del d["eventos"][1]   # o "created" fica; sai o mais antigo depois dele
 
 
-def _nota(doc: dict, aud: str, tipo: str, dem: str, texto: str, quem: str, t: int) -> None:
+def _nota(doc: dict, aud: str, tipo: str, dem: str, texto: str, quem: str, t: int, pid=None) -> None:
+    """Aviso do sino. aud = setor (ou "adm"); pid = só esta pessoa do setor (None = o setor todo). "lida" é do ADM;
+    as pessoas marcam em "lidas" (cada uma por si)."""
     nid = max([doc["seq"]["nota"]] + [n["id"] for n in doc["notas"]]) + 1
     doc["seq"]["nota"] = nid
-    doc["notas"].append({"id": nid, "aud": aud, "tipo": tipo, "dem": dem, "texto": texto, "quem": quem, "t": t,
-                         "lida": False})
+    doc["notas"].append({"id": nid, "aud": aud, "pid": pid, "tipo": tipo, "dem": dem, "texto": texto, "quem": quem,
+                         "t": t, "lida": False, "lidas": []})
     del doc["notas"][:-ds.MAX["notas"]]   # as mais antigas saem
+
+
+def _avisa(doc: dict, ponta: dict, tipo: str, d: dict, texto: str, quem: str, t: int) -> None:
+    """Aviso para uma ponta da demanda: a pessoa dela ou, sem pessoa, o setor (o Escritório que pediu = "adm")."""
+    if ponta is d["de"] and not ponta.get("p"):
+        _nota(doc, "adm", tipo, d["id"], texto, quem, t)
+    else:
+        _nota(doc, ponta["s"], tipo, d["id"], texto, quem, t, ponta.get("p"))
 
 
 def _fecha_pausa(d: dict, t: int) -> None:
@@ -291,7 +381,7 @@ def marcar_atrasos(doc: dict, agora: int) -> bool:
             d["atraso_avisado"] = True
             _evento(d, "late", SISTEMA, "", agora)
             _nota(doc, "adm", "late", d["id"], "", SISTEMA, agora)
-            _nota(doc, d["para"]["s"], "late", d["id"], "", SISTEMA, agora)
+            _avisa(doc, d["para"], "late", d, "", SISTEMA, agora)
             _stamp(d)
             mudou = True
     return mudou
@@ -306,7 +396,7 @@ def _devolve(doc: dict, pid: str, porque: str, t: int) -> None:
         d["status"], d["iniciado"] = "new", None
         d["para"]["p"] = None
         _evento(d, "reassigned", ADM, porque + " — voltou para a fila do setor", t)
-        _nota(doc, d["para"]["s"], "new", d["id"], "", ADM, t)
+        _avisa(doc, d["para"], "new", d, "", ADM, t)   # sem pessoa agora: o setor
         _stamp(d)
 
 
@@ -318,11 +408,30 @@ def _todas(doc: dict) -> list:
 
 # ---------- demandas ----------
 
+def _cid(doc: dict, body: dict):
+    """(chave, já feito?). A tela gera a chave ao abrir o formulário e a repete se a resposta se perder; repetida = o
+    pedido já foi gravado e não grava de novo. Sem chave (tela antiga): None."""
+    cid = body.get("cid")
+    if cid is None:
+        return None, False
+    if not isinstance(cid, str) or not CID_RE.fullmatch(cid):
+        raise ApiError(400, "Chave do pedido inválida.")
+    return cid, any(c[0] == cid for c in doc["cids"])
+
+
+def _anota_cid(doc: dict, cid, oque: str) -> None:
+    if cid is not None:
+        doc["cids"] = (doc["cids"] + [[cid, oque]])[-ds.MAX["cids"]:]
+
+
 def _criar(doc: dict, ator, body: dict, t: int):
-    titulo = _texto(body.get("titulo"), "Título", 5, 140)
+    cid, feito = _cid(doc, body)
+    if feito:
+        return False
+    titulo = _texto(body.get("titulo"), "Título", 5, 140, visivel=True)
     tipo = _de(body.get("tipo"), TIPOS, "Tipo")
     motivo = _de(body.get("motivo"), MOTIVOS, "Motivo")
-    prio = _de(body.get("prio"), PRIO, "Prioridade")
+    prio = _de(body.get("prio"), PRIO, "Prioridade", True)
     est = _int(body.get("est"), "Tempo estipulado", 1, EST_MAX)
     desc = _texto(_opcional(body.get("desc")), "Descrição", 0, 2000, nl=True) or "Sem descrição adicional."
     para = body.get("para")
@@ -339,12 +448,20 @@ def _criar(doc: dict, ator, body: dict, t: int):
     d = {"id": "SOL-%d" % n, "titulo": titulo, "tipo": tipo, "motivo": motivo, "prio": prio, "est": est,
          "de": de, "para": {"s": s, "p": p}, "desc": desc, "status": "new", "criado": t, "iniciado": None,
          "fim": None, "atraso_avisado": False, "pausas": [], "eventos": [], "comentarios": [], "anexos": []}
+    if doc["agenda"]["ativa"]:   # horário de serviço ligado: o prazo conta só dentro dos turnos e fica gravado
+        try:
+            d["prazo_em"] = ag.soma_util(ag.grade(doc["agenda"], s), t, est)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from None
+        d["agenda_v"] = doc["agenda"]["v"]
+        d["agenda_s"] = s   # a grade (e o prazo) ficam presos a este setor, mesmo se a demanda for repassada
     _evento(d, "created", quem, "", t)
     if p is not None:
         _evento(d, "assigned", quem, "Responsável: " + _nome_pessoa(doc, p), t)
     doc["demandas"].append(_stamp(d))
     doc["seq"]["demanda"] = n
-    _nota(doc, s, "new", d["id"], "", quem, t)
+    _anota_cid(doc, cid, d["id"])
+    _avisa(doc, d["para"], "new", d, "", quem, t)   # a pessoa escolhida; na fila, o setor
     if prio == "urg":
         _nota(doc, "adm", "urg", d["id"], "", quem, t)
 
@@ -361,8 +478,7 @@ def _aceitar(doc: dict, ator, body: dict, t: int):
         _evento(d, "assigned", nome, "Responsável: " + nome, t)
     d["status"], d["iniciado"] = "prog", t
     _evento(d, "started", nome, "", t)
-    if d["de"]["s"] != d["para"]["s"]:
-        _nota(doc, d["de"]["s"], "accepted", d["id"], "", nome, t)
+    _avisa(doc, d["de"], "accepted", d, "", nome, t)   # quem pediu (a tela não avisa a própria pessoa)
     _stamp(d)
 
 
@@ -380,8 +496,8 @@ def _pausar(doc: dict, ator, body: dict, t: int):
     d["pausas"].append({"ini": t, "fim": None, "motivo": motivo, "obs": obs, "por": nome})
     _evento(d, "paused", nome, motivo + (" — " + obs if obs else ""), t)
     _nota(doc, "adm", "pause", d["id"], motivo, nome, t)
-    if d["de"]["s"] != d["para"]["s"]:
-        _nota(doc, d["de"]["s"], "pause", d["id"], motivo, nome, t)
+    if d["de"].get("p"):   # pedido do Escritório: a nota "adm" acima já avisa
+        _avisa(doc, d["de"], "pause", d, motivo, nome, t)
     _stamp(d)
 
 
@@ -405,9 +521,9 @@ def _concluir(doc: dict, ator, body: dict, t: int):
     if d["iniciado"] is None:
         d["iniciado"] = t
     d["status"], d["fim"] = "done", t
+    calc.congela(d, t, doc["agendas"])
     _evento(d, "done", ator["nome"], nota, t)
-    if d["de"]["s"] != d["para"]["s"]:
-        _nota(doc, d["de"]["s"], "done", d["id"], "", ator["nome"], t)
+    _avisa(doc, d["de"], "done", d, "", ator["nome"], t)
     _stamp(d)
 
 
@@ -419,8 +535,9 @@ def _cancelar(doc: dict, ator, body: dict, t: int):
     motivo = _texto(_opcional(body.get("motivo")), "Motivo", 0, 500)
     _fecha_pausa(d, t)
     d["status"], d["fim"] = "canc", t
+    calc.congela(d, t, doc["agendas"])
     _evento(d, "canc", _quem(ator), motivo, t)
-    _nota(doc, d["para"]["s"], "canc", d["id"], motivo, _quem(ator), t)
+    _avisa(doc, d["para"], "canc", d, motivo, _quem(ator), t)
     _stamp(d)
 
 
@@ -432,15 +549,15 @@ def _reatribuir(doc: dict, ator, body: dict, t: int):
     s = _setor_ok(doc, body.get("s"), "Setor")
     p = _pessoa_do_setor(doc, body.get("p"), s)
     nota = _texto(_opcional(body.get("nota")), "Observação", 0, 500)
-    mudou = s != d["para"]["s"]
+    mudou, antes = s != d["para"]["s"], d["para"]["p"]
     if mudou or p is None:   # outro setor, ou sem responsável: volta à fila (aberta, sem início)
         _fecha_pausa(d, t)
         d["status"], d["iniciado"] = "new", None
     d["para"] = {"s": s, "p": p}
     _evento(d, "reassigned", _quem(ator), "Para " + s + (" · " + _nome_pessoa(doc, p) if p else "")
             + (" — " + nota if nota else ""), t)
-    if mudou:
-        _nota(doc, s, "new", d["id"], "", _quem(ator), t)
+    if mudou or (p is not None and p != antes):   # outro setor, ou uma pessoa nova escolhida
+        _avisa(doc, d["para"], "new", d, "", _quem(ator), t)
     _stamp(d)
 
 
@@ -450,7 +567,9 @@ def _cobrar(doc: dict, ator, body: dict, t: int):
         raise ApiError(403, "Só quem pediu ou o escritório pode cobrar.")
     _ativa(d)
     _evento(d, "nudge", _quem(ator), "", t)
-    _nota(doc, d["para"]["s"], "nudge", d["id"], "", _quem(ator), t)
+    _avisa(doc, d["para"], "nudge", d, "", _quem(ator), t)
+    if ator is not None:   # o escritório fica sabendo da cobrança (se não foi ele mesmo)
+        _nota(doc, "adm", "nudge", d["id"], "", _quem(ator), t)
     _stamp(d)
 
 
@@ -458,13 +577,13 @@ def _prioridade(doc: dict, ator, body: dict, t: int):
     _so_adm(ator)
     d = _dem(doc, body)
     _ativa(d)
-    prio = _de(body.get("prio"), PRIO, "Prioridade")
+    prio = _de(body.get("prio"), PRIO, "Prioridade", True)
     if prio == d["prio"]:
         return False
     _evento(d, "prio", ADM, PRIO.get(d["prio"], str(d["prio"])) + " → " + PRIO[prio], t)
     d["prio"] = prio
     if prio == "urg":
-        _nota(doc, d["para"]["s"], "nudge", d["id"], "Prioridade elevada para URGENTE", ADM, t)
+        _avisa(doc, d["para"], "nudge", d, "Prioridade elevada para URGENTE", ADM, t)
     _stamp(d)
 
 
@@ -476,6 +595,11 @@ def _estender(doc: dict, ator, body: dict, t: int):
     if d["est"] + minutos > EST_MAX:
         raise ApiError(400, "O tempo estipulado passaria de 30 dias.")
     d["est"] += minutos
+    if d.get("agenda_v") is not None:   # "+1 h" é uma hora de trabalho, a partir do prazo que já valia
+        try:
+            d["prazo_em"] = ag.soma_util(calc.grade_de(d, doc["agendas"]), calc.prazo(d), minutos)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from None
     if calc.prazo(d) > t:
         d["atraso_avisado"] = False
     _evento(d, "deadline", ADM, "+" + calc.dur(minutos), t)
@@ -486,10 +610,17 @@ def _comentar(doc: dict, ator, body: dict, t: int):
     d = _dem(doc, body)
     if ator is not None and ator["setor"] not in (d["de"]["s"], d["para"]["s"]):
         raise ApiError(403, "Só os setores da demanda podem comentar.")
+    cid, feito = _cid(doc, body)
+    if feito:
+        return False
     texto = _texto(body.get("texto"), "Comentário", 1, 1000, nl=True)
     if len(d["comentarios"]) >= ds.MAX["comentarios"]:
         raise ApiError(400, "Limite de comentários desta demanda atingido.")
     d["comentarios"].append({"quem": _quem(ator), "t": t, "texto": texto})
+    _anota_cid(doc, cid, d["id"])
+    # o sino avisa o outro lado: quem atende comentou -> quem pediu; senão -> quem atende
+    lado = d["de"] if ator is not None and ator["setor"] == d["para"]["s"] else d["para"]
+    _avisa(doc, lado, "comment", d, _corta(texto, 120), _quem(ator), t)
     _stamp(d)
 
 
@@ -556,8 +687,24 @@ def _anexo_apagar(doc: dict, ator, body: dict, t: int):
 
 # ---------- notas ----------
 
-def _aud(ator) -> str:
-    return "adm" if ator is None else ator["setor"]
+def _ve_nota(n: dict, ator) -> bool:
+    """A nota é deste ator? ADM: as "adm". Pessoa: as do setor dela para o setor todo ou só para ela."""
+    if ator is None:
+        return n.get("aud") == "adm"
+    return n.get("aud") == ator["setor"] and n.get("pid") in (None, ator["id"])
+
+
+def _marca_lida(n: dict, ator) -> bool:
+    """Marca como lida para este ator só (ADM: "lida"; pessoa: entra em "lidas"). False se já estava."""
+    if ator is None:
+        if n["lida"]:
+            return False
+        n["lida"] = True
+        return True
+    if calc.nota_lida(n, ator["id"]):
+        return False
+    n["lidas"].append(ator["id"])
+    return True
 
 
 def _nota_lida(doc: dict, ator, body: dict, t: int):
@@ -565,18 +712,14 @@ def _nota_lida(doc: dict, ator, body: dict, t: int):
     n = _find(doc["notas"], nid) if isinstance(nid, int) and not isinstance(nid, bool) else None
     if n is None:
         raise ApiError(404, "Notificação não encontrada.")
-    if n.get("aud") != _aud(ator):
+    if not _ve_nota(n, ator):
         raise ApiError(403, "Notificação de outra pessoa.")
-    if n["lida"]:
+    if not _marca_lida(n, ator):
         return False
-    n["lida"] = True
 
 
 def _notas_todas(doc: dict, ator, body: dict, t: int):
-    novas = [n for n in doc["notas"] if n.get("aud") == _aud(ator) and not n["lida"]]
-    for n in novas:
-        n["lida"] = True
-    if not novas:
+    if not [n for n in doc["notas"] if _ve_nota(n, ator) and _marca_lida(n, ator)]:
         return False
 
 
@@ -587,12 +730,38 @@ def _usado(doc: dict, chave: str, valor: str) -> bool:
     return any(d["de"][chave] == valor or d["para"][chave] == valor for d in _todas(doc))
 
 
+def _email(body: dict):
+    """E-mail opcional de pessoa ou setor (quem recebe o aviso): "" ou espaços = sem e-mail; guardado em minúsculas.
+    Campo ausente no pedido = não mexe (tela antiga). Devolve (veio?, e-mail ou None)."""
+    if "email" not in body:
+        return False, None
+    v = body["email"]
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return True, None
+    if not isinstance(v, str):
+        raise ApiError(400, "E-mail inválido.")
+    e = v.strip().lower()
+    if len(e) > EMAIL_MAX or not EMAIL_RE.fullmatch(e):
+        raise ApiError(400, "E-mail inválido: use algo como nome@empresa.com.br.")
+    return True, e
+
+
+def _poe_email(row: dict, veio: bool, e) -> None:
+    if not veio:
+        return
+    if e:
+        row["email"] = e
+    else:
+        row.pop("email", None)
+
+
 def _setor_salvar(doc: dict, ator, body: dict, t: int):
     _so_adm(ator)
     modo = _de(body.get("modo"), ("novo", "editar"), "Modo")
     nome = _texto(body.get("nome"), "Nome do setor", 3, 40)
     icone = _de(body.get("icone"), ICONES, "Ícone")
     cor = _de(body.get("cor"), CORES, "Cor")
+    veio, email = _email(body)
     sid = body.get("id")
     if modo == "novo":
         if not isinstance(sid, str) or not ds.SETOR_RE.fullmatch(sid):
@@ -602,13 +771,16 @@ def _setor_salvar(doc: dict, ator, body: dict, t: int):
             raise ApiError(400, "Esta sigla já está em uso.")
         if len(doc["setores"]) >= ds.MAX["setores"]:
             raise ApiError(400, "Limite de setores atingido.")
-        doc["setores"].append(_stamp({"id": sid, "nome": nome, "icone": icone, "cor": cor, "ativo": True}))
+        s = {"id": sid, "nome": nome, "icone": icone, "cor": cor, "ativo": True}
+        _poe_email(s, veio, email)
+        doc["setores"].append(_stamp(s))
         return
     s = _find(doc["setores"], sid)
     if s is None:
         raise ApiError(404, "Setor não encontrado.")
     _rev(body, s)
     s.update(nome=nome, icone=icone, cor=cor)
+    _poe_email(s, veio, email)
     _stamp(s)
 
 
@@ -641,10 +813,11 @@ def _setor_apagar(doc: dict, ator, body: dict, t: int):
         doc["pessoas"].remove(p)
         _tk_revoga(p["id"])
     doc["setores"].remove(s)
+    _agenda_sem_setor(doc, s["id"])
 
 
 def _novo_codigo(p: dict, codigo) -> None:
-    if not isinstance(codigo, str) or not CODE_RE.match(codigo):
+    if not isinstance(codigo, str) or not CODE_RE.fullmatch(codigo):
         raise ApiError(400, "O código tem exatamente 4 números.")
     p["sal"] = secrets.token_hex(16)
     p["hash"] = _hash(codigo, p["sal"])
@@ -662,6 +835,7 @@ def _pessoa_salvar(doc: dict, ator, body: dict, t: int):
     modo = _de(body.get("modo"), ("novo", "editar"), "Modo")
     nome = _texto(body.get("nome"), "Nome", 2, 60)
     setor = body.get("setor")
+    veio, email = _email(body)
     if modo == "novo":
         _rev(body, None)
         setor = _setor_ok(doc, setor, "Setor")
@@ -669,6 +843,7 @@ def _pessoa_salvar(doc: dict, ator, body: dict, t: int):
             raise ApiError(400, "Limite de pessoas atingido.")
         n = max([doc["seq"]["pessoa"]] + [_pessoa_num(p) + 1 for p in doc["pessoas"]])
         p = {"id": "p%d" % n, "nome": nome, "setor": setor, "mat": "M%d" % (100 + n), "ativo": True}
+        _poe_email(p, veio, email)
         _novo_codigo(p, body.get("codigo"))
         doc["pessoas"].append(_stamp(p))
         doc["seq"]["pessoa"] = n + 1
@@ -683,6 +858,7 @@ def _pessoa_salvar(doc: dict, ator, body: dict, t: int):
     if body.get("codigo") not in (None, ""):
         _novo_codigo(p, body.get("codigo"))
     p.update(nome=nome, setor=setor)
+    _poe_email(p, veio, email)
     _stamp(p)
 
 
@@ -713,6 +889,50 @@ def _pessoa_apagar(doc: dict, ator, body: dict, t: int):
     _tk_revoga(p["id"])
 
 
+# ---------- horário de serviço ----------
+
+def _agenda_sem_setor(doc: dict, sid: str) -> None:
+    """Setor excluído: tira o horário próprio e os feriados dele da agenda (senão todo `agenda/salvar` seguinte
+    falharia por "setor inválido" e a tela, que não lista o setor, não teria como remover). Muda uma versão."""
+    a = doc["agenda"]
+    feriados = []
+    for f in a["feriados"]:
+        resto = [x for x in f["setores"] if x != sid]
+        if f["setores"] and not resto:
+            continue   # o feriado era só desse setor
+        feriados.append({**f, "setores": resto})
+    novo = {**a, "setores": {k: v for k, v in a["setores"].items() if k != sid}, "feriados": feriados}
+    if ag.sem_versao(novo) == ag.sem_versao(a):
+        return
+    novo["v"] = a["v"] + 1
+    doc["agenda"] = novo
+    em_uso = {str(d["agenda_v"]) for d in doc["demandas"] if calc.ativa(d) and d.get("agenda_v") is not None}
+    em_uso.add(str(novo["v"]))
+    doc["agendas"][str(novo["v"])] = json.loads(json.dumps(novo))
+    doc["agendas"] = {v: x for v, x in doc["agendas"].items() if v in em_uso}
+
+
+def _agenda_salvar(doc: dict, ator, body: dict, t: int):
+    """O ADM grava o horário de serviço inteiro (padrão, exceções por setor, feriados). Só vale para demandas criadas
+    daqui para frente: cada demanda guarda a versão que usou (`agenda_v`) e a tela de cada uma segue nela."""
+    _so_adm(ator)
+    atual = doc["agenda"]
+    try:
+        novo = ag.normaliza(body.get("agenda"), {s["id"] for s in doc["setores"]})
+    except ValueError as exc:
+        raise ApiError(400, str(exc)) from None
+    if novo["v"] != atual["v"]:
+        raise ApiError(409, "Outro aparelho alterou o horário de serviço. Recarregue e confira antes de salvar.")
+    if ag.sem_versao(novo) == ag.sem_versao(atual):
+        return False   # nada mudou: não gasta uma versão
+    novo["v"] = atual["v"] + 1
+    doc["agenda"] = novo
+    em_uso = {str(d["agenda_v"]) for d in doc["demandas"] if calc.ativa(d) and d.get("agenda_v") is not None}
+    em_uso.add(str(novo["v"]))
+    doc["agendas"][str(novo["v"])] = json.loads(json.dumps(novo))
+    doc["agendas"] = {v: a for v, a in doc["agendas"].items() if v in em_uso}
+
+
 # ---------- leituras de ADM ----------
 
 def _historico(doc: dict, ator, body: dict, t: int) -> dict:
@@ -720,7 +940,7 @@ def _historico(doc: dict, ator, body: dict, t: int) -> dict:
     de = _int(body.get("de"), "Início", 0, 10 ** 15)
     ate = _int(body.get("ate"), "Fim", de, 10 ** 15)
     rows = sorted((d for d in _todas(doc) if de <= d["criado"] <= ate), key=lambda d: -d["criado"])[:HIST_MAX]
-    return {"demandas": [calc.publica(d, t) for d in rows]}
+    return {"demandas": [calc.publica(d, t, doc["agendas"]) for d in rows]}
 
 
 def _crono(doc: dict, ator, body: dict, t: int) -> dict:
@@ -728,11 +948,28 @@ def _crono(doc: dict, ator, body: dict, t: int) -> dict:
     dias = body.get("dias")
     if isinstance(dias, bool) or dias not in (1, 7, 30):
         raise ApiError(400, "Período inválido.")
-    return calc.crono(_todas(doc), t, dias)
+    return calc.crono(_todas(doc), t, dias, doc["agendas"], doc["agenda"])
+
+
+def _cronograma(doc: dict, ator, body: dict, t: int) -> dict:
+    """Cronograma multidia da janela pedida, agrupado por setor ou por pessoa. Só leitura: nada muda no rev.
+    O teto de linhas é do servidor (calc.GANTT_MULTI); a tela recebe `cortado` e avisa."""
+    _so_adm(ator)
+    de = _int(body.get("de"), "Início", 0, 10 ** 15)
+    ate = _int(body.get("ate"), "Fim", 0, 10 ** 15)
+    de, ate = min(de, ate), max(de, ate)
+    if ate <= de:
+        raise ApiError(400, "Fim inválido.")
+    if ate - de > CRONO_MAX:
+        raise ApiError(400, "Período de até 31 dias.")
+    por = _de(body.get("por"), CRONO_POR, "Agrupamento")
+    return calc.gantt(_todas(doc), t, de, ate, por, agendas=doc["agendas"], agenda=doc["agenda"])
 
 
 def _vista_de(doc: dict, ator, t: int) -> dict:
-    return calc.vista(doc, t, ator, ds.uso_anexos() if ator is None else None)
+    if ator is not None:
+        return calc.vista(doc, t, ator)
+    return calc.vista(doc, t, None, ds.uso_anexos())
 
 
 def _vista(doc: dict, ator, body: dict, t: int) -> dict:
@@ -746,17 +983,38 @@ ESCRITAS = {
     "demanda/comentar": _comentar, "anexo/apagar": _anexo_apagar, "nota/lida": _nota_lida, "nota/todas": _notas_todas,
     "setor/salvar": _setor_salvar, "setor/ativar": _setor_ativar, "setor/apagar": _setor_apagar,
     "pessoa/salvar": _pessoa_salvar, "pessoa/ativar": _pessoa_ativar, "pessoa/apagar": _pessoa_apagar,
+    "agenda/salvar": _agenda_salvar,
 }
-LEITURAS = {"vista": _vista, "historico": _historico, "crono": _crono}
+LEITURAS = {"vista": _vista, "historico": _historico, "crono": _crono, "cronograma": _cronograma}
+
+
+def _corta(v, n: int) -> str:
+    v = v if isinstance(v, str) else ""
+    return v if len(v) <= n else v[:n - 1].rstrip() + "…"
 
 
 def _gravar(doc: dict, ator, t: int, acao, body: dict) -> tuple:
-    """Sob o LOCK: aplica a ação, marca atrasos e grava se algo mudou. Devolve (vista, depois)."""
+    """Sob o LOCK: aplica a ação, marca atrasos e grava se algo mudou. Devolve (vista, depois); o depois (apagar o
+    arquivo do anexo) roda fora do LOCK."""
     _RV[0] = doc["rev"] + 1
     r = acao(doc, ator, body, t)
+    depois = r if callable(r) else None
     if marcar_atrasos(doc, t) or r is not False:
         ds.commit(doc)
-    return _vista_de(doc, ator, t), r if callable(r) else None
+    return _vista_de(doc, ator, t), depois
+
+
+def tick(agora: int | None = None) -> bool:
+    """Uma rodada periódica: marca os atrasos sem esperar alguém gravar algo. Só grava se alguma demanda passou do
+    prazo agora (o rev muda e as telas avisam)."""
+    t = _agora() if agora is None else agora
+    with LOCK:
+        doc = ds.load()
+        _RV[0] = doc["rev"] + 1
+        if not marcar_atrasos(doc, t):
+            return False
+        ds.commit(doc)
+    return True
 
 
 def _entrar(body: dict, t: int) -> dict:
@@ -768,6 +1026,25 @@ def _entrar(body: dict, t: int) -> dict:
             raise ApiError(409, "O código desta pessoa mudou. Tente de novo.")
         v = calc.vista(doc, t, p)
     return {"tk": _tk_novo(p["id"]), "eu": v["eu"], "vista": v}
+
+
+def _prefs(body: dict, papel) -> dict:
+    """"Meus avisos": {tk?} lê; {tk?, prefs: {...}} grava; {tk?, padrao: true} volta ao padrão. Cada um só as
+    próprias (o ADM = "adm"). Fica em data/avisos.json: não muda o rev do banco."""
+    with LOCK:
+        doc = ds.load()
+        ator = _ator(doc, body, papel)
+    chave = "adm" if ator is None else ator["id"]
+    try:
+        if body.get("padrao") is True:
+            out = av.salvar_de(chave, {"padrao": True})
+        elif "prefs" in body:
+            out = av.salvar_de(chave, body["prefs"] if isinstance(body["prefs"], dict) else None)
+        else:
+            out = av.de(chave)
+    except av.AvisoErro as exc:
+        raise ApiError(exc.status, str(exc)) from None
+    return {"prefs": out}
 
 
 def _anexo_enviar(body: dict, papel, t: int) -> dict:
@@ -833,14 +1110,17 @@ def _handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
     if rest == "entrar":
         return _entrar(body, t)
     if rest == "sair":
-        with _TK_LOCK:
-            if isinstance(body.get("tk"), str):
-                _TK.pop(body["tk"], None)
+        if isinstance(body.get("tk"), str):
+            with _TK_LOCK:
+                _tk_carrega()
+                _tk_tira([_tk_h(body["tk"])])
         return {"ok": True}
     if rest == "anexo/enviar":
         return _anexo_enviar(body, papel, t)
     if rest == "anexo/ler":
         return _ler_anexo(body.get("aid"), papel, body)
+    if rest == "aviso/prefs":
+        return _prefs(body, papel)
     acao = ESCRITAS.get(rest)
     leitura = LEITURAS.get(rest)
     if acao is None and leitura is None:
@@ -853,4 +1133,6 @@ def _handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
         out, depois = _gravar(doc, ator, t, acao, body)
     if depois is not None:
         depois()
+        if isinstance(out, dict) and out.get("anexos_uso") is not None:   # o arquivo só sai aqui: o total já não é o da vista
+            out["anexos_uso"] = ds.uso_anexos()
     return out

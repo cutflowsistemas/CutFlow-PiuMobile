@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent   # pasta do módulo
 sys.path.insert(0, str(HERE))
 
 import demandas_calc as calc
@@ -163,6 +163,65 @@ class Vista(unittest.TestCase):
         doc = self.doc()
         doc["notas"] = [{"aud": "adm", "id": 5}, {"aud": "adm", "t": T0}]
         self.assertEqual(calc.vista(doc, T0)["notas"], [{"aud": "adm", "t": T0}, {"aud": "adm", "id": 5}])
+
+
+class Email(unittest.TestCase):
+    """O e-mail de pessoa e setor só vai para a tela do ADM."""
+    P = {"id": "p1", "nome": "Ana", "setor": "CNC", "mat": "M101", "ativo": True, "_rv": 3, "email": "ana@x.com"}
+    S = {"id": "CNC", "nome": "Corte", "icone": "⚙️", "cor": "#3B82F6", "ativo": True, "_rv": 2, "email": "corte@x.com"}
+
+    def test_publica_com_e_sem_adm(self):
+        self.assertEqual(calc.pessoa_publica(self.P, True)["email"], "ana@x.com")
+        self.assertEqual(calc.setor_publico(self.S, True)["email"], "corte@x.com")
+        for f, row in ((calc.pessoa_publica, self.P), (calc.setor_publico, self.S)):
+            self.assertNotIn("email", f(row))
+            self.assertNotIn("email", f(row, False))
+            self.assertNotIn("email", f(dict(row, email=None), True))
+            self.assertNotIn("email", f({k: v for k, v in row.items() if k != "email"}, True))
+            self.assertEqual(set(f(row, True)) - set(f(row)), {"email"})
+
+    def test_vista(self):
+        doc = {"rev": 1, "setores": [self.S], "pessoas": [self.P], "demandas": [], "notas": []}
+        adm = calc.vista(doc, T0)
+        self.assertEqual((adm["setores"][0]["email"], adm["pessoas"][0]["email"]), ("corte@x.com", "ana@x.com"))
+        eu = {"id": "p1", "nome": "Ana", "setor": "CNC", "mat": "M101"}
+        pes = calc.vista(doc, T0, eu)
+        self.assertNotIn("email", pes["setores"][0])
+        self.assertNotIn("email", pes["pessoas"][0])
+
+
+class NotasPorPessoa(unittest.TestCase):
+    EU = {"id": "p1", "setor": "CNC"}
+
+    def doc(self):
+        n = lambda i, **kw: dict({"id": i, "aud": "CNC", "pid": None, "t": i, "lida": False, "lidas": []}, **kw)  # noqa: E731
+        return {"notas": [n(1), n(2, pid="p1"), n(3, pid="p2"), n(4, aud="PCP"), n(5, aud="adm", lida=True),
+                          n(6, lidas=["p1"]), {"id": 7, "aud": "CNC", "t": 7, "lida": True},
+                          {"id": 8, "aud": "CNC", "t": 8, "lida": False}, n(9, lida=True)]}
+
+    def test_pessoa(self):
+        sel = calc.notas_de(self.doc(), self.EU)
+        self.assertEqual([(x["id"], x["lida"]) for x in sel], [(9, False), (8, False), (7, True), (6, True), (2, False), (1, False)])
+        self.assertTrue(all("lidas" not in x for x in sel))
+
+    def test_adm(self):
+        sel = calc.notas_de(self.doc(), None)
+        self.assertEqual([(x["id"], x["lida"]) for x in sel], [(5, True)])
+        self.assertNotIn("lidas", sel[0])
+
+    def test_nao_mexe_no_doc(self):
+        doc = self.doc()
+        calc.notas_de(doc, self.EU)
+        self.assertEqual(doc["notas"][5]["lidas"], ["p1"])
+        self.assertFalse(doc["notas"][8]["lida"] is not True)
+
+    def test_nota_lida(self):
+        self.assertTrue(calc.nota_lida({"lidas": ["p1"], "pid": None}, "p1"))
+        self.assertFalse(calc.nota_lida({"lidas": ["p2"], "pid": None, "lida": True}, "p1"), "a do ADM não conta para a pessoa")
+        self.assertTrue(calc.nota_lida({"lida": True}, "p1"))
+        self.assertFalse(calc.nota_lida({"lida": 1}, "p1"))
+        self.assertFalse(calc.nota_lida({}, "p1"))
+        self.assertFalse(calc.nota_lida({"lidas": None}, "p1"))
 
 
 class Feed(unittest.TestCase):
@@ -439,6 +498,390 @@ class Sobreviventes(unittest.TestCase):
         rows = [dem(i, motivo=m) for i, m in enumerate(["Outro", "Retrabalho", "Falta de material"])]
         self.assertEqual([m["motivo"] for m in calc.crono(rows, T0 + MIN, 7)["motivos"]],
                          ["Falta de material", "Outro", "Retrabalho"])
+
+
+class GanttJanela(unittest.TestCase):
+    """A janela do cronograma: cálculo de tempo, por isso meta de 90% de cobertura e de mutação."""
+
+    LINHA = {"id", "de", "para", "titulo", "segs", "prazo", "atrasada", "viva"}
+
+    def test_janela_de_hoje_inalterada(self):
+        """Sem `por`, a saída é a de sempre: nem chave nova no objeto, nem na linha."""
+        g = calc.gantt([dem(1)], T0 + MIN)
+        self.assertEqual(set(g), {"ini", "fim", "linhas"})
+        self.assertEqual(set(g["linhas"][0]), self.LINHA)
+        self.assertEqual((g["ini"], g["fim"]), (T0 + MIN - 10 * HORA, T0 + MIN + 3 * HORA))
+
+    def test_janela_explicita_sem_agrupar(self):
+        """ini/fim valem sem `por`, e a seleção de 14 ativas + 4 concluídas continua a mesma."""
+        rows = [dem(i) for i in range(20)] + [dem(100 + i, status="done", fim=T0 + MIN) for i in range(6)]
+        g = calc.gantt(rows, T0 + MIN, T0 - 2 * HORA, T0 + 2 * HORA)
+        self.assertEqual((g["ini"], g["fim"]), (T0 - 2 * HORA, T0 + 2 * HORA))
+        self.assertEqual(set(g), {"ini", "fim", "linhas"})
+        self.assertEqual(len(g["linhas"]), calc.GANTT_ATIVAS + calc.GANTT_FEITAS)
+
+    def test_janela(self):
+        self.assertEqual(calc._janela(T0), (T0 - 10 * HORA, T0 + 3 * HORA))
+        self.assertEqual(calc._janela(T0, T0 + HORA, T0 - HORA), (T0 - HORA, T0 + HORA))   # invertida, ordenada
+        self.assertEqual(calc._janela(T0, T0, T0), (T0, T0))                               # vazia, não estoura
+        self.assertEqual(calc._janela(T0, T0 + HORA, None), (T0 + HORA, T0 + 3 * HORA))
+        self.assertEqual(calc._janela(T0, None, T0 - HORA), (T0 - 10 * HORA, T0 - HORA))
+        self.assertEqual(calc._janela(T0, 0, 0), (0, 0))   # 0 é limite, não "não informado"
+
+    def test_na_janela_um_caso_por_ramo(self):
+        j = (T0, T0 + 4 * HORA)
+        # prazo dentro da janela, trechos fora: entra pelo prazo
+        self.assertIs(calc._na_janela(dem(1, criado=T0 - 10 * HORA, est=11 * 60, fim=T0 - 9 * HORA, status="done"),
+                                      *j, T0 + 5 * HORA), True)
+        # concluída inteiramente antes: sai
+        self.assertIs(calc._na_janela(dem(2, criado=T0 - 10 * HORA, est=60, fim=T0 - 9 * HORA, status="done"),
+                                      *j, T0 + 5 * HORA), False)
+        # concluída com um trecho cruzando o começo da janela: entra
+        self.assertIs(calc._na_janela(dem(3, criado=T0 - HORA, est=60, iniciado=T0 - HORA, fim=T0 + HORA,
+                                          status="done"), *j, T0 + 5 * HORA), True)
+        # engloba a janela inteira: entra
+        self.assertIs(calc._na_janela(dem(4, criado=T0 - 10 * HORA, est=60, iniciado=T0 - 10 * HORA,
+                                          fim=T0 + 10 * HORA, status="done"), *j, T0 + 20 * HORA), True)
+        # toda depois: sai
+        self.assertIs(calc._na_janela(dem(5, criado=T0 + 9 * HORA, est=60, fim=T0 + 10 * HORA, status="done"),
+                                      *j, T0 + 11 * HORA), False)
+        # encosta na borda sem cruzar: sai (fim exatamente em ini)
+        self.assertIs(calc._na_janela(dem(6, criado=T0 - HORA, est=600, fim=T0, status="done"),
+                                      *j, T0 + 5 * HORA), False)
+
+    def test_por_setor(self):
+        rows = [dem(1, para={"s": "CNC", "p": "a"}), dem(2, para={"s": "CNC", "p": "b"}),
+                dem(3, para={"s": "ALM", "p": "c"}, status="done", fim=T0 + MIN),
+                dem(4, para={"s": "SLD", "p": "d"})]
+        g = calc.gantt(rows, T0 + MIN, T0 - HORA, T0 + 2 * HORA, "setor")
+        self.assertEqual(set(g), {"ini", "fim", "por", "agora", "cortado", "grupos"})
+        self.assertEqual((g["por"], g["agora"], g["cortado"]), ("setor", T0 + MIN, False))
+        # CNC tem 2 ativas, SLD 1 ativa, ALM nenhuma: ativas desc, depois total desc, depois a sigla
+        self.assertEqual([x["chave"] for x in g["grupos"]], ["CNC", "SLD", "ALM"])
+        self.assertEqual([(x["n"], x["ativas"]) for x in g["grupos"]], [(2, 2), (1, 1), (1, 0)])
+        ids = [ln["id"] for x in g["grupos"] for ln in x["linhas"]]
+        self.assertEqual(sorted(ids), ["SOL-1", "SOL-2", "SOL-3", "SOL-4"])   # nenhuma repetida entre grupos
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_por_setor_desempata_pela_sigla(self):
+        rows = [dem(1, para={"s": "ZZZ", "p": "a"}), dem(2, para={"s": "AAA", "p": "b"})]
+        g = calc.gantt(rows, T0 + MIN, T0 - HORA, T0 + 2 * HORA, "setor")
+        self.assertEqual([x["chave"] for x in g["grupos"]], ["AAA", "ZZZ"])
+
+    def test_por_pessoa(self):
+        rows = [dem(1, para={"s": "CNC", "p": "ana"}), dem(2, para={"s": "CNC", "p": "ana"}),
+                dem(3, para={"s": "CNC", "p": None}), dem(4, para={"s": "ALM", "p": None})]
+        g = calc.gantt(rows, T0 + MIN, T0 - HORA, T0 + 2 * HORA, "pessoa")
+        chaves = [x["chave"] for x in g["grupos"]]
+        self.assertEqual(sorted(chaves, key=str), [None, "ana"])   # a fila do setor é um grupo só
+        porc = {x["chave"]: x for x in g["grupos"]}
+        self.assertEqual(porc["ana"]["n"], 2)   # duas da mesma pessoa no mesmo grupo
+        self.assertEqual(porc[None]["n"], 2)    # SOL-3 e SOL-4 juntas, sem pessoa
+        self.assertEqual([ln["id"] for ln in porc["ana"]["linhas"]], ["SOL-1", "SOL-2"])   # por criação
+
+    def test_plano_e_pessoa_so_no_multidia(self):
+        d = dem(1, criado=T0, est=90, para={"s": "CNC", "p": "ana"})
+        ln = calc.gantt([d], T0 + MIN, T0 - HORA, T0 + 4 * HORA, "setor")["grupos"][0]["linhas"][0]
+        self.assertEqual(set(ln), self.LINHA | {"p", "plano"})
+        self.assertEqual(ln["plano"], {"a": T0, "b": T0 + 90 * MIN})
+        self.assertEqual(ln["p"], "ana")
+        self.assertNotIn("plano", calc.gantt([d], T0 + MIN)["linhas"][0])   # ausente na janela de hoje
+        self.assertNotIn("p", calc.gantt([d], T0 + MIN)["linhas"][0])
+
+    def test_plano_com_est_grande_e_pequeno(self):
+        grande = dem(1, criado=T0, est=calc.DIA // MIN)   # prazo muito depois do fim da janela
+        ln = calc.gantt([grande], T0 + MIN, T0 - HORA, T0 + HORA, "setor")["grupos"][0]["linhas"][0]
+        self.assertEqual(ln["plano"], {"a": T0, "b": T0 + calc.DIA})
+        curto = dem(2, criado=T0, est=0)
+        ln2 = calc.gantt([curto], T0 + MIN, T0 - HORA, T0 + HORA, "setor")["grupos"][0]["linhas"][0]
+        self.assertEqual(ln2["plano"], {"a": T0, "b": T0})   # est=0: plano de duração zero, sem estourar
+
+    def test_limite_e_cortado(self):
+        rows = [dem(i, criado=T0 + i * MIN) for i in range(5)]
+        j = (T0 - HORA, T0 + 6 * HORA)
+        g = calc.gantt(rows, T0 + MIN, *j, "setor", limite=2)
+        self.assertIs(g["cortado"], True)
+        self.assertEqual(sum(len(x["linhas"]) for x in g["grupos"]), 2)
+        cabe = calc.gantt(rows, T0 + MIN, *j, "setor", limite=5)
+        self.assertIs(cabe["cortado"], False)
+        self.assertEqual(sum(len(x["linhas"]) for x in cabe["grupos"]), 5)
+        zero = calc.gantt(rows, T0 + MIN, *j, "setor", limite=0)
+        self.assertEqual((zero["grupos"], zero["cortado"]), ([], True))
+
+    def test_teto_padrao(self):
+        rows = [dem(i, criado=T0 + i * MIN) for i in range(calc.GANTT_MULTI + 30)]
+        g = calc.gantt(rows, T0 + MIN, T0 - HORA, T0 + 200 * HORA, "setor")
+        self.assertEqual(sum(len(x["linhas"]) for x in g["grupos"]), calc.GANTT_MULTI)
+        self.assertIs(g["cortado"], True)
+
+    def test_corte_respeita_a_atencao(self):
+        """Com o teto estourado, a atrasada e a urgente ficam; a tranquila sai."""
+        j = (T0 - 10 * HORA, T0 + 10 * HORA)
+        agora = T0 + 5 * HORA
+        atras = dem(1, criado=T0, est=60)                      # prazo T0+1h, já estourado em agora
+        urg = dem(2, criado=T0 + 4 * HORA, est=600, prio="urg")
+        calma = dem(3, criado=T0 + 4 * HORA, est=600, prio="low")
+        g = calc.gantt([calma, urg, atras], agora, *j, "setor", limite=2)
+        self.assertEqual(sorted(ln["id"] for x in g["grupos"] for ln in x["linhas"]), ["SOL-1", "SOL-2"])
+        self.assertIs(g["cortado"], True)
+
+    def test_cancelada_nunca_entra(self):
+        """O multidia mostra ativas e concluídas; cancelada fica fora mesmo dentro da janela."""
+        c = dem(1, status="canc", criado=T0, est=60, fim=T0 + MIN)
+        self.assertEqual(calc.gantt([c], T0 + MIN, T0 - HORA, T0 + 2 * HORA, "setor")["grupos"], [])
+
+    def test_janela_nao_usa_fuso(self):
+        """A janela é só aritmética de ms: o mesmo instante dá o mesmo resultado em qualquer fuso."""
+        rows = [dem(1, criado=T0, est=60)]
+        a = calc.gantt(rows, T0 + MIN, T0 - 31 * calc.DIA, T0, "setor")
+        b = calc.gantt(rows, T0 + MIN, T0 - 31 * calc.DIA, T0, "setor")
+        self.assertEqual(a, b)
+        self.assertEqual((a["ini"], a["fim"]), (T0 - 31 * calc.DIA, T0))
+
+    def test_constantes(self):
+        """Os números são contrato com a tela e com o CONTRATO.md; um teste que os lesse não os travaria."""
+        self.assertEqual((calc.GANTT_ATIVAS, calc.GANTT_FEITAS), (14, 4))
+        self.assertEqual((calc.GANTT_ATRAS, calc.GANTT_FRENTE), (10 * HORA, 3 * HORA))
+        self.assertEqual(calc.GANTT_MULTI, 120)
+
+    def test_na_janela_nas_bordas_exatas(self):
+        j = (T0, T0 + 4 * HORA)
+        agora = T0 + 10 * HORA
+        # prazo exatamente no começo da janela: entra
+        self.assertIs(calc._na_janela(dem(1, criado=T0 - HORA, est=60, fim=T0 - 30 * MIN, status="done"),
+                                      *j, agora), True)
+        # prazo exatamente no fim da janela: entra
+        self.assertIs(calc._na_janela(dem(2, criado=T0 + 3 * HORA, est=60, fim=T0 + 3 * HORA + MIN,
+                                          status="done"), *j, agora), True)
+        # um trecho que começa exatamente no fim da janela, com o prazo depois: não entra
+        self.assertIs(calc._na_janela(dem(3, criado=T0 + 4 * HORA, est=60, fim=T0 + 6 * HORA, status="done"),
+                                      *j, agora), False)
+        # um trecho que termina exatamente no começo da janela: não entra
+        self.assertIs(calc._na_janela(dem(4, criado=T0 - 2 * HORA, est=600, fim=T0, status="done"),
+                                      *j, agora), False)
+        # prazo exatamente no fim da janela e nenhum trecho cruzando: entra só pelo prazo. Isola o ramo do
+        # prazo do ramo dos trechos, que no caso acima respondia pelos dois.
+        so_prazo = dem(5, criado=T0 + 4 * HORA, est=0, fim=T0 + 4 * HORA, status="done")
+        self.assertEqual([(s["a"], s["b"]) for s in calc.segs(so_prazo, agora)], [(T0 + 4 * HORA, T0 + 4 * HORA)])
+        self.assertIs(calc._na_janela(so_prazo, *j, agora), True)
+
+    def test_grupos_desempatam_pelo_total_antes_da_chave(self):
+        """Com as mesmas ativas, ganha quem tem mais linhas — e isso vem antes da ordem alfabética."""
+        rows = [dem(1, para={"s": "ZZZ", "p": "a"}),
+                dem(2, para={"s": "ZZZ", "p": "b"}, status="done", fim=T0 + MIN),
+                dem(3, para={"s": "ZZZ", "p": "c"}, status="done", fim=T0 + MIN),
+                dem(4, para={"s": "AAA", "p": "d"})]
+        g = calc.gantt(rows, T0 + MIN, T0 - HORA, T0 + 2 * HORA, "setor")
+        self.assertEqual([(x["chave"], x["n"], x["ativas"]) for x in g["grupos"]], [("ZZZ", 3, 1), ("AAA", 1, 1)])
+
+    def test_crono_continua_chamando_a_janela_de_hoje(self):
+        g = calc.crono([dem(1)], T0 + MIN, 7)["gantt"]
+        self.assertEqual(set(g), {"ini", "fim", "linhas"})
+
+
+# ---------- horário de serviço ----------
+
+import demandas_agenda as ag
+
+
+def loc(a, m, d, h=0, mi=0):
+    """Instante local em ms: o horário de serviço é da hora do relógio, não de um T0 qualquer."""
+    return int(datetime.datetime(a, m, d, h, mi).timestamp() * 1000)
+
+
+SEXTA, SEG2 = loc(2026, 11, 13), loc(2026, 11, 16)   # sexta e a segunda seguinte
+AGENDA = {"ativa": True, "v": 1, "padrao": {"dias": [1, 2, 3, 4, 5], "turnos": [["07:00", "12:00"], ["13:00", "17:00"]]},
+          "setores": {}, "feriados": []}
+AGENDAS = {"1": AGENDA}
+
+
+def hora(d):
+    """Demanda criada na sexta às 16:00, com estimativa de 60 min, no horário de serviço da versão 1 (prazo gravado
+    na segunda às 12:00, longe: os testes de atenção não querem 'atrasada' por acidente)."""
+    return dem(1, **{"criado": SEXTA + 16 * HORA, "est": 60, "agenda_v": 1, "prazo_em": SEG2 + 12 * HORA, **d})
+
+
+class Util(unittest.TestCase):
+    def test_prazo_gravado_vence_o_corrido(self):
+        self.assertEqual(calc.prazo(dem(est=90)), T0 + 90 * MIN)
+        self.assertEqual(calc.prazo(dem(est=90, prazo_em=T0 + 5)), T0 + 5)
+        self.assertEqual(calc.prazo(dem(est=90, prazo_em=0)), 0)                     # 0 é um valor
+        for ruim in (None, "9", 1.5, True):
+            self.assertEqual(calc.prazo(dem(est=90, prazo_em=ruim)), T0 + 90 * MIN, ruim)
+
+    def test_grade_de(self):
+        self.assertIsNone(calc.grade_de(dem(), AGENDAS))                              # sem agenda_v: corrido
+        self.assertIsNone(calc.grade_de(dem(agenda_v=1), None))
+        self.assertIsNone(calc.grade_de(dem(agenda_v=1), {}))
+        self.assertIsNone(calc.grade_de(dem(agenda_v=2), AGENDAS))                    # versão que já não existe
+        g = calc.grade_de(dem(agenda_v=1), AGENDAS)
+        self.assertEqual(g["dias"], frozenset({1, 2, 3, 4, 5}))
+        sld = {"1": {**AGENDA, "setores": {"CNC": {"dias": [6], "turnos": [["06:00", "10:00"]]}}}}
+        self.assertEqual(calc.grade_de(dem(agenda_v=1), sld)["dias"], frozenset({6}))   # o setor destino manda
+
+    def test_duracoes_so_no_expediente(self):
+        d = hora({"iniciado": SEG2 + 9 * HORA, "fim": SEG2 + 11 * HORA, "status": "done",
+                  "pausas": [pz(SEG2 + 9 * HORA + 30 * MIN, SEG2 + 10 * HORA)]})
+        agora = SEG2 + 12 * HORA
+        self.assertEqual(calc.espera_ms(d, agora, AGENDAS), 3 * HORA)       # sexta 16-17 e segunda 7-9
+        self.assertEqual(calc.pausado_ms(d, agora, AGENDAS), 30 * MIN)
+        self.assertEqual(calc.execucao_ms(d, agora, AGENDAS), 90 * MIN)
+        self.assertEqual(calc.total_ms(d, agora, AGENDAS), 5 * HORA)
+        # sem as agendas: tempo corrido como sempre
+        self.assertEqual(calc.total_ms(d, agora), SEG2 + 11 * HORA - (SEXTA + 16 * HORA))
+        self.assertEqual(calc.espera_ms(d, agora), SEG2 + 9 * HORA - (SEXTA + 16 * HORA))
+
+    def test_pausa_que_atravessa_o_fim_de_semana(self):
+        d = hora({"iniciado": SEXTA + 16 * HORA, "status": "pause",
+                  "pausas": [pz(SEXTA + 16 * HORA, SEG2 + 8 * HORA)]})
+        self.assertEqual(calc.pausado_ms(d, SEG2 + 9 * HORA, AGENDAS), 2 * HORA)   # 16-17 e 7-8
+        self.assertEqual(calc.execucao_ms(d, SEG2 + 9 * HORA, AGENDAS), HORA)      # 3 h úteis (16-17, 7-9) menos 2 h
+
+    def test_pausa_aberta_vai_ate_agora_util(self):
+        d = hora({"iniciado": SEXTA + 16 * HORA, "status": "pause", "pausas": [pz(SEXTA + 16 * HORA + 30 * MIN)]})
+        self.assertEqual(calc.pausado_ms(d, SEG2 + 7 * HORA + 30 * MIN, AGENDAS), 60 * MIN)   # 30 min de sexta + 30 de segunda
+
+    def test_ativa_mede_ate_agora(self):
+        d = hora({})
+        self.assertEqual(calc.espera_ms(d, SEXTA + 18 * HORA, AGENDAS), HORA)      # a noite não conta
+        self.assertEqual(calc.espera_ms(d, SEG2 + 7 * HORA + 15 * MIN, AGENDAS), HORA + 15 * MIN)
+        self.assertEqual(calc.execucao_ms(d, SEG2, AGENDAS), 0)                    # não iniciada
+
+    def test_fechada_usa_o_fim_e_nao_o_agora(self):
+        d = hora({"status": "canc", "fim": SEXTA + 16 * HORA + 30 * MIN})
+        self.assertEqual(calc.total_ms(d, SEG2 + 20 * HORA, AGENDAS), 30 * MIN)
+
+    def test_versao_ausente_cai_no_corrido(self):
+        d = hora({"fim": SEG2 + HORA, "status": "done"})
+        self.assertEqual(calc.total_ms(d, SEG2, {"9": AGENDA}), SEG2 + HORA - (SEXTA + 16 * HORA))
+
+    def test_congela_grava_e_vale_sem_agenda(self):
+        d = hora({"iniciado": SEG2 + 9 * HORA, "fim": SEG2 + 11 * HORA, "status": "done",
+                  "pausas": [pz(SEG2 + 9 * HORA + 30 * MIN, SEG2 + 10 * HORA)]})
+        calc.congela(d, SEG2 + 11 * HORA, AGENDAS)
+        self.assertEqual(d["util"], {"espera": 3 * HORA, "execucao": 90 * MIN, "pausado": 30 * MIN, "total": 5 * HORA,
+                                     "atraso": 0})
+        for nome, esperado in (("espera_ms", 3 * HORA), ("execucao_ms", 90 * MIN),
+                               ("pausado_ms", 30 * MIN), ("total_ms", 5 * HORA)):
+            self.assertEqual(getattr(calc, nome)(d, SEG2 + 99 * HORA), esperado, nome)   # sem agendas: o gravado
+        d["util"]["total"] = 7
+        calc.congela(d, SEG2 + 11 * HORA, AGENDAS)
+        self.assertEqual(d["util"]["total"], 5 * HORA, "mede de novo, não repete o valor antigo")
+
+    def test_atraso_util_gravado_e_publicado(self):
+        # prazo segunda 07:30; concluída terça 08:00: 8,5 h úteis de segunda + 1 h de terça = 9,5 h de atraso útil
+        base = {"prazo_em": SEG2 + 7 * HORA + 30 * MIN, "fim": SEG2 + 24 * HORA + 8 * HORA, "status": "done"}
+        d = hora(base)
+        self.assertEqual(calc.publica(d, SEG2 + 99 * HORA, AGENDAS)["atraso"], 570.0)   # 07:30-12:00 e 13:00-17:00 de segunda, mais 07:00-08:00 de terça
+        calc.congela(d, d["fim"], AGENDAS)
+        self.assertEqual(d["util"]["atraso"], 570 * MIN)
+        self.assertEqual(calc.publica(d, SEG2 + 99 * HORA)["atraso"], 570.0)    # sem agendas: lê o gravado
+        no_prazo = hora({"prazo_em": SEG2 + 12 * HORA, "fim": SEG2 + 10 * HORA, "status": "done"})
+        self.assertEqual(calc.publica(no_prazo, SEG2 + 99 * HORA, AGENDAS)["atraso"], 0.0)
+        for chave in (hora({"status": "canc", "fim": SEG2 + HORA}), dem(status="done", fim=T0 + 5 * MIN)):
+            self.assertNotIn("atraso", calc.publica(chave, SEG2 + 99 * HORA, AGENDAS))   # só concluída de horário de serviço
+        self.assertNotIn("atraso", calc.publica(hora({}), SEG2, AGENDAS))
+
+    def test_congela_so_de_demanda_com_horario(self):
+        d = dem(status="done", fim=T0 + MIN)
+        calc.congela(d, T0 + MIN, AGENDAS)
+        self.assertNotIn("util", d)
+
+    def test_util_gravado_so_vale_para_fechada(self):
+        viva = hora({"util": {"espera": 1, "execucao": 2, "pausado": 3, "total": 4}})
+        self.assertEqual(calc.total_ms(viva, SEXTA + 18 * HORA, AGENDAS), HORA)
+        feita = hora({"status": "done", "fim": SEG2, "util": {"espera": 1, "execucao": 2, "pausado": 3, "total": 4}})
+        self.assertEqual(calc.espera_ms(feita, SEG2 + HORA), 1)
+        for ruim in (None, "x", {"espera": "1"}, {}):
+            f = hora({"status": "done", "fim": SEXTA + 17 * HORA, "util": ruim})
+            self.assertEqual(calc.total_ms(f, SEG2, AGENDAS), HORA, ruim)
+
+    def test_metricas_e_sla_em_tempo_util(self):
+        d = hora({"status": "done", "fim": SEG2 + 7 * HORA + 30 * MIN})   # criada sexta 16:00, est 60 min
+        m = calc.metricas(d, SEG2 + 12 * HORA, AGENDAS)
+        self.assertEqual((m["total"], m["sla"]), (90.0, 150.0))
+        corrido = calc.metricas(d, SEG2 + 12 * HORA)["total"]
+        self.assertEqual(corrido, round((SEG2 + 7.5 * HORA - SEXTA - 16 * HORA) / MIN, 1))
+        self.assertEqual(calc.publica(d, SEG2 + 12 * HORA, AGENDAS)["total"], 90.0)
+
+    def test_atrasada_usa_o_prazo_gravado(self):
+        prazo_em = ag.soma_util(ag.grade(AGENDA, "CNC"), SEXTA + 16 * HORA + 30 * MIN, 60)
+        d = dem(criado=SEXTA + 16 * HORA + 30 * MIN, est=60, prazo_em=prazo_em, agenda_v=1)
+        self.assertFalse(calc.atrasada(d, SEXTA + 23 * HORA))                       # a noite de sexta não atrasa
+        self.assertFalse(calc.atrasada(d, SEG2 + 7 * HORA + 30 * MIN))              # no prazo exato ainda não
+        self.assertTrue(calc.atrasada(d, SEG2 + 7 * HORA + 30 * MIN + 1))
+
+
+class AtencaoUtil(unittest.TestCase):
+    def test_espera_e_pausa_so_contam_no_expediente(self):
+        sem_aceite = hora({})
+        sem_aceite["criado"] = SEXTA + 16 * HORA + 55 * MIN
+        agora = SEXTA + 22 * HORA
+        self.assertEqual(calc.atencao([sem_aceite], agora, AGENDAS), [])           # 5 min úteis
+        self.assertEqual([t["k"] for t in calc.atencao([sem_aceite], agora)[0]["tags"]], ["wait"])   # corrido: 5 h
+        tags = calc.atencao([sem_aceite], SEG2 + 7 * HORA + 20 * MIN, AGENDAS)[0]["tags"]
+        self.assertEqual([(t["k"], t["min"]) for t in tags], [("wait", 25.0)])      # 5 + 20 min úteis
+        pausada = hora({"status": "pause", "iniciado": SEXTA + 16 * HORA, "pausas": [pz(SEXTA + 16 * HORA + 50 * MIN)]})
+        self.assertEqual(calc.atencao([pausada], SEG2 + 7 * HORA + 9 * MIN, AGENDAS), [])      # 10 + 9 min
+        tags = calc.atencao([pausada], SEG2 + 7 * HORA + 10 * MIN, AGENDAS)[0]["tags"]
+        self.assertEqual([(t["k"], t["min"]) for t in tags], [("pause", 20.0)])
+
+
+class VistaUtil(unittest.TestCase):
+    def doc(self, **kw):
+        return {"rev": 1, "setores": [], "pessoas": [], "notas": [], "demandas": [], **kw}
+
+    def test_vista_leva_a_agenda_e_so_as_versoes_em_uso(self):
+        viva = dem(1, agenda_v=2)
+        feita = dem(2, status="done", fim=T0 + MIN, agenda_v=3)
+        doc = self.doc(demandas=[viva, feita], agenda={**AGENDA, "v": 4},
+                       agendas={"1": AGENDA, "2": {**AGENDA, "v": 2}, "3": {**AGENDA, "v": 3}})
+        v = calc.vista(doc, T0)
+        self.assertEqual(v["agenda"]["v"], 4)
+        self.assertEqual(list(v["agendas"]), ["2"])     # a 1 ninguém usa; a 3 é de demanda fechada
+        self.assertEqual(calc.vista(self.doc(), T0)["agenda"], ag.padrao())
+        self.assertEqual(calc.vista(self.doc(), T0)["agendas"], {})
+
+    def test_vista_mede_com_as_versoes_do_doc(self):
+        d = hora({})
+        doc = self.doc(demandas=[d], agendas=AGENDAS)
+        out = calc.vista(doc, SEXTA + 18 * HORA)["demandas"][0]
+        self.assertEqual(out["total"], 60.0)
+
+
+class GanttUtil(unittest.TestCase):
+    def test_sem_horario_a_saida_nao_muda(self):
+        self.assertNotIn("expediente", calc.gantt([dem(1)], T0 + MIN))
+        self.assertNotIn("expediente", calc.gantt([dem(1)], T0 + MIN, T0 - HORA, T0 + HORA, "setor"))
+        self.assertNotIn("expediente", calc.gantt([dem(1)], T0 + MIN, agenda=ag.padrao()))   # desligada
+
+    def test_expediente_da_janela_de_hoje_e_do_multidia(self):
+        agora = SEG2 + 10 * HORA
+        g = calc.gantt([], agora, agenda=AGENDA)   # agora-10h a agora+3h: segunda 00:00 a 13:00
+        self.assertEqual(g["expediente"]["geral"], [[SEG2 + 7 * HORA, SEG2 + 12 * HORA]])
+        self.assertEqual(g["expediente"]["setores"], {})
+        m = calc.gantt([], agora, SEG2, SEG2 + 2 * 86400000, "setor", agenda=AGENDA)
+        self.assertEqual(len(m["expediente"]["geral"]), 4)
+        self.assertEqual(m["grupos"], [])
+
+    def test_setor_com_horario_ou_feriado_proprio_ganha_o_seu(self):
+        a = {**AGENDA, "setores": {"SLD": {"dias": [1], "turnos": [["06:00", "08:00"]]}},
+             "feriados": [{"data": "2026-11-16", "nome": "x", "setores": ["CNC"]}]}
+        g = calc.gantt([], SEG2 + HORA, SEG2, SEG2 + 86400000, agenda=a)["expediente"]
+        self.assertEqual(sorted(g["setores"]), ["CNC", "SLD"])
+        self.assertEqual(g["setores"]["CNC"], [])                                       # feriado só dele
+        self.assertEqual(g["setores"]["SLD"], [[SEG2 + 6 * HORA, SEG2 + 8 * HORA]])
+        self.assertEqual(len(g["geral"]), 2)
+
+    def test_crono_leva_horario_ate_o_gantt_e_mede_util(self):
+        d = hora({"iniciado": SEG2 + 7 * HORA, "fim": SEG2 + 8 * HORA, "status": "done"})
+        c = calc.crono([d], SEG2 + 9 * HORA, 7, AGENDAS, AGENDA)
+        self.assertIn("expediente", c["gantt"])
+        self.assertEqual(c["kpis"]["espera"], 60.0)     # 1 h de sexta; a noite e o fim de semana não contam
+        self.assertEqual(c["kpis"]["execucao"], 60.0)
+        corrido = calc.crono([d], SEG2 + 9 * HORA, 7)
+        self.assertGreater(corrido["kpis"]["espera"], 60.0 * 60)
+        self.assertNotIn("expediente", corrido["gantt"])
 
 
 if __name__ == "__main__":
