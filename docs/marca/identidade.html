@@ -174,6 +174,29 @@ footer{padding-block:40px 64px;border-top:1px solid var(--rule);color:var(--mu);
       <rect class="a" x="32" y="9" width="6" height="6" rx="1"/>
       <rect class="t" x="21" y="23" width="5" height="5" rx="1"/><rect class="l" x="21.2" y="23.2" width="4.6" height="4.6" rx="1"/>
     </symbol>
+    <!-- Módulos de fábrica (Produção, Demandas, Custos, Indicadores): mesmo tile, mesmo traço, um azul -->
+    <symbol id="m-producao" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <rect class="a" x="26.5" y="26.5" width="5" height="5" rx="1"/>
+      <circle class="l" cx="24" cy="27" r="11"/>
+      <path class="l" d="M21 10h6M24 10v6M24 27v-6M33 18l2-2"/>
+    </symbol>
+    <symbol id="m-demandas" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <circle class="a" cx="31" cy="26" r="2.6"/>
+      <path class="l" d="M13 13h22a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H23l-6 5v-5h-4a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2ZM17 20h14M17 26h6"/>
+    </symbol>
+    <symbol id="m-custos" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <rect class="a" x="18" y="37" width="12" height="4" rx="1.5"/>
+      <circle class="l" cx="24" cy="21" r="10"/>
+      <path class="l" d="M27.5 17c-1-1.6-7-1.8-7 1.4s7 1.6 7 4.6-6 3-7.5 1M24 13.5v3.5M24 25.5v3"/>
+    </symbol>
+    <symbol id="m-indicadores" viewBox="0 0 48 48">
+      <rect class="t" width="48" height="48" rx="12"/>
+      <rect class="a" x="29" y="13" width="6" height="23" rx="1"/>
+      <path class="l" d="M10 38h28M13 36V27h6v9M21 36V20h6v16"/>
+    </symbol>
   </defs>
 </svg>
 
@@ -184,7 +207,7 @@ footer{padding-block:40px 64px;border-top:1px solid var(--rule);color:var(--mu);
     <div>
       <h1>Cut<span>Flow</span></h1>
       <p class="tag">Do desenho da peça ao corte da chapa, num fluxo só, para quem faz estofado.</p>
-      <p class="mono">Identidade visual · sistema de encaixe e corte para fábricas de estofados · v2 · out/2026</p>
+      <p class="mono">Identidade visual · sistema de encaixe e corte para fábricas de estofados · v2 · nov/2026</p>
     </div>
   </header>
 
@@ -292,7 +315,7 @@ footer{padding-block:40px 64px;border-top:1px solid var(--rule);color:var(--mu);
   <section>
     <div class="eyebrow">Módulos</div>
     <h2>Uma família de ícones, um para cada etapa do fluxo</h2>
-    <p class="lead">Mesmo tile, mesmo traço de 2,5 unidades, um único elemento em azul céu. O azul marca o que o módulo entrega.</p>
+    <p class="lead">Mesmo tile, mesmo traço de 2,5 unidades, um único elemento em azul céu. O azul marca o que o módulo entrega. Produtos, Planejamento, Encaixar, Exportar, Editor de Peças e Presets são o núcleo; Produção, Demandas, Custos e Indicadores são módulos de fábrica, ligados por licença ou <span class="mono">NEST_LOCAL=1</span>. O núcleo funciona inteiro sem eles.</p>
     <div class="mods">
       <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-produtos"/></svg><div class="nm"><small>Início</small>Produtos</div><p>A base de modelos. Cada sofá, poltrona ou cabeceira com suas peças, material e espessura. O azul é o assento.</p></div>
       <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-planejamento"/></svg><div class="nm"><small>Produção</small>Planejamento</div><p>Junta modelos e quantidades num lote. O azul é o dia do lote fechado.</p></div>
@@ -300,9 +323,13 @@ footer{padding-block:40px 64px;border-top:1px solid var(--rule);color:var(--mu);
       <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-exportar"/></svg><div class="nm"><small>Produção</small>Exportar</div><p>EPS, DXF, DWG, SVG e relatório. O azul é a dobra do arquivo pronto.</p></div>
       <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-editor"/></svg><div class="nm"><small>Ferramenta</small>Editor de Peças</div><p>Desenha e ajusta a peça com cotas e restrições. O azul é o nó que está sendo editado.</p></div>
       <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-presets"/></svg><div class="nm"><small>Configurações</small>Presets</div><p>Chapas, espaço entre peças, margens e acesso pela rede. O azul é o ajuste ativo.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-producao"/></svg><div class="nm"><small>Produção · módulo</small>Produção</div><p>Transforma o lote em ordem de produção e acompanha o chão de fábrica, chapa a chapa, com cronômetro. O azul é a chapa em corte.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-demandas"/></svg><div class="nm"><small>Produção · módulo</small>Demandas</div><p>Pedidos entre setores: abrir, aceitar, pausar e concluir, com prazo e prioridade. O azul é a solicitação aceita.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-custos"/></svg><div class="nm"><small>Configurações · módulo</small>Custos</div><p>Quanto custou o pedido: material mais hora de máquina e de gente. O azul é o total.</p></div>
+      <div class="mod"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#m-indicadores"/></svg><div class="nm"><small>Configurações · módulo</small>Indicadores</div><p>Painel só de leitura: aproveitamento, refugo e andamento do chão. O azul é o período em foco.</p></div>
     </div>
     <div class="modrow" aria-label="Ícones em 32 px">
-      <svg viewBox="0 0 48 48"><use href="#m-produtos"/></svg><svg viewBox="0 0 48 48"><use href="#m-planejamento"/></svg><svg viewBox="0 0 48 48"><use href="#m-encaixar"/></svg><svg viewBox="0 0 48 48"><use href="#m-exportar"/></svg><svg viewBox="0 0 48 48"><use href="#m-editor"/></svg><svg viewBox="0 0 48 48"><use href="#m-presets"/></svg>
+      <svg viewBox="0 0 48 48"><use href="#m-produtos"/></svg><svg viewBox="0 0 48 48"><use href="#m-planejamento"/></svg><svg viewBox="0 0 48 48"><use href="#m-encaixar"/></svg><svg viewBox="0 0 48 48"><use href="#m-exportar"/></svg><svg viewBox="0 0 48 48"><use href="#m-editor"/></svg><svg viewBox="0 0 48 48"><use href="#m-presets"/></svg><svg viewBox="0 0 48 48"><use href="#m-producao"/></svg><svg viewBox="0 0 48 48"><use href="#m-demandas"/></svg><svg viewBox="0 0 48 48"><use href="#m-custos"/></svg><svg viewBox="0 0 48 48"><use href="#m-indicadores"/></svg>
       <span class="mono">32 px · menu lateral</span>
     </div>
   </section>
