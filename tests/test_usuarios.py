@@ -150,9 +150,23 @@ class RegrasTests(unittest.TestCase):
         usuarios._gravar(lista[:-1])
         self.assertEqual(self.novo("cabe")["login"], "cabe")   # com 199 ainda cabe o 200º
 
+    def test_admin_no_cadastro(self):
+        self.assertFalse(self.novo("ana")["admin"])
+        self.assertTrue(self.novo("chefe", admin=True)["admin"])
+        usuarios.editar("ana", {"admin": True}, CONHECIDOS)
+        self.assertTrue(usuarios.obter("ana")["admin"])
+        usuarios.editar("ana", {"admin": False}, CONHECIDOS)
+        self.assertFalse(usuarios.obter("ana")["admin"])
+        usuarios.editar("ana", {"nome": "Ana"}, CONHECIDOS)
+        usuarios.editar("chefe", {"nome": "Chefe"}, CONHECIDOS)
+        self.assertTrue(usuarios.obter("chefe")["admin"])   # quem não veio não muda
+        self.assertFalse(usuarios.publico({"login": "x", "hash": "h", "modulos": []})["admin"])
+        self.assertTrue(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "admin": True})["admin"])
+        self.assertFalse(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "admin": "sim"})["admin"])
+
     def test_registro_criado_tem_todos_os_campos(self):
         u = self.novo(nome="Ana Souza", modulos=["demandas"], chao=True)
-        self.assertEqual(sorted(u), ["ativo", "chao", "criado", "login", "modulos", "nome", "ultimo"])
+        self.assertEqual(sorted(u), ["admin", "ativo", "chao", "criado", "login", "modulos", "nome", "ultimo"])
         self.assertEqual((u["login"], u["nome"], u["modulos"], u["ativo"], u["chao"], u["ultimo"]), ("ana", "Ana Souza", ["demandas"], True, True, None))
         self.assertRegex(u["criado"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         padrao = self.novo("bia")
@@ -455,6 +469,56 @@ class HostedUsuariosTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn("Max-Age=0", h["Set-Cookie"])
         self.assertEqual(self.req("GET", "/api/eu", ck)[0], 401)
+
+    def test_administrador_acessa_tudo_e_administra_usuarios(self):
+        _remoto.usuario("chefe", [], admin=True)   # sem nenhum módulo marcado: admin vale por todos
+        ck = self.cookie("chefe")
+        eu = json.loads(self.req("GET", "/api/eu", ck)[2])
+        self.assertEqual((eu["papel"], eu["admin"], eu["modulos"]), ("completo", True, None))
+        for path in ("/api/store", "/api/local/custos", "/api/local/producao", "/api/local/inventado"):
+            self.assertNotEqual(self.req("GET", path, ck)[0], 403, path)
+        self.assertEqual(self.req("GET", "/api/store", ck)[0], 200)
+        mods = json.loads(self.req("GET", "/api/modules", ck)[2])
+        self.assertIn("editor", mods)
+        # administra usuários pelo domínio
+        d = json.loads(self.req("GET", "/api/usuarios", ck)[2])
+        self.assertIn("chefe", [u["login"] for u in d["usuarios"]])
+        st, _, raw = self.post("/api/usuarios/criar", {"login": "novo", "senha": "senha-boa-1", "modulos": ["demandas"], "admin": True}, ck)
+        self.assertEqual(st, 200)
+        self.assertTrue([u for u in json.loads(raw)["usuarios"] if u["login"] == "novo"][0]["admin"])
+        self.assertEqual(self.post("/api/usuarios/editar", {"login": "novo", "admin": False}, ck)[0], 200)
+        self.assertFalse(usuarios.obter("novo")["admin"])
+        self.assertEqual(self.post("/api/usuarios/excluir", {"login": "novo"}, ck)[0], 200)
+        # o que mexe na máquina continua só nela, mesmo para o administrador
+        for path in ("/api/rede", "/api/backup", "/api/modulos", "/api/licenca"):
+            self.assertEqual(self.req("GET", path, ck)[0], 403, path)
+        self.assertEqual(self.post("/api/backup/agora", {}, ck)[0], 403)
+        self.assertEqual(self.post("/api/rede", {"on": True}, ck)[0], 403)
+
+    def test_administrador_nunca_e_aparelho_do_chao(self):
+        _remoto.usuario("chefe", [], chao=True, admin=True)
+        eu = json.loads(self.req("GET", "/api/eu", self.cookie("chefe"))[2])
+        self.assertEqual((eu["papel"], eu["admin"]), ("completo", True))
+
+    def test_so_admin_administra_usuarios_pelo_dominio(self):
+        _remoto.usuario("comum")   # todos os módulos, mas sem admin
+        ck = self.cookie("comum")
+        self.assertEqual(self.req("GET", "/api/usuarios", ck)[0], 403)
+        self.assertEqual(self.post("/api/usuarios/criar", {"login": "zz", "senha": "senha-boa-1"}, ck)[0], 403)
+        # tirar o admin vale na hora
+        _remoto.usuario("chefe", [], admin=True)
+        ck = self.cookie("chefe")
+        self.assertEqual(self.req("GET", "/api/usuarios", ck)[0], 200)
+        usuarios.editar("chefe", {"admin": False}, CONHECIDOS)
+        self.assertEqual(self.req("GET", "/api/usuarios", ck)[0], 403)
+        self.assertEqual(self.req("GET", "/api/store", ck)[0], 403)   # e sem módulos não alcança mais nada
+
+    def test_tela_usuarios_da_maquina_guarda_admin(self):
+        H = {"Origin": "http://127.0.0.1:%d" % self.port}
+        st, _, raw = self.req("POST", "/api/usuarios/criar", H, {"login": "chefe2", "senha": "senha-boa-1", "admin": True}, remoto=False)
+        self.assertEqual(st, 200)
+        self.assertTrue([u for u in json.loads(raw)["usuarios"] if u["login"] == "chefe2"][0]["admin"])
+        self.assertEqual(json.loads(self.req("GET", "/api/eu", remoto=False)[2])["admin"], True)   # a máquina é admin
 
     def test_rede_sem_pin(self):
         self.assertEqual(self.req("GET", "/api/rede", remoto=False)[0], 200)

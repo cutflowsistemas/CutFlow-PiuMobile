@@ -347,7 +347,7 @@ def _cookie_token(cookie_header: str | None) -> str | None:
 
 def session_info(cookie_header: str | None) -> dict | None:
     """Quem é o dono da sessão do cookie, lido do cadastro a cada pedido: editar módulos, desativar ou excluir o
-    usuário vale na hora. {"usuario", "nome", "papel", "modulos"}; papel "operador" = aparelho do chão de fábrica."""
+    usuário vale na hora. {"usuario", "nome", "admin", "papel", "modulos"}; papel "operador" = aparelho do chão de fábrica."""
     token = _cookie_token(cookie_header)
     if token is None:
         return None
@@ -358,8 +358,9 @@ def session_info(cookie_header: str | None) -> dict | None:
     u = usuarios.obter(s["usuario"])
     if u is None or u.get("ativo", True) is not True:
         return None
-    return {"usuario": u["login"], "nome": u.get("nome") or u["login"], "papel": "operador" if u.get("chao") is True else "completo",
-            "modulos": list(u["modulos"])}
+    adm = u.get("admin") is True   # administrador: todos os módulos e a tela Usuários; nunca aparelho do chão
+    return {"usuario": u["login"], "nome": u.get("nome") or u["login"], "admin": adm,
+            "papel": "operador" if u.get("chao") is True and not adm else "completo", "modulos": list(u["modulos"])}
 
 
 def sessao_encerrar(cookie_header: str | None) -> None:
@@ -989,15 +990,18 @@ class Handler(SimpleHTTPRequestHandler):
         self.papel = None
         self.modulos = None
         self.sessao = None
+        self.admin = False
         if not self._remote():
             self.papel = "maquina"
+            self.admin = True
             return True
         if not (NET_ON or self._pub_ok()):
             self._fail(403, "Acesso pela rede desligado.")
             return False
         info = session_info(self.headers.get("Cookie"))
         if info:
-            self.papel, self.modulos, self.sessao = info["papel"], frozenset(info["modulos"]), info
+            self.papel, self.sessao, self.admin = info["papel"], info, info["admin"]
+            self.modulos = None if self.admin else frozenset(info["modulos"])   # None = todos os módulos
             return True
         path = self.path.split("?", 1)[0]
         if self.command in ("GET", "HEAD") and path in LOGIN_FILES:
@@ -1042,6 +1046,8 @@ class Handler(SimpleHTTPRequestHandler):
         if self.papel == "operador" and not ((m, path) in OPERADOR_ROTAS or OPERADOR_RE.fullmatch(m + " " + path)):
             self._fail(403, OPERADOR_MSG)
             return False
+        if self.papel == "completo" and self.admin:
+            return True
         if self.papel in ("completo", "operador") and self.modulos is not None:
             mod = self._modulo_da_rota(path)
             if mod is not None:
@@ -1174,7 +1180,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == "/api/eu":
             return self._json({"papel": self.papel, "usuario": self.sessao["usuario"] if self.sessao else None,
-                               "nome": self.sessao["nome"] if self.sessao else None,
+                               "nome": self.sessao["nome"] if self.sessao else None, "admin": self.admin,
                                "modulos": sorted(self.modulos) if self.modulos is not None else None})
         if ("GET", path) in ADMIN:
             return self._admin(path, b"")
@@ -1187,8 +1193,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/local/"):
             return self._local_api("GET", path, b"")
         if path == "/api/usuarios":
-            if self._remote():
-                return self._fail(403, "Só no computador principal.")
+            if not self.admin:
+                return self._fail(403, "Só o administrador.")
             return self._json(self._usuarios_vista())
         if path == "/api/rede":
             if self._remote():
@@ -1368,8 +1374,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(b'{"ok":true}\n')
             return
         if path in ("/api/usuarios/criar", "/api/usuarios/editar", "/api/usuarios/excluir"):
-            if self._remote():
-                return self._fail(403, "Só no computador principal.")
+            if not self.admin:
+                return self._fail(403, "Só o administrador.")
             try:
                 body = json.loads(data.decode("utf-8") or "{}")
                 if not isinstance(body, dict):

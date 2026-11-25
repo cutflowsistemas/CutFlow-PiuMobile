@@ -129,7 +129,7 @@ def _limpa_nome(nome, login) -> str:
 def publico(u: dict) -> dict:
     """O que a tela vê: nunca o hash."""
     return {"login": u["login"], "nome": u.get("nome") or u["login"], "modulos": list(u["modulos"]),
-            "ativo": u.get("ativo", True) is True, "chao": u.get("chao") is True,
+            "ativo": u.get("ativo", True) is True, "chao": u.get("chao") is True, "admin": u.get("admin") is True,
             "criado": u.get("criado"), "ultimo": u.get("ultimo")}
 
 
@@ -159,7 +159,7 @@ def criar(body: dict, conhecidos) -> dict:
             raise UsuarioErro("Limite de usuários atingido.")
         u = {"login": login, "nome": _limpa_nome(body.get("nome"), login), "hash": hash_senha(_limpa_senha(body.get("senha"))),
              "modulos": _limpa_modulos(body.get("modulos", []), conhecidos), "ativo": body.get("ativo", True) is not False,
-             "chao": body.get("chao") is True, "criado": time.strftime("%Y-%m-%d %H:%M"), "ultimo": None}
+             "chao": body.get("chao") is True, "admin": body.get("admin") is True, "criado": time.strftime("%Y-%m-%d %H:%M"), "ultimo": None}
         lista.append(u)
         _gravar(lista)
         return publico(u)
@@ -183,6 +183,8 @@ def editar(login, body: dict, conhecidos) -> dict:
                 novo["ativo"] = body.get("ativo") is True
             if "chao" in body:
                 novo["chao"] = body.get("chao") is True
+            if "admin" in body:
+                novo["admin"] = body.get("admin") is True
             lista[i] = novo
             _gravar(lista)
             return publico(novo)

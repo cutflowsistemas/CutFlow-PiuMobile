@@ -5,12 +5,12 @@ import usuarios
 SENHA = "senha-de-teste-1"
 
 
-def usuario(login="tester", modulos=None, chao=False, ativo=True):
+def usuario(login="tester", modulos=None, chao=False, ativo=True, admin=False):
     """Cria (ou recria) o usuário no cadastro do NEST_DATA atual. modulos None = todos os conhecidos."""
     conhecidos = usuarios.modulos_conhecidos()
     usuarios.excluir(login)
     usuarios.criar({"login": login, "senha": SENHA, "modulos": sorted(conhecidos) if modulos is None else modulos,
-                    "chao": chao, "ativo": ativo}, conhecidos | frozenset(modulos or ()))
+                    "chao": chao, "ativo": ativo, "admin": admin}, conhecidos | frozenset(modulos or ()))
     return login
 
 

@@ -815,8 +815,8 @@ function usrLista(){
   const L=U.lista.filter(u=>(U.fil==='todos'||(U.fil==='ativos'?u.ativo:!u.ativo))&&(!q||(u.login+' '+u.nome+' '+u.modulos.map(uRot).join(' ')).toLowerCase().includes(q)));
   const ativos=U.lista.filter(u=>u.ativo).length,sess=U.lista.reduce((s,u)=>s+(u.sessoes||0),0);
   const linhas=L.map(u=>`<div class="u-row${u.ativo?'':' off'}">
-    <div class="u-nome"><span class="av">${esc(u.nome.slice(0,1).toUpperCase())}</span><div><b>${esc(u.nome)}</b><small>@${esc(u.login)}${u.chao?' · chão de fábrica':''}</small></div></div>
-    <div class="u-mods">${u.modulos.length?u.modulos.map(m=>`<span class="u-chip">${esc(uRot(m))}</span>`).join(''):'<span class="u-chip n">Nenhum módulo</span>'}</div>
+    <div class="u-nome"><span class="av">${esc(u.nome.slice(0,1).toUpperCase())}</span><div><b>${esc(u.nome)}</b><small>@${esc(u.login)}${u.admin?' · administrador':u.chao?' · chão de fábrica':''}</small></div></div>
+    <div class="u-mods">${u.admin?'<span class="u-chip">Administrador · acesso a tudo</span>':u.modulos.length?u.modulos.map(m=>`<span class="u-chip">${esc(uRot(m))}</span>`).join(''):'<span class="u-chip n">Nenhum módulo</span>'}</div>
     <div class="u-ult"><span>${esc(u.ultimo||'nunca entrou')}</span><small>${u.sessoes?u.sessoes+' sessão(ões) aberta(s)':'&nbsp;'}</small></div>
     <div><span class="u-pill ${u.ativo?'ok':'off'}"><i></i>${u.ativo?'Ativo':'Desativado'}</span></div>
     <div class="u-act"><button type="button" data-ue="${esc(u.login)}">${uIc('i-edit')} Editar</button><button type="button" class="dng" data-ud="${esc(u.login)}" aria-label="Excluir ${esc(u.nome)}" title="Excluir">${uIc('i-trash')}</button></div></div>`).join('');
@@ -829,7 +829,7 @@ function usrLista(){
     <div class="u-list"><div class="u-head"><span>Usuário</span><span>Módulos liberados</span><span>Último acesso</span><span>Status</span><span style="text-align:right">Ações</span></div>
     ${linhas||`<div class="u-vazio">${U.lista.length?'Nenhum usuário com esse filtro.':'Nenhum usuário ainda. Crie o primeiro em “Novo usuário”.'}</div>`}</div>`}
 function usrForm(){
-  const novo=U.edit==='',u=novo?{login:'',nome:'',modulos:[],ativo:true,chao:false}:U.lista.find(x=>x.login===U.edit);
+  const novo=U.edit==='',u=novo?{login:'',nome:'',modulos:[],ativo:true,chao:false,admin:false}:U.lista.find(x=>x.login===U.edit);
   if(!u){U.edit=null;return usrLista()}
   const grupos=U_GRP.map(([g,ks])=>{const ok=ks.filter(k=>U.mods.includes(k));return ok.length?`<div class="u-g"><span>${g}</span><div class="u-mgrid">${ok.map(k=>
     `<label class="u-mod">${uIc('i-'+({produtos:'box',planejamento:'plan',encaixe:'nest',export:'export',presets:'presets',producao:'box',demandas:'plan',custos:'box',indicadores:'plan'}[k]||'box'))}<span><b>${esc(uRot(k))}</b><small>${esc((U_ROT[k]||[])[1]||'')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:''}).join('');
@@ -844,17 +844,22 @@ function usrForm(){
       <label class="f">Confirmar senha<input id="uSenha2" type="password" autocomplete="new-password" maxlength="128"></label>
       <div class="btns"><button type="button" id="uVer">Mostrar senha</button><button type="button" id="uGerar">Gerar senha</button></div>
       <div class="u-tg"><div><b>Usuário ativo</b><small>Desativado, não consegue entrar.</small></div><input type="checkbox" id="uAtivo" aria-label="Usuário ativo"${u.ativo?' checked':''}></div>
+      <div class="u-tg"><div><b>Administrador</b><small>Acesso a tudo, inclusive criar usuários. Backup, licença, módulos e rede continuam só neste computador.</small></div><input type="checkbox" id="uAdmin" aria-label="Administrador"${u.admin?' checked':''}></div>
       <div class="u-tg"><div><b>Aparelho do chão de fábrica</b><small>Tela de tablet: só Produção e Demandas, sem o resto do programa.</small></div><input type="checkbox" id="uChao" aria-label="Aparelho do chão de fábrica"${u.chao?' checked':''}></div></div>
     <div class="u-box"><h4>${uIc('i-users')} Módulos liberados <span>marque o que este usuário pode abrir</span></h4>
-      <div class="u-quick"><button type="button" data-uq="demandas">Só Demandas</button><button type="button" data-uq="producao,demandas" data-chao="1">Chão de fábrica</button><button type="button" data-uq="produtos,planejamento,encaixe,export,presets">Escritório</button><button type="button" data-uq="*">Marcar tudo</button><button type="button" data-uq="">Limpar</button></div>
+      <div class="u-quick"><button type="button" data-uq="*" data-adm="1">Administrador (tudo)</button><button type="button" data-uq="demandas">Só Demandas</button><button type="button" data-uq="producao,demandas" data-chao="1">Chão de fábrica</button><button type="button" data-uq="produtos,planejamento,encaixe,export,presets">Escritório</button><button type="button" data-uq="*">Marcar tudo</button><button type="button" data-uq="">Limpar</button></div>
       ${grupos}${outros}
       <div class="u-g"><span>Somente administrador</span><div class="u-mgrid"><div class="u-mod lock" title="Só o computador principal"><span><b>Usuários</b><small>Só no computador principal</small></span></div><div class="u-mod lock" title="Só o computador principal"><span><b>Sistema</b><small>Backup, licença, rede</small></span></div></div></div>
       <div class="u-sum" id="uSum"></div></div></div>
     <div class="u-foot">${novo?'':`<button type="button" class="dng" data-ud="${esc(u.login)}">${uIc('i-trash')} Excluir</button>`}<span class="sp"></span><button type="button" id="uCancela">Cancelar</button><button type="button" class="pri" id="uSalva">Salvar usuário</button></div>`}
-function usrResumo(){const on=[...document.querySelectorAll('#usr input[name=umod]:checked')].map(c=>c.value),el=$('#uSum');if(!el)return;
+function usrResumo(){const adm=$('#uAdmin')&&$('#uAdmin').checked,el=$('#uSum');if(!el)return;
+  document.querySelectorAll('#usr input[name=umod]').forEach(c=>{if(adm)c.checked=true;c.disabled=!!adm});
+  if($('#uChao')){if(adm)$('#uChao').checked=false;$('#uChao').disabled=!!adm}
+  const on=[...document.querySelectorAll('#usr input[name=umod]:checked')].map(c=>c.value);
+  if(adm){el.innerHTML='<span><b>Administrador:</b> vê todos os módulos e a tela Usuários.</span>';return}
   el.innerHTML=on.length?'<span>Vai ver só:</span> '+on.map(k=>`<span class="u-chip">${esc(uRot(k))}</span>`).join(''):'<span><b>Nenhum módulo marcado.</b> O usuário entra, mas não vê nada.</span>'}
 async function usrSalvar(){
-  const novo=U.edit==='',body={nome:$('#uNome').value.trim(),ativo:$('#uAtivo').checked,chao:$('#uChao').checked,
+  const novo=U.edit==='',body={nome:$('#uNome').value.trim(),ativo:$('#uAtivo').checked,chao:$('#uChao').checked,admin:$('#uAdmin').checked,
     modulos:[...document.querySelectorAll('#usr input[name=umod]:checked')].map(c=>c.value)};
   const s1=$('#uSenha').value,s2=$('#uSenha2').value;
   if(novo){body.login=$('#uLogin').value.trim().toLowerCase();if(!s1){toast('Defina uma senha.','bad');return}}else body.login=U.edit;
@@ -877,9 +882,10 @@ document.addEventListener('click',e=>{const t=e.target;if(!t.closest||!t.closest
   if(b.id==='uGerar'){const al='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint32Array(14));
     $('#uSenha').value=$('#uSenha2').value=[...r].map(n=>al[n%al.length]).join('');$('#uSenha').type=$('#uSenha2').type='text';$('#uVer').textContent='Ocultar senha';return}
   if(b.dataset.uq!==undefined){const q=b.dataset.uq,lista=q==='*'?U.mods:q.split(',').filter(Boolean);
+    $('#uAdmin').checked=!!b.dataset.adm;
     document.querySelectorAll('#usr input[name=umod]').forEach(c=>{c.checked=lista.includes(c.value)});
     if(b.dataset.chao)$('#uChao').checked=true;usrResumo()}});
-document.addEventListener('change',e=>{if(e.target.name==='umod')usrResumo()});
+document.addEventListener('change',e=>{if(e.target.name==='umod'||e.target.id==='uAdmin')usrResumo()});
 document.addEventListener('input',e=>{if(e.target.id==='uBusca'){U.q=e.target.value;const p=e.target.selectionStart;usrRender();const n=$('#uBusca');if(n){n.focus();n.setSelectionRange(p,p)}}});
 /* Backup, módulos e licença: só no computador principal (o servidor responde 403 para aparelho da rede). A senha só passa pelo campo e pelo POST. */
 const fmtBytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
@@ -2092,11 +2098,11 @@ async function sair(){try{await api('/api/logout',{})}catch(e){}location.reload(
 function acesso(eu){
   const mods=eu&&eu.modulos,rem=!!(eu&&eu.usuario);
   document.querySelectorAll('.nav[data-view]').forEach(b=>{const v=b.dataset.view;
-    if(v==='usuarios')b.hidden=!(eu&&eu.papel==='maquina');
-    else if(rem&&v==='sistema')b.hidden=true;
+    if(v==='usuarios')b.hidden=!(eu&&(eu.papel==='maquina'||eu.admin));
+    else if(rem&&!eu.admin&&v==='sistema')b.hidden=true;
     else if(mods&&CORE_VIEWS.includes(v)&&!mods.includes(v))b.hidden=true});
   if(rem){$('#who').hidden=false;$('#whoAv').textContent=(eu.nome||eu.usuario||'?').slice(0,1).toUpperCase();$('#whoNome').textContent=eu.nome||eu.usuario;
-    $('#whoSub').textContent=eu.papel==='operador'?'chão de fábrica':(mods&&mods.length?mods.length+' módulo(s)':'sem módulos');$('#logout').onclick=sair}}
+    $('#whoSub').textContent=eu.admin?'administrador':eu.papel==='operador'?'chão de fábrica':(mods&&mods.length?mods.length+' módulo(s)':'sem módulos');$('#logout').onclick=sair}}
 function operTabs(telas){
   const nav=document.createElement('nav');nav.className='oper-tabs';nav.setAttribute('aria-label','Telas deste aparelho');
   const marca=v=>nav.querySelectorAll('button').forEach(b=>{const on=b.dataset.view===v;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
