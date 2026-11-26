@@ -3,7 +3,7 @@
 NEST_SRC aponta para outra cópia do código (ex.: a versão antiga, para provar que estes
 testes falham nela); sem a variável, usa o repositório.
 """
-import http.client, json, os, socket, sys, tempfile, threading, unittest
+import http.client, json, os, re, socket, sys, tempfile, threading, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("NEST_SRC") or str(Path(__file__).resolve().parents[1]))
 os.environ["NEST_DATA"] = tempfile.mkdtemp(prefix="nest-sec-")
@@ -47,11 +47,32 @@ class SecurityTests(unittest.TestCase):
         return self.req("POST", path, h, body, **kw)[0]
 
     def test_page_is_served(self):
-        for p in ("/", "/index.html", "/app.js", "/geomopt.js", "/geomopt.worker.js"):
+        for p in ("/", "/index.html", "/app.js", "/tema.js", "/geomopt.js", "/geomopt.worker.js"):
             self.assertEqual(self.req("GET", p)[0], 200, p)
         self.assertEqual(self.req("GET", "/app.js/../server.py")[0], 404)
         self.assertEqual(self.req("GET", "/geomopt.js/../server.py")[0], 404)
         self.assertEqual(self.req("GET", "/geomopt.test.js")[0], 404)
+
+    def _body(self, path):
+        """Corpo de um GET (o req() comum descarta e só devolve status/cabeçalhos)."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.request("GET", path)
+            r = c.getresponse()
+            return r.status, r.read().decode("utf-8")
+        finally:
+            c.close()
+
+    def test_no_inline_script_blocked_by_csp(self):
+        # index.html não pode voltar a carregar o tema por <script> inline: a CSP (script-src 'self',
+        # sem 'unsafe-inline') bloqueia a execução e o tema salvo não aplica antes do 1º paint.
+        st, body = self._body("/")
+        self.assertEqual(st, 200)
+        for tag in re.findall(r"<script\b[^>]*>(.*?)</script>", body, re.S):
+            self.assertEqual(tag.strip(), "", "script inline em index.html seria bloqueado pela CSP")
+        st, tema = self._body("/tema.js")
+        self.assertEqual(st, 200)
+        self.assertIn("cf-tema", tema)
 
     def test_only_page_is_static(self):
         for p in ("/%64ata/store.json", "/DATA/x", "/server.p%79", "/server.py.", "/.git/HEAD",

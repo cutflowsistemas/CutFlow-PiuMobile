@@ -153,7 +153,7 @@ class SessaoOperador(Base):
         self.assertEqual((st, raw), (403, b"" if method == "HEAD" else NEGADO), (method, path))
 
     def test_alcanca_so_o_apontamento(self):
-        for path in ("/", "/index.html", "/app.js", "/local/producao/producao.js", "/local/demandas/demandas.js", "/?x=1"):
+        for path in ("/", "/index.html", "/app.js", "/tema.js", "/local/producao/producao.js", "/local/demandas/demandas.js", "/?x=1"):
             st, _, raw = self.req("GET", path, headers=self.h)
             self.assertEqual(st, 200, path)
         self.assertNotIn(b'id="user"', self.req("GET", "/", headers=self.h)[2])   # o app, não a página de login

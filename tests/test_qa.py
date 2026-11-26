@@ -281,8 +281,11 @@ class Execucao(unittest.TestCase):
         with mock.patch.object(qa.shutil, "which", return_value=None):
             self.assertEqual(qa._js(), (1, ["js: node não encontrado"]))
 
+        checados = []
+
         def run(cmd, **kw):
             if cmd[1] == "--check":
+                checados.append(cmd[2])
                 return mock.Mock(returncode=1 if cmd[2].endswith("app.js") else 0, stderr=" erro de sintaxe ")
             if cmd[1] == "tests/e2e_jsdom.js":
                 raise qa.subprocess.TimeoutExpired(cmd, 1)
@@ -300,6 +303,10 @@ class Execucao(unittest.TestCase):
         self.assertIn("tests/backup_ui_check.js: OK", linhas)
         for c in ("editor_ui_check", "producao_check", "modulos_locais_check", "demandas_check"):
             self.assertIn("tests/%s.js: OK" % c, linhas)
+        # tema.js (aplica o tema salvo antes do 1º paint) entra no lint junto com app.js e o geomopt:
+        # sem isto, um erro de sintaxe nele passaria batido pelo "js: sintaxe" do qa.py.
+        for nome in ("app.js", "tema.js", "geomopt.js", "geomopt.worker.js"):
+            self.assertTrue(any(str(c).endswith(nome) for c in checados), nome)
         with mock.patch.object(qa.shutil, "which", return_value="node"), \
                 mock.patch.object(qa.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")), \
                 mock.patch.object(qa.subprocess, "call", return_value=1):                       # sem jsdom
