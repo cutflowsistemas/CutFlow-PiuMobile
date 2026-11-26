@@ -389,7 +389,7 @@ def hosts_pub() -> frozenset:
 # pessoa/, prioridade, estender, crono, historico, GET anexo/<id>) ficam de fora; o api.py recusa de novo.
 OPERADOR_MODULOS = ("producao", "demandas")
 OPERADOR_ROTAS = frozenset({
-    ("GET", "/"), ("GET", "/index.html"), ("GET", "/app.js"),
+    ("GET", "/"), ("GET", "/index.html"), ("GET", "/app.js"), ("GET", "/tema.js"),
     ("GET", "/api/eu"), ("GET", "/api/modules"), ("POST", "/api/presence"),
     ("GET", "/api/local/producao"), ("POST", "/api/local/producao/entrar"), ("POST", "/api/local/producao/apontar"),
     ("GET", "/api/local/demandas"),
@@ -399,7 +399,7 @@ OPERADOR_RE = re.compile(r"GET /api/local/producao/(fila|chapa)/[A-Za-z0-9_-]{1,
                          r"|POST /api/local/demandas/(entrar|entrar_vinculado|sair|vista|demanda/(criar|aceitar|pausar|retomar|concluir"
                          r"|cancelar|reatribuir|cobrar|comentar)|anexo/(enviar|ler|apagar)|nota/(lida|todas)|aviso/prefs)")
 OPERADOR_MSG = "Aparelho do chão de fábrica: só apontamento e demandas."
-ROTAS_BASE = frozenset({"/", "/index.html", "/app.js", "/geomopt.js", "/geomopt.worker.js", "/api/eu", "/api/modules", "/api/presence", "/api/logout"})
+ROTAS_BASE = frozenset({"/", "/index.html", "/app.js", "/tema.js", "/geomopt.js", "/geomopt.worker.js", "/api/eu", "/api/modules", "/api/presence", "/api/logout"})
 MODULO_SEM_ACESSO = "Este usuário não tem acesso a esse módulo."
 
 
@@ -1117,7 +1117,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
             self._cacheavel = True
             return True
-        if path in ("/app.js", "/geomopt.js", "/geomopt.worker.js"):  # o script da página e o otimizador de geometria (Worker); nada mais sai da pasta
+        if path in ("/app.js", "/tema.js", "/geomopt.js", "/geomopt.worker.js"):  # o script da página, o tema antes do 1º paint e o otimizador de geometria (Worker); nada mais sai da pasta
             self._cacheavel = True
             return True
         if path in EDITOR_FILES and editor_available():

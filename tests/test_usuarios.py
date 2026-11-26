@@ -408,6 +408,7 @@ class HostedUsuariosTests(unittest.TestCase):
         self.assertIn(b"/api/login", js)
         self.assertEqual(self.req("GET", "/login-fonte.woff2")[0], 200)
         self.assertEqual(self.req("GET", "/app.js")[0], 401)         # o resto continua fechado
+        self.assertEqual(self.req("GET", "/tema.js")[0], 401)
 
     def test_login_certo_e_errado(self):
         st, h, body = self.entrar()
@@ -438,6 +439,9 @@ class HostedUsuariosTests(unittest.TestCase):
         self.assertEqual((eu["papel"], eu["usuario"], eu["modulos"]), ("completo", "gustavo", ["demandas"]))
         self.assertEqual(self.req("GET", "/", ck)[0], 200)
         self.assertEqual(self.req("GET", "/app.js", ck)[0], 200)
+        self.assertEqual(self.req("GET", "/tema.js", ck)[0], 200)   # tema (ROTAS_BASE): alcança mesmo fora de "demandas"
+        self.assertEqual(self.req("GET", "/geomopt.js", ck)[0], 200)
+        self.assertEqual(self.req("GET", "/geomopt.worker.js", ck)[0], 200)
         for path in ("/api/store", "/api/project/x", "/api/product/x", "/api/plan/x"):
             self.assertEqual(self.req("GET", path, ck)[0], 403, path)
         self.assertEqual(self.post("/api/nest/start", {}, ck)[0], 403)

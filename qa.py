@@ -168,7 +168,7 @@ def _js() -> tuple:
     node = shutil.which("node")
     if not node:
         return 1, ["js: node não encontrado"]
-    arquivos = [ROOT / "app.js", ROOT / "geomopt.js", ROOT / "geomopt.worker.js", *sorted((ROOT / "desktop").glob("*.js")), *sorted((ROOT / "editor").glob("*.js")),
+    arquivos = [ROOT / "app.js", ROOT / "tema.js", ROOT / "geomopt.js", ROOT / "geomopt.worker.js", *sorted((ROOT / "desktop").glob("*.js")), *sorted((ROOT / "editor").glob("*.js")),
                 *[f for m in modulos() for f in sorted(m.glob("*.js"))]]
     linhas = []
     for f in arquivos:

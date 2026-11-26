@@ -45,6 +45,8 @@ foreach ($f in "index.html", "README.md", "login-fonte.woff2") { Copy-Item (Join
 $esbuild = "esbuild@0.28.2"
 & npx -y $esbuild (Join-Path $root "app.js") --minify --charset=utf8 "--outfile=$(Join-Path $srv 'app.js')"
 if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (app.js)." }
+& npx -y $esbuild (Join-Path $root "tema.js") --minify --charset=utf8 "--outfile=$(Join-Path $srv 'tema.js')"
+if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (tema.js)." }
 & npx -y $esbuild (Join-Path $root "geomopt.js") (Join-Path $root "geomopt.worker.js") --minify --charset=utf8 "--outdir=$srv"
 if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (geomopt)." }
 $ed = Join-Path $root "editor"
