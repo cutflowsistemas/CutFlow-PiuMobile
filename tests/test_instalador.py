@@ -69,6 +69,11 @@ def importados(arquivos) -> set:
     return nomes
 
 
+# Vão dentro da python3X.dll no Windows, que é o alvo da compilação (ver o comentário no build.ps1); no Linux do CI
+# são extensões, e perguntar ao interpretador de lá daria falta onde não há.
+EMBUTIDOS_NO_WINDOWS = {"binascii", "zlib"}
+
+
 class StdlibDosModulosTests(unittest.TestCase):
     """Módulo carregado na hora só acha a stdlib compilada junto (--include-module do build.ps1)."""
     def setUp(self):
@@ -90,10 +95,14 @@ class StdlibDosModulosTests(unittest.TestCase):
         fontes = [f for f in pasta.glob("*.py") if not f.name.startswith("test_")]
         proprios = {f.stem for f in fontes}
         self.assertGreater(len(fontes), 20)
-        # __future__ é resolvido na compilação; zlib é embutido na python3X.dll (ver o comentário no build.ps1)
-        falta = {n for n in importados(fontes) - vai_junto - proprios - {"__future__", "zlib"}
+        # __future__ é resolvido na compilação
+        falta = {n for n in importados(fontes) - vai_junto - proprios - {"__future__"} - EMBUTIDOS_NO_WINDOWS
                  if n not in sys.builtin_module_names}
         self.assertEqual(falta, set(), "ponha na lista $stdlib do installer/build.ps1")
+
+    @unittest.skipUnless(sys.platform == "win32", "o que é embutido muda de um sistema para outro")
+    def test_os_dispensados_sao_mesmo_embutidos_no_windows(self):
+        self.assertEqual(EMBUTIDOS_NO_WINDOWS - set(sys.builtin_module_names), set())
 
     def test_o_leitor_de_imports_enxerga_submodulo_e_import_dentro_de_funcao(self):
         import tempfile

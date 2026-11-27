@@ -432,6 +432,7 @@ def _testa(copia: Path, testes) -> tuple:
 
 
 MUT_TIMEOUT = 600
+MUT_PROCESSOS = 4   # padrão máximo da mutação; -j N pede outro número
 JS_TIMEOUT = 900   # por check de tela (jsdom)
 
 
@@ -693,13 +694,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=["unit", "js", "lint", "cover", "mutate", "mutate-js", "bench-geomopt", "all"])
     ap.add_argument("arquivos", nargs="*", help="mutate: arquivos do escopo crítico (padrão: o que mudou desde o último commit)")
-    ap.add_argument("-j", type=int, default=max(1, (os.cpu_count() or 2) - 1), help="processos em paralelo (testes e mutação)")
+    ap.add_argument("-j", type=int, help="processos em paralelo (padrão: núcleos - 1; na mutação, no máximo %d)" % MUT_PROCESSOS)
     ap.add_argument("--funcoes", type=lambda s: [x for x in s.split(",") if x.strip()], default=None,
                     help="mutate: só estas funções (separadas por vírgula), em vez do escopo do CRITICO")
     ap.add_argument("--tudo", action="store_true", help="mutate: o escopo crítico inteiro, não só o que mudou")
     ap.add_argument("--sem-cache", action="store_true", help="mutate: ignora .qa/mutacao-cache.json")
     ap.add_argument("--estrito", action="store_true", help="cover: falha se o escopo crítico ficar abaixo da meta")
     a = ap.parse_args()
+    if a.j is None:
+        a.j = max(1, (os.cpu_count() or 2) - 1)
+        if a.cmd.startswith("mutate"):   # carga alta por muito tempo: com todos os núcleos a mutação derrubava o PC
+            a.j = min(a.j, MUT_PROCESSOS)
     return {"unit": cmd_unit, "js": cmd_js, "lint": cmd_lint, "cover": cmd_cover, "mutate": cmd_mutate, "mutate-js": cmd_mutate_js,
             "bench-geomopt": cmd_bench_geomopt, "all": cmd_all}[a.cmd](a)
 

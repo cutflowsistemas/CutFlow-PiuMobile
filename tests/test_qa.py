@@ -56,6 +56,23 @@ class Recorte(unittest.TestCase):
             qa.main()
         self.assertEqual(visto["tudo"], (True, True))
 
+    def test_mutacao_usa_no_maximo_4_processos_por_padrao(self):
+        """Com todos os núcleos, a mutação derrubava a máquina; testes e cobertura seguem usando quase todos."""
+        def jota(cmd, nucleos, *extra):
+            visto = []
+            with mock.patch.object(qa.os, "cpu_count", return_value=nucleos), \
+                    mock.patch.object(sys, "argv", ["qa.py", cmd, *extra]), \
+                    mock.patch.object(qa, "cmd_" + cmd.replace("-", "_"), lambda a: visto.append(a.j) or 0):
+                qa.main()
+            return visto[0]
+
+        for cmd in ("mutate", "mutate-js"):
+            self.assertEqual([jota(cmd, n) for n in (None, 1, 2, 4, 5, 16)], [1, 1, 1, 3, 4, 4], cmd)
+            self.assertEqual(jota(cmd, 16, "-j", "9"), 9, cmd)   # quem pede mais, leva
+            self.assertEqual(jota(cmd, 16, "-j", "1"), 1, cmd)
+        for cmd in ("unit", "cover", "all"):
+            self.assertEqual([jota(cmd, n) for n in (None, 1, 4, 16)], [1, 1, 3, 15], cmd)
+
     def test_instrucoes_conta_so_o_cabecalho_dos_blocos(self):
         inst = qa._instrucoes(SRC2)
         self.assertEqual(inst[1], (1, 1))
