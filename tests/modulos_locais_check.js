@@ -5,7 +5,7 @@ const {JSDOM}=require('jsdom'),{spawn,spawnSync}=require('child_process'),fs=req
 const REPO=path.resolve(__dirname,'..');
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'nest-mods-'));
 const PY=process.env.PYTHON||(process.platform==='win32'?'py':'python3');
-const MODS=['producao','custos','indicadores','demandas'];
+const MODS=['producao','custos','indicadores','demandas','fiscal'];
 let PORT=0;
 // fila de conexões 64 (padrão 5): com a máquina ocupada a página pede vários arquivos de uma vez e o Windows recusava
 function startServer(){return new Promise((res,rej)=>{
@@ -39,5 +39,5 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     for(const n of MODS)ok(!!vistas()[n],'NestLocal.views.'+n+' registrada');
     ok(MODS.every(n=>w.document.querySelector('.nav[data-local="'+n+'"]')&&!w.document.querySelector('.nav[data-local="'+n+'"]').hidden),'botão de cada módulo visível no menu');
     w.close();
-  }finally{killTree(srv);fs.rmSync(data,{recursive:true,force:true})}
-})().catch(e=>{console.log('FAIL '+e.message);process.exitCode=1;});
+  }finally{killTree(srv);fs.rmSync(data,{recursive:true,force:true,maxRetries:20,retryDelay:250})}   // o Windows demora a soltar a pasta
+})().catch(e=>{console.log('FAIL '+e.message);process.exitCode=1;}).finally(()=>process.exit());   // gravação pendente do app.js não pode rodar na janela já fechada

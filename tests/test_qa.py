@@ -1,6 +1,7 @@
 """qa.py: recorte da mutação (por função, pelo diff, pelo cache), mapa de cobertura por teste e execução em paralelo."""
 
 import argparse
+import ast
 import json
 import os
 import shutil
@@ -277,6 +278,34 @@ class Execucao(unittest.TestCase):
         self.assertEqual(falha[-1], "FAILED (failures=1)")
         self.assertRegex(linhas[-1], r"^6 testes em 3 arquivos, \d+ s$")
 
+    def test_escopo_critico_aponta_para_o_que_existe(self):
+        """Nome errado na tabela CRITICO tiraria um arquivo, um teste ou uma função da mutação sem ninguém ver."""
+        for alvo, (testes, funcoes) in qa.CRITICO.items():
+            self.assertTrue((qa.ROOT / alvo).is_file(), alvo)
+            self.assertTrue(testes, alvo)
+            for t in testes:
+                self.assertTrue(t.startswith(("tests/", "local/")) and (qa.ROOT / t).is_file(), (alvo, t))
+            if funcoes is not None:
+                arvore = ast.parse((qa.ROOT / alvo).read_text(encoding="utf-8"))
+                nomes = {n.name for n in ast.walk(arvore) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                self.assertTrue(funcoes, alvo)
+                self.assertEqual(set(funcoes) - nomes, set(), alvo)
+        self.assertIn("tests/test_rotas_backup_modulos.py", qa.CRITICO["server.py"][0])   # onde o backup da tela é testado
+        self.assertTrue({"backup_agora", "backup_tick"} <= set(qa.CRITICO["server.py"][1]))
+
+    def test_modulo_fiscal_inteiro_no_escopo_critico(self):
+        """Arquivo novo ou renomeado do Fiscal não pode sair da cobertura e da mutação sem ninguém ver."""
+        modulos = sorted(p.relative_to(qa.ROOT).as_posix() for p in (qa.ROOT / "local" / "fiscal").glob("*.py")
+                         if not p.name.startswith("test_"))
+        no_escopo = sorted(a for a in qa.CRITICO if a.startswith("local/fiscal/"))
+        self.assertEqual(no_escopo, modulos)
+        for alvo in no_escopo:
+            testes, funcoes = qa.CRITICO[alvo]
+            self.assertIsNone(funcoes, alvo)   # o arquivo inteiro
+            self.assertTrue(testes, alvo)
+            for t in testes:
+                self.assertTrue(t.startswith("local/fiscal/test_") and (qa.ROOT / t).is_file(), (alvo, t))
+
     def test_js(self):
         with mock.patch.object(qa.shutil, "which", return_value=None):
             self.assertEqual(qa._js(), (1, ["js: node não encontrado"]))
@@ -300,6 +329,11 @@ class Execucao(unittest.TestCase):
         self.assertIn("tests/backup_ui_check.js: OK", linhas)
         for c in ("editor_ui_check", "producao_check", "modulos_locais_check", "demandas_check"):
             self.assertIn("tests/%s.js: OK" % c, linhas)
+        telas = ["geomopt_check", "sketch_check", "backup_ui_check", "e2e_jsdom", "editor_ui_check", "editor_e2e",
+                 "producao_check", "modulos_locais_check", "demandas_check", "fiscal_check"]
+        rodados = [ln.split(":")[0] for ln in linhas if ln.startswith("tests/")]
+        self.assertEqual(rodados, ["tests/%s.js" % c for c in telas])   # nenhum check de tela fica de fora
+        self.assertTrue(all((qa.ROOT / f).is_file() for f in rodados), rodados)
         with mock.patch.object(qa.shutil, "which", return_value="node"), \
                 mock.patch.object(qa.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")), \
                 mock.patch.object(qa.subprocess, "call", return_value=1):                       # sem jsdom

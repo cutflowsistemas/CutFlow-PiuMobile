@@ -804,8 +804,8 @@ $('#netOn').onchange=async e=>{try{const n=await api('/api/rede',{on:e.target.ch
 const U={lista:[],mods:[],pessoas:[],bloq:0,edit:null,q:'',fil:'todos',carregado:false};
 const uPessoaNome=id=>{const p=U.pessoas.find(x=>x.id===id);return p?p.nome:id};
 const U_ROT={produtos:['Produtos','Cadastro de produtos e peças'],planejamento:['Planejamento','Lotes e planejamento'],encaixe:['Encaixar','Encaixe nas chapas'],export:['Exportar','Exportar para corte'],
-  presets:['Presets','Presets de corte'],producao:['Produção','Apontamento no chão de fábrica'],demandas:['Demandas','Demandas, agenda e avisos'],custos:['Custos','Custos e orçamento'],indicadores:['Indicadores','Indicadores da fábrica']};
-const U_GRP=[['Núcleo',['produtos','planejamento','encaixe','export']],['Módulos de fábrica',['producao','demandas','custos','indicadores']],['Configurações',['presets']]];
+  presets:['Presets','Presets de corte'],producao:['Produção','Apontamento no chão de fábrica'],demandas:['Demandas','Demandas, agenda e avisos'],custos:['Custos','Custos e orçamento'],indicadores:['Indicadores','Indicadores da fábrica'],fiscal:['Fiscal','Notas fiscais e auditoria']};
+const U_GRP=[['Núcleo',['produtos','planejamento','encaixe','export']],['Módulos de fábrica',['producao','demandas','custos','indicadores','fiscal']],['Configurações',['presets']]];
 const uRot=m=>(U_ROT[m]||[m,''])[0];
 const uIc=n=>`<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
 async function usrAbrir(){U.edit=null;await usrCarregar();usrRender()}
@@ -833,7 +833,7 @@ function usrForm(){
   const novo=U.edit==='',u=novo?{login:'',nome:'',modulos:[],ativo:true,chao:false,admin:false}:U.lista.find(x=>x.login===U.edit);
   if(!u){U.edit=null;return usrLista()}
   const grupos=U_GRP.map(([g,ks])=>{const ok=ks.filter(k=>U.mods.includes(k));return ok.length?`<div class="u-g"><span>${g}</span><div class="u-mgrid">${ok.map(k=>
-    `<label class="u-mod">${uIc('i-'+({produtos:'box',planejamento:'plan',encaixe:'nest',export:'export',presets:'presets',producao:'box',demandas:'plan',custos:'box',indicadores:'plan'}[k]||'box'))}<span><b>${esc(uRot(k))}</b><small>${esc((U_ROT[k]||[])[1]||'')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:''}).join('');
+    `<label class="u-mod">${uIc('i-'+({produtos:'box',planejamento:'plan',encaixe:'nest',export:'export',presets:'presets',producao:'box',demandas:'plan',custos:'box',indicadores:'plan',fiscal:'export'}[k]||'box'))}<span><b>${esc(uRot(k))}</b><small>${esc((U_ROT[k]||[])[1]||'')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:''}).join('');
   const extras=U.mods.filter(k=>!U_GRP.some(g=>g[1].includes(k)));
   const outros=extras.length?`<div class="u-g"><span>Outros módulos</span><div class="u-mgrid">${extras.map(k=>`<label class="u-mod"><span><b>${esc(k)}</b><small>Módulo local</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:'';
   return `<div class="u-crumb"><button type="button" id="uVolta">‹ Usuários</button><span>/</span><span>${novo?'Novo usuário':'Editar usuário'}</span></div>
@@ -905,8 +905,8 @@ const fmtBytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).
 const b64=async f=>{const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 function renderBk(d){const c=d.config||{},u=d.ultimo;$('#bkAuto').checked=!!c.auto;$('#bkInt').value=c.intervalo_h||'';$('#bkKeep').value=c.manter||'';$('#bkDir').value=c.destino||'';
   $('#bkPw').value='';$('#bkPw').placeholder=c.tem_senha?'deixe em branco para manter':'obrigatória para criar o backup';
-  $('#bkMsg').className='msg'+(u&&!u.ok?' w':'');$('#bkMsg').textContent=!u?'Nenhum backup automático ainda.':u.ok?'Último backup automático: '+whenLabel(u.quando):'Último backup automático falhou ('+whenLabel(u.quando)+'): '+(u.erro||'erro');
-  $('#bkList').innerHTML=(d.arquivos||[]).map(a=>`<div class="pair"><span>${esc(whenLabel(a.data)||a.arquivo)} · ${esc(fmtBytes(+a.bytes||0))}</span><button type="button" data-bk="${esc(a.arquivo)}">Restaurar</button></div>`).join('')||'<div class="msg">Nenhum backup na pasta.</div>'}
+  $('#bkMsg').className='msg'+(u&&(!u.ok||u.aviso)?' w':'');$('#bkMsg').textContent=!u?'Nenhum backup automático ainda.':!u.ok?'Último backup automático falhou ('+whenLabel(u.quando)+'): '+(u.erro||'erro'):u.aviso?'Último backup automático ('+whenLabel(u.quando)+') sem o Fiscal: '+u.aviso:'Último backup automático: '+whenLabel(u.quando);
+  $('#bkList').innerHTML=(d.arquivos||[]).map(a=>`<div class="pair"><span>${esc(whenLabel(a.data)||a.arquivo)} · ${esc(fmtBytes(+a.bytes||0))}${a.sem_fiscal?' <span class="tag pend">sem o Fiscal</span>':''}</span><button type="button" data-bk="${esc(a.arquivo)}"${a.sem_fiscal?' data-sf="1"':''}>Restaurar</button></div>`).join('')||'<div class="msg">Nenhum backup na pasta.</div>'}
 function renderMods(d){$('#modList').innerHTML=(d.modulos||[]).map(m=>`<div class="pair"><span>${esc(m.nome)} ${esc(m.versao||'')} <span class="tag ${m.ok?'on':'pend'}">${m.ok?'ok':'erro'}</span>${m.erro?' '+esc(m.erro):''}</span><button type="button" class="danger" data-mod="${esc(m.nome)}">Remover</button></div>`).join('')||'<div class="msg">Nenhum módulo instalado.</div>'}
 function renderLic(l){S.licMaq=l.maquina||'';
   $('#licInfo').innerHTML=(l.ok?'':`<span class="msg w">${esc(l.erro||'Sem licença válida.')}</span>`)+`<span>Cliente: ${esc(l.cliente||'—')}</span><span>Validade: ${esc(l.validade||'—')}</span><span>Módulos liberados: ${esc((l.modulos||[]).join(', ')||'nenhum')}</span><span>Código da máquina:</span><code>${esc(S.licMaq)}</code>`}
@@ -918,9 +918,9 @@ $('#bkPick').onclick=async()=>{const p=await pickDir();if(p)$('#bkDir').value=p}
 $('#bkSave').onclick=async()=>{const b={auto:$('#bkAuto').checked,intervalo_h:+$('#bkInt').value,manter:+$('#bkKeep').value,destino:$('#bkDir').value.trim()},pw=$('#bkPw').value;if(pw)b.senha=pw;
   try{renderBk(await api('/api/backup/config',b));toast('Configuração do backup salva.','ok')}catch(x){toast(x.message,'bad')}};
 $('#bkNow').onclick=async e=>{const B=e.currentTarget,pw=$('#bkPw').value;B.disabled=true;
-  try{const r=await api('/api/backup/agora',pw?{senha:pw}:{});$('#bkPw').value='';toast('Backup criado: '+r.arquivo,'ok')}catch(x){toast(x.message,'bad')}finally{B.disabled=false;loadMaq()}};
+  try{const r=await api('/api/backup/agora',pw?{senha:pw}:{});$('#bkPw').value='';toast(r.aviso?'Backup criado sem o Fiscal: '+r.arquivo+'. '+r.aviso:'Backup criado: '+r.arquivo,r.aviso?'bad':'ok')}catch(x){toast(x.message,'bad')}finally{B.disabled=false;loadMaq()}};
 $('#bkList').onclick=async e=>{const b=e.target.closest('[data-bk]');if(!b)return;
-  const senha=await ask('Restaurar o backup '+b.dataset.bk+'?\nOs dados atuais vão para uma cópia de segurança e serão substituídos.\nDigite a senha do backup:','Restaurar',true,true);if(senha===false)return;
+  const senha=await ask('Restaurar o backup '+b.dataset.bk+'?\n'+(b.dataset.sf?'Ele não tem o Fiscal: os dados atuais do Fiscal continuam como estão.\n':'')+'Os dados atuais vão para uma cópia de segurança e serão substituídos.\nDigite a senha do backup:','Restaurar',true,true);if(senha===false)return;
   try{await api('/api/backup/restaurar',{arquivo:b.dataset.bk,senha});toast('Backup restaurado. Recarregando…','ok');setTimeout(()=>location.reload(),900)}catch(x){toast(x.message,'bad')}};
 $('#modAdd').onclick=()=>$('#modFile').click();
 $('#modFile').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
@@ -2103,7 +2103,7 @@ function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 m
    por duas abas no topo. Cada tela tem o próprio login (operador da produção; setor e pessoa das demandas).
    O servidor recusa o resto (403); aqui a tela nem pede. /api/eu ausente ou com erro: segue o programa inteiro, como antes. */
 const OPER_TELAS=[['producao','🏭 Chão de fábrica'],['demandas','📋 Demandas']];
-const OPER_ROT={producao:'🏭 Chão de fábrica',demandas:'📋 Demandas',custos:'💰 Custos',indicadores:'📊 Indicadores'};
+const OPER_ROT={producao:'🏭 Chão de fábrica',demandas:'📋 Demandas',custos:'💰 Custos',indicadores:'📊 Indicadores',fiscal:'🧾 Fiscal'};
 const CORE_VIEWS=['produtos','planejamento','encaixe','export','presets'];
 let OPER=false,EU=null;
 async function sair(){try{await api('/api/logout',{})}catch(e){}location.reload()}

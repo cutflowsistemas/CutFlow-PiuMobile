@@ -730,9 +730,10 @@ def backup_agora(body: dict) -> dict:
     cfg = backup.ler_config()
     destino = _destino(cfg["destino"])
     senha = body.get("senha") or (backup.ler_senha(cfg["senha"]) if cfg["senha"] else "")
-    out = backup.criar(destino, senha)
+    avisos: list = []
+    out = backup.criar(destino, senha, avisos)
     backup.podar(destino, cfg["manter"])
-    return {"arquivo": out.name}
+    return {"arquivo": out.name, "aviso": avisos[0] if avisos else None}
 
 
 def caches_limpar() -> None:
@@ -771,9 +772,13 @@ def backup_tick(now: float | None = None) -> bool:
         feitos = backup.listar(destino)
         if feitos and now - time.mktime(time.strptime(feitos[0]["data"], "%Y-%m-%dT%H:%M:%S")) < cfg["intervalo_h"] * 3600:
             return False
-        backup.criar(destino, backup.ler_senha(cfg["senha"]))
+        avisos: list = []
+        backup.criar(destino, backup.ler_senha(cfg["senha"]), avisos)
         backup.podar(destino, cfg["manter"])
-        BACKUP_LAST = {"quando": store.now(), "ok": True, "erro": None}
+        aviso = avisos[0] if avisos else None
+        if aviso and (not BACKUP_LAST or BACKUP_LAST.get("aviso") != aviso):
+            _file_log().warning("backup automático sem o Fiscal: %s", aviso)
+        BACKUP_LAST = {"quando": store.now(), "ok": True, "erro": None, "aviso": aviso}
         return True
     except Exception as exc:
         if isinstance(exc, ValueError):
@@ -1285,9 +1290,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self._fail(400, "JSON inválido.")
         if not isinstance(body, dict):
             return self._fail(400, "Pedido inválido.")
-        # "pessoa" vem do cadastro do usuário da sessão, nunca do pedido: o módulo age como ela, sem tela de identificação
+        # quem está logado vem do cadastro do usuário da sessão, nunca do pedido: o módulo age como ele, sem tela de
+        # identificação. Sem sessão (computador principal): usuario e nome None, admin False; quem diz é o "papel"
+        sessao = self.sessao or {}
         ctx = {"tab": self.headers.get("X-Tab"), "lease_owner": lease_owner, "papel": self.papel,
-               "pessoa": self.sessao["pessoa"] if self.sessao else None}
+               "pessoa": sessao.get("pessoa"), "usuario": sessao.get("usuario"), "nome": sessao.get("nome"),
+               "admin": sessao.get("admin") is True}
         try:
             out = mod.handle(method, rest, body, ctx)
         except Exception as exc:

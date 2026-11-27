@@ -1,0 +1,528 @@
+diff --git a/apps/web/src/components/Shell.tsx b/apps/web/src/components/Shell.tsx
+index fcb5262..56cab0a 100644
+--- a/apps/web/src/components/Shell.tsx
++++ b/apps/web/src/components/Shell.tsx
+@@ -9,16 +9,19 @@ import { useMarkNotificationsRead, useNotifications } from '../hooks/useNotifica
+ import { CommandPalette } from './CommandPalette';
+ import { ErrorBoundary } from './ErrorBoundary';
+ import { Menu } from '../lib/widgets';
++import { MarcaCutflow } from '../cutflow/Marca';
++import { RailCutflow } from '../cutflow/Rail';
++import { aplicarTema } from '../cutflow/tema';
+ 
+ const BELL_ICON: Record<string, string> = { DADOS_APAGADOS: 'ti-trash', CLIENT_DELETED: 'ti-building-store', NOTAS_ALTERADAS: 'ti-file-alert' };
+ 
+ export function Shell() {
+-  const { user, client, clients, setClientId, can, logout, logoutAll } = useSession();
++  const { user, client, clients, setClientId, can, logout } = useSession();
+   const [menuOpen, setMenuOpen] = useState(false);
+   const [sideOpen, setSideOpen] = useState(false);
+   const [userOpen, setUserOpen] = useState(false);
+   const [cmdOpen, setCmdOpen] = useState(false);
+-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? 'light');
++  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? 'dark');
+   const toast = useToast();
+   const loc = useLocation();
+   const nav = useNavigate();
+@@ -47,8 +50,7 @@ export function Shell() {
+ 
+   const toggleTheme = () => {
+     const t = theme === 'dark' ? 'light' : 'dark';
+-    document.documentElement.dataset.theme = t;
+-    try { localStorage.setItem('nay.theme', t); } catch { /* ignora */ }
++    aplicarTema(t === 'light' ? 'claro' : '');
+     setTheme(t);
+   };
+ 
+@@ -59,8 +61,9 @@ export function Shell() {
+   return (
+     <div className="app">
+       <a className="skip" href="#conteudo" onClick={(e) => { e.preventDefault(); document.getElementById('conteudo')?.focus(); }}>Pular para o conteúdo</a>
++      <RailCutflow />
+       <nav className={'side' + (sideOpen ? ' open' : '')} aria-label="Menu principal">
+-        <div className="brand"><div className="brand-mark"><span>N</span></div><b>Nay Fiscal</b></div>
++        <div className="brand"><div className="brand-mark"><MarcaCutflow /></div><b>Cut<em>Flow</em> Fiscal</b></div>
+         {screens.filter((s) => s.group === 'main').map((s) => (
+           <NavLink key={s.key} to={s.path} end={s.path === '/'} className="nav-btn">
+             <i className={'ti ti-' + s.icon} />{s.label}
+@@ -123,9 +126,7 @@ export function Shell() {
+             <Menu open={userOpen} onClose={() => setUserOpen(false)} label="Sua conta" style={{ left: 'auto', right: 0 }}>
+               <button role="menuitem" disabled style={{ cursor: 'default' }}><span>{user?.name}</span><span>{user?.role === 'ANALISTA' ? 'Analista' : 'Administrador'}</span></button>
+               <button role="menuitem" onClick={() => nav('/ajuda')}><span>Ajuda</span><span /></button>
+-              <button role="menuitem" onClick={() => nav('/senha')}><span>Trocar senha</span><span /></button>
+               <button role="menuitem" onClick={logout}><span>Sair</span><span /></button>
+-              <button role="menuitem" onClick={() => { setUserOpen(false); logoutAll().catch(() => toast('Não foi possível encerrar as sessões. Tente de novo.', 'ti-alert-triangle')); }}><span>Sair de todos os aparelhos</span><span /></button>
+             </Menu>
+           </div>
+         </header>
+diff --git a/apps/web/src/cutflow/Marca.tsx b/apps/web/src/cutflow/Marca.tsx
+new file mode 100644
+index 0000000..a512065
+--- /dev/null
++++ b/apps/web/src/cutflow/Marca.tsx
+@@ -0,0 +1,13 @@
++/** Marca do CutFlow (simbolo #i-mark do index.html), nas cores do tema. */
++export function MarcaCutflow() {
++  return (
++    <svg viewBox="0 0 48 48" aria-hidden="true">
++      <rect width="48" height="48" rx="12" fill="var(--cf-sf2)" />
++      <path d="M32 16 40 24 32 32 24 24Z" fill="var(--cf-ac)" />
++      <path d="M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32" fill="none" stroke="var(--cf-tx)" strokeWidth="2.5" strokeLinejoin="round" />
++      <g fill="var(--cf-tx)">
++        <circle cx="16" cy="16" r="2.4" /><circle cx="32" cy="16" r="2.4" /><circle cx="16" cy="32" r="2.4" /><circle cx="32" cy="32" r="2.4" /><circle cx="24" cy="24" r="2.4" />
++      </g>
++    </svg>
++  );
++}
+diff --git a/apps/web/src/cutflow/Rail.tsx b/apps/web/src/cutflow/Rail.tsx
+new file mode 100644
+index 0000000..4aa7e36
+--- /dev/null
++++ b/apps/web/src/cutflow/Rail.tsx
+@@ -0,0 +1,59 @@
++import type { ReactNode } from 'react';
++import { useNavigate } from 'react-router-dom';
++import { MarcaCutflow } from './Marca';
++
++/**
++ * Barra recolhida do CutFlow, ao lado do menu do modulo. No mockup so o Fiscal navega; os outros itens sao ilustrativos.
++ * Icones do index.html do CutFlow e dos modulos em local/; o do Fiscal e novo, no mesmo traco.
++ */
++type Item = { nome: string; icone: ReactNode; caixa?: string; traco?: number };
++
++const GRADE = '9 9 30 30';
++const ac = 'var(--cf-ac)';
++
++const GRUPOS: Item[][] = [
++  [
++    { nome: 'Produtos', caixa: GRADE, traco: 2.3, icone: <><rect x="18" y="24.5" width="12" height="5" rx="1.5" fill={ac} stroke="none" /><path d="M16 22v-5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v5M12 31v-6a3 3 0 0 1 6 0v4.5h12V25a3 3 0 0 1 6 0v6ZM15 31v3M33 31v3" /></> },
++  ],
++  [
++    { nome: 'Planejamento', caixa: GRADE, traco: 2.3, icone: <><rect x="26.5" y="26.5" width="5" height="5" rx="1" fill={ac} stroke="none" /><path d="M15 14h18a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2ZM13 21h22M19 11v5M29 11v5M17.5 26h4M17.5 30.5h4" /></> },
++    { nome: 'Encaixar', caixa: GRADE, traco: 2.3, icone: <><path d="M29 23.5 34.5 29 29 34.5 23.5 29Z" fill={ac} stroke="none" /><path d="M14 12h20a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2ZM17 17h7v6h-3v9h-4Z" /><circle cx="30" cy="19" r="3.5" /></> },
++    { nome: 'Exportar', caixa: GRADE, traco: 2.3, icone: <><path d="M27 11v6.5h6.5Z" fill={ac} stroke="none" /><path d="M27 11H17a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V17.5M24 22v9M20 27.5l4 4 4-4" /></> },
++    { nome: 'Demandas', icone: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2.8h6V4M8.5 10h7M8.5 14h7M8.5 18h4" /></> },
++  ],
++  [
++    { nome: 'Fiscal', caixa: GRADE, traco: 2.3, icone: <><rect x="25" y="27" width="5" height="4" rx="1" fill={ac} stroke="none" /><path d="M14 12h20v25l-3.3-2.2-3.4 2.2-3.3-2.2-3.3 2.2-3.4-2.2L14 37ZM19 18.5h10M19 23.5h10M19 29h2" /></> },
++    { nome: 'Indicadores', caixa: GRADE, traco: 2.3, icone: <><path d="M14 33V15M14 33h20" /><path d="M19 29v-6M24 29V18M29 29v-9" /></> },
++    { nome: 'Custos', caixa: GRADE, traco: 2.3, icone: <><circle cx="24" cy="24" r="10" /><path d="M27 20h-4.5a2.5 2.5 0 0 0 0 5h3a2.5 2.5 0 0 1 0 5H21M24 17v3M24 30v3" /></> },
++    { nome: 'Produção', caixa: GRADE, traco: 2.3, icone: <><path d="M12 35V21l7 4v-4l7 4v-4l7 4V13h3v22z" /><path d="M17 30h3M24 30h3" /></> },
++    { nome: 'Presets', caixa: GRADE, traco: 2.3, icone: <><path d="M12 16h2.8M21.2 16H36M12 24h13.8M34.2 24H36M12 32h6.8M25.2 32H36" /><circle cx="18" cy="16" r="3.2" /><circle cx="22" cy="32" r="3.2" /><circle cx="30" cy="24" r="4.2" fill={ac} stroke="none" /></> },
++    { nome: 'Usuários', icone: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" /><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.8c1.9.7 3.1 2.3 3.5 5.2" /></> },
++    { nome: 'Sistema', icone: <><circle cx="12" cy="12" r="3.5" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /></> },
++  ],
++];
++
++export function RailCutflow() {
++  const nav = useNavigate();
++  return (
++    <nav className="cf-rail" aria-label="Módulos do CutFlow">
++      <div className="cf-rail-marca"><MarcaCutflow /></div>
++      {GRUPOS.map((grupo, g) => (
++        <div className="cf-rail-grupo" key={g}>
++          {grupo.map((i) => (
++            <button
++              key={i.nome}
++              type="button"
++              className="cf-nav"
++              data-tip={i.nome}
++              aria-label={i.nome}
++              aria-current={i.nome === 'Fiscal' ? 'page' : undefined}
++              onClick={i.nome === 'Fiscal' ? () => nav('/') : undefined}
++            >
++              <svg viewBox={i.caixa ?? '0 0 24 24'} aria-hidden="true"><g style={i.traco ? { strokeWidth: i.traco } : undefined}>{i.icone}</g></svg>
++            </button>
++          ))}
++        </div>
++      ))}
++    </nav>
++  );
++}
+diff --git a/apps/web/src/cutflow/tema.ts b/apps/web/src/cutflow/tema.ts
+new file mode 100644
+index 0000000..0054387
+--- /dev/null
++++ b/apps/web/src/cutflow/tema.ts
+@@ -0,0 +1,10 @@
++/** Tema CutFlow em uso. '' e o escuro padrao; os nomes sao os mesmos de public/theme.js. */
++export function aplicarTema(tema: '' | 'claro') {
++  const d = document.documentElement;
++  if (tema) d.dataset.tema = tema;
++  else delete d.dataset.tema;
++  // o CSS original depende de data-theme: todo tema CutFlow e escuro, menos o claro
++  d.dataset.theme = tema === 'claro' ? 'light' : 'dark';
++  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tema === 'claro' ? '#ffffff' : '#101720');
++  try { localStorage.setItem('cf-tema', tema); } catch { /* ignora */ }
++}
+diff --git a/apps/web/src/lib/session.tsx b/apps/web/src/lib/session.tsx
+index f59f884..2d73051 100644
+--- a/apps/web/src/lib/session.tsx
++++ b/apps/web/src/lib/session.tsx
+@@ -21,6 +21,31 @@ export const useSession = () => useContext(Ctx);
+ 
+ const CLIENT_KEY = 'nay.client';
+ 
++type Auth = { accessToken: string; user: UserDTO };
++
++// MOCKUP LOCAL, sem tela de login: usa a conta de demonstracao criada por apps/api/prisma/seed.ts.
++// So no servidor de desenvolvimento e em localhost; nao entra no front compilado.
++async function demoLogin(): Promise<Auth | null> {
++  if (!import.meta.env.DEV || !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) return null;
++  try {
++    const r = await api<Auth>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@nayfiscal.dev', password: 'SENHA_DO_SEED' }) });
++    tokens.set(r.accessToken);
++    return r;
++  } catch { return null; }
++}
++
++let opening: Promise<Auth | null> | null = null;
++let leaving: Promise<unknown> = Promise.resolve();
++
++/** Volta a sessao pelo cookie; sem sessao, entra com a conta de demonstracao. Uma tentativa por vez. */
++function openSession() {
++  opening ??= leaving
++    .then(() => refreshSession<Auth>())
++    .then((r) => r ?? demoLogin())
++    .finally(() => { opening = null; });
++  return opening;
++}
++
+ export function SessionProvider({ children }: { children: ReactNode }) {
+   const qc = useQueryClient();
+   const [hasToken, setHasToken] = useState(!!tokens.get());
+@@ -28,7 +53,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
+   const [booting, setBooting] = useState(!tokens.get());
+   useEffect(() => {
+     if (!booting) return;
+-    refreshSession<{ accessToken: string; user: UserDTO }>()
++    openSession()
+       .then((r) => {
+         if (r) { qc.setQueryData(['me'], r.user); setHasToken(true); }
+       })
+@@ -50,10 +75,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
+ 
+   const logout = useCallback(() => {
+     // apaga o cookie de sessao no servidor; a tela sai mesmo se a rede falhar
+-    void fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
++    leaving = fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+     tokens.set(null);
+     setHasToken(false);
+     qc.clear();
++    // mockup sem tela de login: depois de sair, entra de novo (so quando o servidor terminar a saida)
++    setBooting(true);
+   }, [qc]);
+ 
+   useEffect(() => { onUnauthorized.cb = logout; }, [logout]);
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index fd73590..1b49eaa 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -20,6 +20,7 @@ import './styles/responsive.css';
+ import './styles/extras.css';
+ import './styles/telas.css';
+ import './styles/login.css';
++import './tema';
+ import { SessionProvider, useSession } from './lib/session';
+ import { EmptyState, ToastProvider } from './lib/ui';
+ import { NoteDrawerProvider } from './components/note-drawer';
+diff --git a/apps/web/src/pages/Ajuda.tsx b/apps/web/src/pages/Ajuda.tsx
+index de9b6b1..db9525a 100644
+--- a/apps/web/src/pages/Ajuda.tsx
++++ b/apps/web/src/pages/Ajuda.tsx
+@@ -34,7 +34,7 @@ export function Ajuda() {
+   return (
+     <section className="view on" aria-labelledby="h-ajuda">
+       <h1 id="h-ajuda">Ajuda</h1>
+-      <p className="lede">Como usar a Nay Fiscal, o que cada veredito quer dizer e onde está a base de cada regra.</p>
++      <p className="lede">Como usar o CutFlow Fiscal, o que cada veredito quer dizer e onde está a base de cada regra.</p>
+       <div className="two" style={{ marginTop: 18 }}>
+         <div className="panel faq">
+           <h2>Perguntas frequentes</h2>
+@@ -57,7 +57,7 @@ export function Ajuda() {
+           </div>
+           <div className="panel">
+             <h2>Precisa de ajuda?</h2>
+-            <p className="hint" style={{ marginTop: 8 }}>Dúvidas sobre as regras ou o uso? Fale com quem administra a Nay Fiscal no seu escritório. Cada achado da Auditoria traz o motivo e o que pedir ao fornecedor.</p>
++            <p className="hint" style={{ marginTop: 8 }}>Dúvidas sobre as regras ou o uso? Fale com quem administra o CutFlow Fiscal no seu escritório. Cada achado da Auditoria traz o motivo e o que pedir ao fornecedor.</p>
+           </div>
+         </div>
+       </div>
+diff --git a/apps/web/src/pages/Clientes.tsx b/apps/web/src/pages/Clientes.tsx
+index c9a0431..7067125 100644
+--- a/apps/web/src/pages/Clientes.tsx
++++ b/apps/web/src/pages/Clientes.tsx
+@@ -53,7 +53,7 @@ export function Clientes() {
+           <EmptyState
+             icon="ti-building-store"
+             title="Cadastre seu primeiro cliente"
+-            text="Cadastre pelo CNPJ ou importe os XMLs: a Nay Fiscal reconhece a empresa nas notas e cria o cliente sozinha."
++            text="Cadastre pelo CNPJ ou importe os XMLs: o CutFlow reconhece a empresa nas notas e cria o cliente sozinho."
+             action={<div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+               {canEdit && <button className="btn primary" onClick={() => setForm({ open: true, client: null })}><i className="ti ti-plus" />Novo cliente</button>}
+               <button className="btn" onClick={() => nav('/importar')}><i className="ti ti-cloud-upload" />Importar notas</button>
+diff --git a/apps/web/src/pages/Gestao.tsx b/apps/web/src/pages/Gestao.tsx
+index 2fd299d..736f9c6 100644
+--- a/apps/web/src/pages/Gestao.tsx
++++ b/apps/web/src/pages/Gestao.tsx
+@@ -49,7 +49,7 @@ export function Gestao() {
+   return (
+     <section className="view on" aria-labelledby="h-gest">
+       <h1 id="h-gest">Gestão</h1>
+-      <p className="lede">Usuários, perfis de acesso e dados guardados do escritório {user?.officeName}.</p>
++      <p className="lede">Usuários, perfis de acesso e dados guardados do módulo.</p>
+ 
+       <div className="toolbar">
+         <Seg<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: 'usuarios', label: 'Usuários' }, { value: 'perfis', label: 'Perfis' }, ...(canWipe ? [{ value: 'dados' as Tab, label: 'Dados' }] : [])]} />
+diff --git a/apps/web/src/pages/Importar.tsx b/apps/web/src/pages/Importar.tsx
+index f9e64fe..453efe8 100644
+--- a/apps/web/src/pages/Importar.tsx
++++ b/apps/web/src/pages/Importar.tsx
+@@ -116,7 +116,7 @@ export function Importar() {
+             </select>
+             <p className="hint" style={{ fontSize: 12.5, marginTop: 8 }}>
+               {target === 'auto'
+-                ? 'Cada nota vai para o cliente que aparece nela, como emitente ou destinatário. Se a empresa ainda não está cadastrada, a Nay cria o cliente com os dados da nota. Filiais entram no cliente da matriz.'
++                ? 'Cada nota vai para o cliente que aparece nela, como emitente ou destinatário. Se a empresa ainda não está cadastrada, o CutFlow cria o cliente com os dados da nota. Filiais entram no cliente da matriz.'
+                 : 'Só entram notas em que este cliente é emitente ou destinatário. As outras são puladas e aparecem no resumo.'}
+             </p>
+           </div>
+diff --git a/apps/web/src/pages/Nfse.tsx b/apps/web/src/pages/Nfse.tsx
+index 426ebf6..f9750e9 100644
+--- a/apps/web/src/pages/Nfse.tsx
++++ b/apps/web/src/pages/Nfse.tsx
+@@ -26,7 +26,7 @@ export function Nfse() {
+   return (
+     <section className="view on" aria-labelledby="h-nfse">
+       <h1 id="h-nfse">NFS-e</h1>
+-      <p className="lede">Notas de serviço do padrão nacional. A Nay confere o código do serviço, a alíquota e o cálculo do ISS, as retenções e o grupo IBS/CBS.</p>
++      <p className="lede">Notas de serviço do padrão nacional. O CutFlow Fiscal confere o código do serviço, a alíquota e o cálculo do ISS, as retenções e o grupo IBS/CBS.</p>
+ 
+       <div className="toolbar">
+         <Seg<Dir> label="Prestadas ou tomadas" value={dir} onChange={(v) => { setDir(v); setPage(0); }}
+diff --git a/apps/web/src/pages/Simulador.tsx b/apps/web/src/pages/Simulador.tsx
+index 00f72f5..5d765ec 100644
+--- a/apps/web/src/pages/Simulador.tsx
++++ b/apps/web/src/pages/Simulador.tsx
+@@ -94,12 +94,12 @@ export function Simulador() {
+             </button>
+             <button className="opt" aria-pressed={s.choice === 'hibrido'} onClick={() => set({ choice: 'hibrido' })}>
+               {r.recomendado === 'hibrido' && <span className="tag ok badge">Recomendado</span>}
+-              <small>Simples Híbrido</small><strong className="num">{brl0(r.custoHibrido)}</strong><small style={{ color: 'var(--limao)' }}>+ crédito cheio ao cliente</small>
++              <small>Simples Híbrido</small><strong className="num">{brl0(r.custoHibrido)}</strong><small style={{ color: 'var(--demais-ok-tx)' }}>+ crédito cheio ao cliente</small>
+             </button>
+           </div>
+           <div className="balance">
+-            <div className="bal-row"><span>{r.custoExtra >= 0 ? 'Custo extra do Híbrido' : 'Economia no Híbrido'}</span><span className="track"><span className="fill" style={{ display: 'block', width: (Math.abs(r.custoExtra) / maxBal) * 100 + '%', background: r.custoExtra >= 0 ? 'var(--caju)' : 'var(--limao)' }} /></span><b>{brl0(Math.abs(r.custoExtra))}</b></div>
+-            <div className="bal-row"><span>Crédito a mais para os clientes</span><span className="track"><span className="fill" style={{ display: 'block', width: (Math.max(0, r.ganhoClientes) / maxBal) * 100 + '%', background: 'var(--limao)' }} /></span><b>{brl0(r.ganhoClientes)}</b></div>
++            <div className="bal-row"><span>{r.custoExtra >= 0 ? 'Custo extra do Híbrido' : 'Economia no Híbrido'}</span><span className="track"><span className="fill" style={{ display: 'block', width: (Math.abs(r.custoExtra) / maxBal) * 100 + '%', background: r.custoExtra >= 0 ? 'var(--demais-bad-tx)' : 'var(--demais-ok-tx)' }} /></span><b>{brl0(Math.abs(r.custoExtra))}</b></div>
++            <div className="bal-row"><span>Crédito a mais para os clientes</span><span className="track"><span className="fill" style={{ display: 'block', width: (Math.max(0, r.ganhoClientes) / maxBal) * 100 + '%', background: 'var(--demais-ok-tx)' }} /></span><b>{brl0(r.ganhoClientes)}</b></div>
+           </div>
+           <div className="verdict">
+             {r.custoExtra >= 0 ? <>O Híbrido custa <b>{brl0(r.custoExtra)}</b> a mais por mês</> : <>O Híbrido economiza <b>{brl0(-r.custoExtra)}</b> por mês</>}
+diff --git a/apps/web/src/pages/gestao/Usuarios.tsx b/apps/web/src/pages/gestao/Usuarios.tsx
+index 8f1838b..76a76c1 100644
+--- a/apps/web/src/pages/gestao/Usuarios.tsx
++++ b/apps/web/src/pages/gestao/Usuarios.tsx
+@@ -7,44 +7,41 @@ import { useToast } from '../../lib/ui';
+ 
+ const ROLE: Record<string, string> = { ADMIN: 'Administrador', OWNER: 'Dono', ANALISTA: 'Analista' };
+ 
+-type Editing = 'new' | AdminUserDTO | null;
++/** Usuario do CutFlow mostrado no mockup: a parte do e-mail antes do @. */
++const usuarioCutFlow = (email: string) => email.split('@')[0] ?? email;
+ 
+-/** Usuarios do escritorio: lista e formulario ao lado. So administradores criam e alteram; os demais so leem. */
++type Editing = AdminUserDTO | null;
++
++/** Usuarios do escritorio: lista e formulario ao lado. Os usuarios vem do login do CutFlow; aqui so mudam papel e perfil. */
+ export function Usuarios() {
+   const { user: me } = useSession();
+   const toast = useToast();
+   const users = useAdminUsers();
+   const profiles = useAdminProfiles();
+-  const { createUser, updateUser } = useTeamActions();
++  const { updateUser } = useTeamActions();
+   const canEdit = me?.role !== 'ANALISTA';
+   const [editing, setEditing] = useState<Editing>(null);
+ 
+-  const open = (e: Editing) => { createUser.reset(); updateUser.reset(); setEditing(e); };
+-  const busy = createUser.isPending || updateUser.isPending;
+-  const error = createUser.error ?? updateUser.error;
++  const open = (e: Editing) => { updateUser.reset(); setEditing(e); };
++  const busy = updateUser.isPending;
++  const error = updateUser.error;
+ 
+   return (
+     <div className={editing ? 'two' : undefined} style={editing ? { marginTop: 0 } : undefined}>
+       <div>
+-        {canEdit && (
+-          <div className="toolbar" style={{ marginTop: 0 }}>
+-            <button className="btn primary" onClick={() => open('new')}><i className="ti ti-user-plus" />Novo usuário</button>
+-          </div>
+-        )}
+         <div className="table-wrap">
+           <table className="table static">
+-            <thead><tr><th scope="col">Nome</th><th scope="col">E-mail</th><th scope="col">Perfil</th><th scope="col">Situação</th><th scope="col" className="r">Desde</th>{canEdit && <th scope="col" aria-label="Ações" />}</tr></thead>
++            <thead><tr><th scope="col">Nome</th><th scope="col">Usuário CutFlow</th><th scope="col">Perfil</th><th scope="col">Situação</th><th scope="col" className="r">Desde</th>{canEdit && <th scope="col" aria-label="Ações" />}</tr></thead>
+             <tbody>
+               {users.isPending && <tr><td colSpan={6}><div className="skel" style={{ height: 18 }} /></td></tr>}
+               {users.isError && <tr><td colSpan={6} className="hint">Não foi possível carregar os usuários.</td></tr>}
+               {users.data?.map((u) => (
+                 <tr key={u.id}>
+                   <td><b>{u.name}</b>{u.id === me?.id && <span className="hint"> · você</span>}</td>
+-                  <td className="mono">{u.email}</td>
++                  <td className="mono">{usuarioCutFlow(u.email)}</td>
+                   <td>{u.role === 'ANALISTA' ? u.profile ?? 'Sem perfil' : `${ROLE[u.role] ?? u.role} (acesso total)`}</td>
+                   <td>
+                     {u.active ? <span className="tag ok"><i className="ti ti-check" />Ativo</span> : <span className="tag neutro">Desativado</span>}
+-                    {u.active && u.mustChangePassword && <span className="tag atencao" style={{ marginLeft: 6 }} title="Ainda não trocou a senha definida pelo administrador">Senha provisória</span>}
+                   </td>
+                   <td className="r">{fmtDate(u.createdAt)}</td>
+                   {canEdit && <td className="r"><button className="btn" onClick={() => open(u)} aria-label={`Editar ${u.name}`}><i className="ti ti-pencil" />Editar</button></td>}
+@@ -53,22 +50,22 @@ export function Usuarios() {
+             </tbody>
+           </table>
+         </div>
+-        {!canEdit && <p className="hint" style={{ marginTop: 12 }}>Só administradores do escritório criam ou alteram usuários.</p>}
++        {!canEdit && <p className="hint" style={{ marginTop: 12 }}>Só administradores do escritório alteram usuários.</p>}
+       </div>
+ 
+       {editing && (
+         <UserForm
+-          key={editing === 'new' ? 'new' : editing.id}
++          key={editing.id}
+           target={editing}
+-          self={editing !== 'new' && editing.id === me?.id}
++          self={editing.id === me?.id}
+           profiles={profiles.data ?? []}
+           busy={busy}
+           error={error instanceof ApiError ? error.message : error ? 'Não foi possível salvar. Tente de novo.' : ''}
+           onCancel={() => open(null)}
+           onSave={async (b) => {
+-            if (editing === 'new') await createUser.mutateAsync({ name: b.name, email: b.email, password: b.password, role: b.role, profileId: b.role === 'ANALISTA' ? b.profileId : null });
+-            else await updateUser.mutateAsync({ id: editing.id, name: b.name, role: b.role, profileId: b.role === 'ANALISTA' ? b.profileId : null, active: b.active, ...(b.password ? { password: b.password } : {}) });
+-            toast(editing === 'new' ? 'Usuário criado' : 'Usuário atualizado', 'ti-user-check');
++            // a conta do dono nao muda de papel nem de perfil: a API recusa o campo
++            await updateUser.mutateAsync({ id: editing.id, ...(editing.role === 'OWNER' ? {} : { role: b.role, profileId: b.role === 'ANALISTA' ? b.profileId : null }) });
++            toast('Usuário atualizado', 'ti-user-check');
+             open(null);
+           }}
+         />
+@@ -77,25 +74,26 @@ export function Usuarios() {
+   );
+ }
+ 
+-interface FormValues { name: string; email: string; password: string; role: 'ADMIN' | 'ANALISTA'; profileId: string | null; active: boolean }
++interface FormValues { role: 'ADMIN' | 'ANALISTA'; profileId: string | null }
+ 
+ function UserForm({ target, self, profiles, busy, error, onSave, onCancel }: {
+-  target: AdminUserDTO | 'new'; self: boolean; profiles: { id: string; name: string }[]; busy: boolean; error: string;
++  target: AdminUserDTO; self: boolean; profiles: { id: string; name: string }[]; busy: boolean; error: string;
+   onSave: (v: FormValues) => Promise<void>; onCancel: () => void;
+ }) {
+-  const isNew = target === 'new';
+-  const owner = !isNew && target.role === 'OWNER';
+-  const [v, setV] = useState<FormValues>(() => isNew
+-    ? { name: '', email: '', password: '', role: 'ANALISTA', profileId: profiles[0]?.id ?? null, active: true }
+-    : { name: target.name, email: target.email, password: '', role: target.role === 'ADMIN' || target.role === 'OWNER' ? 'ADMIN' : 'ANALISTA', profileId: target.profileId, active: target.active });
++  const owner = target.role === 'OWNER';
++  const [v, setV] = useState<FormValues>(() => ({ role: target.role === 'ADMIN' || target.role === 'OWNER' ? 'ADMIN' : 'ANALISTA', profileId: target.profileId }));
+   const set = <K extends keyof FormValues>(k: K, val: FormValues[K]) => setV((x) => ({ ...x, [k]: val }));
+   const submit = (e: FormEvent) => { e.preventDefault(); onSave(v).catch(() => { /* o erro vem de `error` */ }); };
+ 
+   return (
+     <form className="panel" onSubmit={submit} aria-labelledby="h-user">
+-      <h2 id="h-user">{isNew ? 'Novo usuário' : `Editar usuário: ${target.name}`}</h2>
+-      <div className="field"><label htmlFor="u-nome">Nome</label><div className="input"><input id="u-nome" value={v.name} onChange={(e) => set('name', e.target.value)} required maxLength={120} /></div></div>
+-      <div className="field"><label htmlFor="u-email">E-mail</label><div className="input"><input id="u-email" type="email" value={v.email} onChange={(e) => set('email', e.target.value)} required readOnly={!isNew} disabled={!isNew} /></div></div>
++      <h2 id="h-user">{`Editar usuário: ${target.name}`}</h2>
++      <div className="field"><label htmlFor="u-nome">Nome</label><div className="input"><input id="u-nome" value={target.name} readOnly disabled /></div></div>
++      <div className="field">
++        <label htmlFor="u-usuario">Usuário CutFlow</label>
++        <div className="input"><input id="u-usuario" value={usuarioCutFlow(target.email)} readOnly disabled /></div>
++        <p className="hint" style={{ marginTop: 6 }}>Nome, usuário e senha são alterados no módulo Usuários do CutFlow.</p>
++      </div>
+       <div className="field">
+         <label htmlFor="u-papel">Papel</label>
+         <select id="u-papel" className="select" value={v.role} onChange={(e) => set('role', e.target.value as FormValues['role'])} disabled={self || owner}>
+@@ -114,21 +112,9 @@ function UserForm({ target, self, profiles, busy, error, onSave, onCancel }: {
+           {!profiles.length && <p className="hint" style={{ marginTop: 6 }}>Crie um perfil na aba Perfis antes de cadastrar analistas.</p>}
+         </div>
+       )}
+-      {!self && (
+-        <div className="field">
+-          <label htmlFor="u-senha">{isNew ? 'Senha inicial' : 'Nova senha (deixe vazio para manter)'}</label>
+-          <div className="input"><input id="u-senha" type="password" autoComplete="new-password" value={v.password} onChange={(e) => set('password', e.target.value)} required={isNew} placeholder="10+ caracteres, letras e números" /></div>
+-          <p className="hint" style={{ marginTop: 6 }}>A pessoa troca essa senha no primeiro acesso.</p>
+-        </div>
+-      )}
+-      {!isNew && (
+-        <label className="perm" style={{ marginTop: 16 }}>
+-          <input type="checkbox" checked={v.active} onChange={(e) => set('active', e.target.checked)} disabled={self || owner} />Conta ativa
+-        </label>
+-      )}
+       {error && <p className="err-box" role="alert" style={{ marginTop: 14 }}>{error}</p>}
+       <p style={{ marginTop: 16, display: 'flex', gap: 8 }}>
+-        <button className="btn primary" type="submit" disabled={busy || !v.name.trim() || (isNew && (!v.email || !v.password)) || (v.role === 'ANALISTA' && !v.profileId && !owner)}>{busy ? 'Salvando…' : isNew ? 'Criar usuário' : 'Salvar'}</button>
++        <button className="btn primary" type="submit" disabled={busy || (v.role === 'ANALISTA' && !v.profileId && !owner)}>{busy ? 'Salvando…' : 'Salvar'}</button>
+         <button className="btn" type="button" onClick={onCancel} disabled={busy}>Cancelar</button>
+       </p>
+     </form>
+diff --git a/apps/web/src/tema.ts b/apps/web/src/tema.ts
+new file mode 100644
+index 0000000..2784d91
+--- /dev/null
++++ b/apps/web/src/tema.ts
+@@ -0,0 +1,4 @@
++import '@tema/cutflow-tema.css';
++import '@tema/tema-inicio-notas.css';
++import '@tema/tema-importar-auditoria.css';
++import '@tema/tema-demais.css';
+diff --git a/apps/web/index.html b/apps/web/index.html
+index b74bee3..6eb58d8 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -1,12 +1,11 @@
+ <!doctype html>
+-<html lang="pt-BR" data-theme="light">
++<html lang="pt-BR" data-theme="dark">
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+-<title>Nay Fiscal</title>
+-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232A1846'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-weight='800' font-size='17' fill='white' text-anchor='middle'%3EN%3C/text%3E%3C/svg%3E">
+-<link rel="preload" href="/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+-<link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
++<title>CutFlow Fiscal</title>
++<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%231b2633'/%3E%3Cpath d='M32 16 40 24 32 32 24 24Z' fill='%2338bdf8'/%3E%3Cpath d='M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32' fill='none' stroke='%23f1f5f9' stroke-width='2.5' stroke-linejoin='round'/%3E%3Cg fill='%23f1f5f9'%3E%3Ccircle cx='16' cy='16' r='2.4'/%3E%3Ccircle cx='32' cy='16' r='2.4'/%3E%3Ccircle cx='16' cy='32' r='2.4'/%3E%3Ccircle cx='32' cy='32' r='2.4'/%3E%3Ccircle cx='24' cy='24' r='2.4'/%3E%3C/g%3E%3C/svg%3E">
++<meta name="theme-color" content="#101720">
+ <script src="/theme.js"></script>
+ </head>
+ <body>
+diff --git a/apps/web/public/theme.js b/apps/web/public/theme.js
+index 7832e38..b4a1b56 100644
+--- a/apps/web/public/theme.js
++++ b/apps/web/public/theme.js
+@@ -1,2 +1,19 @@
+-// tema salvo, aplicado antes do React (arquivo proprio: a CSP nao permite script inline)
+-try { var t = localStorage.getItem('nay.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* ignora */ }
++// tema CutFlow, aplicado antes do React (arquivo proprio: a CSP nao permite script inline).
++// Padrao: escuro, sem data-tema. ?tema=violeta|esmeralda|ambar|rubi|lima|claro escolhe e fica salvo.
++(function () {
++  var cores = { violeta: '#15102c', esmeralda: '#091c16', ambar: '#231a11', rubi: '#200c13', lima: '#0c0c0d', claro: '#ffffff' };
++  var tema = '';
++  try { tema = localStorage.getItem('cf-tema') || ''; } catch (e) { /* ignora */ }
++  var pedido = new URLSearchParams(window.location.search).get('tema');
++  if (Object.prototype.hasOwnProperty.call(cores, pedido)) {
++    tema = pedido;
++    try { localStorage.setItem('cf-tema', tema); } catch (e) { /* ignora */ }
++  }
++  var d = document.documentElement;
++  var valido = Object.prototype.hasOwnProperty.call(cores, tema);
++  if (valido) d.dataset.tema = tema;
++  // o CSS original depende de data-theme: todo tema CutFlow e escuro, menos o claro
++  d.dataset.theme = tema === 'claro' ? 'light' : 'dark';
++  var meta = document.querySelector('meta[name="theme-color"]');
++  if (valido && meta) meta.setAttribute('content', cores[tema]);
++})();

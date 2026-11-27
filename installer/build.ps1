@@ -81,7 +81,11 @@ $mods = "store", "engine", "geom", "eps", "backup", "assinatura", "licenca", "mo
 # Troca: incluir a stdlib inteira (--include-package de cada pacote) deixaria o build lento e a pasta bem maior;
 # um modulo que importe algo fora disto falha ao carregar (fica no log) e o nome entra aqui no proximo build.
 $stdlib = "datetime", "decimal", "fractions", "statistics", "csv", "uuid", "base64", "zipfile", "dataclasses",
-    "textwrap", "unicodedata", "calendar", "bisect", "heapq", "random", "copy"
+    "textwrap", "unicodedata", "calendar", "bisect", "heapq", "random", "copy",
+    # modulo Fiscal: banco SQLite, leitura de XML, consultas por HTTPS e fila. zlib fica fora: no Windows e embutido na
+    # python3X.dll (sempre vai junto) e o Nuitka nao o localiza como modulo a incluir.
+    "sqlite3", "xml.etree.ElementTree", "xml.parsers.expat", "urllib.request", "ssl", "queue",
+    "urllib.parse", "urllib.error", "collections", "functools", "typing", "struct"
 $nuitka = Join-Path $build "nuitka"
 $nargs = @("-m", "nuitka", "--standalone", "--assume-yes-for-downloads", "--windows-console-mode=disable",
     "--output-dir=$nuitka", "--product-name=CutFlow", "--file-description=CutFlow servidor",
@@ -90,6 +94,10 @@ $nargs += ($mods + $stdlib) | ForEach-Object { "--include-module=$_" }
 & $py @nargs (Join-Path $root "server.py")
 if ($LASTEXITCODE -ne 0) { throw "O Nuitka nao compilou o servidor." }
 Copy-Item (Join-Path $nuitka "server.dist\*") $srv -Recurse
+# trava: o banco dos modulos (e do backup) depende destes dois; sem eles o programa instalado nao abre o fiscal.db
+foreach ($f in "_sqlite3.pyd", "sqlite3.dll") {
+    if (-not (Get-ChildItem $srv -Recurse -File -Filter $f)) { throw "$f nao saiu no servidor compilado (SQLite)." }
+}
 # trava: nada de codigo-fonte, chave privada ou pasta de desenvolvimento no que vai para o cliente
 $vazou = Get-ChildItem $srv -Recurse -File -Include *.py, *.pyc, *.key, cfchave* | Select-Object -First 5
 if ($vazou -or (Test-Path (Join-Path $srv "local")) -or (Test-Path (Join-Path $srv "tests"))) {

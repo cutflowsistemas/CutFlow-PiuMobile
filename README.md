@@ -101,7 +101,7 @@ Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros apar
 
 ## 🧩 Módulos
 
-Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o CutFlow tem quatro módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (ou, no programa instalado, com uma licença válida que os libere). O núcleo funciona inteiro sem nenhum deles.
+Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o CutFlow tem cinco módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (ou, no programa instalado, com uma licença válida que os libere). O núcleo funciona inteiro sem nenhum deles.
 
 <table>
 <tr>
@@ -155,6 +155,21 @@ Painel gerencial, só de leitura, sobre planejamentos, encaixes, exportações e
 - Com a Produção ligada: quem está fazendo o quê ao vivo, eficiência por operador e por etapa, paradas por motivo.
 - Atualiza sozinho a cada 5 s. **Não grava nada.**
 - Exporta CSV e imprime.
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**Fiscal**<br>
+Importa notas fiscais (NF-e, NFC-e, CT-e e NFS-e nacional) e audita cada uma. Telas: Início, Importar, Clientes, Notas, Auditoria, NFS-e, Simulador, Créditos, Diagnóstico IA, Ajuda e Gestão.
+
+- Envia XML, ZIP ou o arquivo SPED Fiscal; a auditoria das regras (incluindo IBS/CBS da Reforma Tributária e ISS) roda sozinha, e o SPED é cruzado com as notas importadas.
+- Diagnóstico por nota com o trecho do XML, como corrigir, a base legal, o texto para o fornecedor e o PDF para imprimir.
+- Créditos de IBS/CBS por fornecedor ou mês, painel de conformidade, exportação em CSV e Excel.
+- Usa o login do CutFlow: o computador principal e o administrador veem tudo; os demais precisam do módulo no cadastro e de um perfil dado em Fiscal › Gestão. Aparelho do chão não abre.
+- Dados em `data/fiscal.db` (SQLite). A única consulta pela internet é a de CNPJ (BrasilAPI), quando pedida no cadastro do cliente.
+- É um porte do aplicativo Nay Fiscal: servidor em Python e a tela original em React, já compilada na pasta do módulo (fonte em [tools/fiscal-web](tools/fiscal-web/README.md)).
 
 </td>
 </tr>
@@ -354,7 +369,7 @@ flowchart LR
 | `backup.py` | Backup `.cfbak` criptografado e restauração |
 | `licenca.py`, `assinatura.py` | Licença da máquina e conferência das assinaturas Ed25519 |
 | `modpack.py` | Empacota e confere os módulos `.cfmod` |
-| `local/` | Módulos locais (Produção, Demandas, Custos, Indicadores e os seus) |
+| `local/` | Módulos locais (Produção, Demandas, Custos, Indicadores, Fiscal e os seus) |
 | `qa.py` | Autoteste: lint, testes, cobertura e mutação |
 | `editor/`, `esboco/` | Editor de Peças e o solver paramétrico (Rust → WASM) |
 | `tools/dwgconv/` | Conversor DWG próprio |
@@ -372,9 +387,20 @@ flowchart LR
 
 Uma pasta `local/<nome>/` com `api.py` vira um módulo próprio, que fica fora do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`. O que cada um faz está em [Módulos](#-módulos); aqui só o funcionamento técnico.
 
-Quatro módulos vão no repositório e entram nos testes: **Produção**, **Demandas**, **Custos** e **Indicadores**. Os demais ficam só na máquina de quem os usa — o `.gitignore` ignora `local/*` e abre exceção para esses quatro. Quem clonar o projeto recebe os quatro e precisa pedir os outros a quem os tem.
+Cinco módulos vão no repositório e entram nos testes: **Produção**, **Demandas**, **Custos**, **Indicadores** e **Fiscal**. Os demais ficam só na máquina de quem os usa — o `.gitignore` ignora `local/*` e abre exceção para esses cinco. Quem clonar o projeto recebe os cinco e precisa pedir os outros a quem os tem.
 
-Cada módulo cria o próprio botão no menu, por isso a ordem depende da pasta: Demandas entra na seção Produção, logo depois de Exportar; Custos, Indicadores e Produção entram no topo de Configurações, antes de Presets. O perfil de operador do PIN do chão de fábrica só enxerga Produção e Demandas, e dentro deles só as rotas de apontar e abrir solicitação — nada de cadastro nem administração.
+A tela do Fiscal é a única que precisa de compilação, e só quando o fonte em `tools/fiscal-web` muda (o resultado já vai no repositório, em `local/fiscal`; não edite lá os arquivos `.js`, `.css` e `.woff2`):
+
+```bash
+cd tools/fiscal-web
+npm install
+npm test
+npm run build
+```
+
+Arquivo novo gerado na pasta do módulo só passa a ser servido depois de reiniciar o servidor.
+
+Cada módulo cria o próprio botão no menu, por isso a ordem depende da pasta: Demandas entra na seção Produção, logo depois de Exportar; Custos, Indicadores e Produção entram no topo de Configurações, antes de Presets, e Fiscal antes deles. O perfil de operador do PIN do chão de fábrica só enxerga Produção e Demandas, e dentro deles só as rotas de apontar e abrir solicitação — nada de cadastro nem administração.
 
 </details>
 
@@ -396,6 +422,7 @@ Tudo fica na pasta `data/`, que **não vai para o repositório**:
 - `backup.json`: a configuração do backup (destino, intervalo e a senha protegida pelo DPAPI).
 - `<módulo>.json`: os dados de cada módulo local ligado (por exemplo `producao.json`, `custos.json` e `demandas.json`).
 - `demandas-anexos/`: os arquivos anexados às demandas.
+- `fiscal.db`: o banco do módulo Fiscal (clientes, notas com o XML, achados e envios). Entra no `.cfbak` com limite próprio de 1 GB (os demais dados seguem com 512 MB). Se ele estiver danificado ou passar do limite, o backup dos demais dados é feito mesmo assim, com o nome terminado em `-sem-fiscal.cfbak` e um aviso na tela Sistema; restaurar esse arquivo não mexe no Fiscal atual, e o último backup completo não é apagado pela limpeza dos antigos. Com o banco apenas ocupado, o backup falha e é tentado de novo. A cópia diária interna não o inclui.
 - `backups/`, `logs/`: as cópias diárias e o registro do servidor (3 arquivos de até 1 MB).
 
 A gravação é atômica e mantém uma cópia `.bak`. Um arquivo corrompido é preservado ao lado, nunca apagado, e o `.bak` válido volta a ser o principal. Se os dois estiverem ruins, a página mostra erro em vez de abrir vazia.
@@ -500,9 +527,9 @@ py -3 qa.py all
 
 Lint, checks de JavaScript, os testes de unidade do motor Rust (`cargo test`) e todos os testes de Python (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`, e a dos módulos JavaScript é `py -3 qa.py mutate-js`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
 
-**Testes do núcleo** (25 arquivos em `tests/`): gravação de dados, EPS, DWG, CDR, segurança do servidor, acesso pela rede, usuários e login, aparelho do chão de fábrica, concorrência, backup, licença, módulos `.cfmod`, módulos locais, instalador, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado).
+**Testes do núcleo** (28 arquivos em `tests/`): gravação de dados, EPS, DWG, CDR, segurança do servidor, acesso pela rede, usuários e login, aparelho do chão de fábrica, concorrência, backup, licença, módulos `.cfmod`, módulos locais, instalador, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado).
 
-**No GitHub Actions** (a cada push e pull request): compila o motor Rust, roda `cargo test`, depois `tests/` e os testes dos módulos `producao`, `custos` e `indicadores`. Os testes que precisam de `jsdom` rodam só na máquina.
+**No GitHub Actions** (a cada push e pull request): compila o motor Rust, roda `cargo test`, depois `tests/` e os testes dos módulos `producao`, `custos`, `indicadores` e `fiscal`. Os testes que precisam de `jsdom` rodam só na máquina.
 
 <details>
 <summary><b>Comandos do <code>qa.py</code></b></summary>
@@ -527,7 +554,7 @@ Lint, checks de JavaScript, os testes de unidade do motor Rust (`cargo test`) e 
 
 <br>
 
-São nove, e o `py -3 qa.py js` roda todos. O `jsdom` já está no `node_modules/` do projeto; faltando, instale com `npm i jsdom`.
+São dez, e o `py -3 qa.py js` roda todos. Precisam do `jsdom` (em um `node_modules/` do projeto ou apontado por `NODE_PATH`; instale com `npm i jsdom`, ou use o de `tools/fiscal-web/node_modules`); sem ele, os checks de tela são pulados com aviso.
 
 | Arquivo | Cobre |
 |---|---|
@@ -540,6 +567,9 @@ São nove, e o `py -3 qa.py js` roda todos. O `jsdom` já está no `node_modules
 | `tests/producao_check.js` | O módulo Produção |
 | `tests/demandas_check.js` | O módulo Demandas |
 | `tests/modulos_locais_check.js` | O carregamento dos módulos locais |
+| `tests/fiscal_check.js` | O módulo Fiscal: cadastrar cliente, importar XML, ver a nota, auditar, exportar |
+
+Os testes de Python do Fiscal ficam em `local/fiscal/test_fiscal_*.py` e os da tela React em `tools/fiscal-web/test` (`npm test`, fora do `qa.py`).
 
 ```bash
 node tests/e2e_jsdom.js

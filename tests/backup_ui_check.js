@@ -84,6 +84,17 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     ok(await until(()=>/restaurado/.test(toast())),'senha certa restaura: '+toast());
     if(!STUB)ok(fs.existsSync(path.join(data,'backups'))&&fs.readdirSync(path.join(data,'backups')).some(n=>n.startsWith('antes-restaurar')),'cópia "antes-restaurar" criada');
     await sleep(1000);
+    // Fiscal com problema: o backup sai sem ele, a tela avisa e a lista marca
+    if(!STUB){fs.writeFileSync(path.join(data,'fiscal.db'),'lixo'.repeat(1000));
+      $('#toast').hidden=true;$('#bkNow').click();
+      ok(await until(()=>/bad/.test(toast())&&/Backup criado sem o Fiscal/.test(toast())&&/ficou de fora/.test(toast())),'Fiscal danificado: aviso ao fazer backup: '+toast());
+      ok(await until(()=>$('#bkList [data-sf]')&&/sem o Fiscal/.test($('#bkList [data-sf]').parentElement.textContent)),'lista marca o backup sem o Fiscal: '+$('#bkList').textContent);
+      let perg='';w.ask=async t=>{perg=t;return false};if($('#bkList [data-sf]'))$('#bkList [data-sf]').click();await sleep(300);
+      ok(/dados atuais do Fiscal continuam como estão/.test(perg),'confirmação avisa que o Fiscal atual fica: '+perg);
+      perg='';const completo=$('#bkList [data-bk]:not([data-sf])');if(completo)completo.click();await sleep(300);
+      ok(!!completo&&perg&&!/Fiscal/.test(perg),'backup completo não fala do Fiscal: '+perg)}
+    w.eval('renderBk')({config:{},arquivos:[],ultimo:{quando:'2026-10-24T10:00:00',ok:true,erro:null,aviso:'Motivo de teste.'}});
+    ok(/sem o Fiscal: Motivo de teste\./.test($('#bkMsg').textContent)&&$('#bkMsg').classList.contains('w'),'último automático sem o Fiscal fica em destaque: '+$('#bkMsg').textContent);
     // módulos: pacote inválido é recusado com a mensagem do servidor
     ok(/Nenhum módulo|Remover/.test($('#modList').textContent),'lista de módulos: '+$('#modList').textContent);
     $('#toast').hidden=true;setFile('#modFile','falso.cfmod',new Uint8Array([80,75,3,4,1,2,3]));

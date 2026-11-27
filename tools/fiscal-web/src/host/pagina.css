@@ -1,0 +1,23 @@
+/* O que precisa valer na página do CutFlow, fora do Shadow DOM: as fontes (o navegador ignora @font-face
+   dentro dele) e o encaixe da tela. Os nomes começam com "Fiscal" para não trocar a fonte de mais nada. */
+@font-face{font-family:'Fiscal Bricolage';font-style:normal;font-weight:200 800;font-display:swap;src:url(/local/fiscal/fiscal-bricolage.woff2) format('woff2')}
+@font-face{font-family:'Fiscal Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/local/fiscal/fiscal-inter.woff2) format('woff2')}
+
+/* ---------- a tela ocupa o lugar do topo, do painel e do visualizador; a barra do CutFlow fica ---------- */
+.app>main[data-view="fiscal"]{grid-template-columns:minmax(0,1fr)}
+main[data-view="fiscal"] #fiscalboard{display:flex;flex-direction:column;flex:1 0 auto;min-width:0;padding:0;gap:0}
+main[data-view="fiscal"]>.panel,main[data-view="fiscal"] .mid>:not(#fiscalboard){display:none}
+.app:has(>main[data-view="fiscal"])>.top{display:none}
+html:not([data-papel]) .app:has(>main[data-view="fiscal"]){grid-template-rows:minmax(0,1fr)}
+html:not([data-papel]) .app>main[data-view="fiscal"]{grid-row:1/-1}
+/* usuário com acesso só a módulos (data-papel): o CutFlow não mostra a barra, então não há o que desviar */
+html[data-papel] #fiscalboard{--fx-barra:0px;--fx-lado:0px}
+
+/* ---------- imprimir ("Imprimir ou PDF" da Auditoria e o laudo do Simulador): só a tela do Fiscal ---------- */
+@media print{
+  html:has(main[data-view="fiscal"]),body:has(main[data-view="fiscal"]){height:auto;overflow:visible;padding:0}
+  body:has(main[data-view="fiscal"])>:not(.app){display:none!important}
+  .app:has(>main[data-view="fiscal"]){display:block;height:auto}
+  .app:has(>main[data-view="fiscal"])>:not(main){display:none!important}
+  .app>main[data-view="fiscal"],main[data-view="fiscal"] .mid{display:block;height:auto;overflow:visible}
+}

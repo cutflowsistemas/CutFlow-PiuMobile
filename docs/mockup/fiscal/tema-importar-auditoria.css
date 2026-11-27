@@ -1,0 +1,14 @@
+/* tema-importar-auditoria: so cores, para Importar, Auditoria (com SPED), Clientes e Diagnostico IA. */
+
+/* realce suave da cor de interacao (tambem o avatar inline dos cartoes de cliente) */
+html:root :is(.drop,.empty,.ccard){--uva-soft:color-mix(in srgb,var(--cf-ac) 14%,var(--cf-sf))}
+
+/* barra de progresso da fila: o fim do degrade era um lilas fixo */
+html:root .job .fill{background:linear-gradient(90deg,var(--cf-ac),var(--cf-alt))}
+html:root .job.done .fill{background:var(--cf-ok)}
+
+/* texto sobre a cor de interacao */
+html:root .msg.me{color:var(--cf-on)}
+
+/* tema claro: o verde puro nao tem contraste como texto */
+html:root[data-theme="light"] .code .add{color:color-mix(in srgb,var(--cf-ok) 50%,var(--cf-tx))}

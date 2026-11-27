@@ -177,9 +177,12 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .net{display:flex;flex-direction:column;gap:var(--s3);border-top:1px solid var(--ln);padding-top:var(--s4);margin-top:var(--s2)}
 .net-info{display:grid;gap:6px;font-size:var(--t-md);color:var(--mu)}.net-info b{color:var(--tx);font-size:var(--t-xl);letter-spacing:.25em;font-variant-numeric:tabular-nums}.net-info code{color:var(--ac);font-size:var(--t-base);user-select:all}
 .net-pin .net-why{font-size:var(--t-sm)}.net-pin .btns{margin-bottom:var(--s2)}.net-pin[hidden]{display:none}
-/* Aparelho do chão de fábrica (data-papel no <html>, posto pelo app.js): só a produção e as demandas, com duas abas no topo.
-   Conforto; quem bloqueia é o servidor. */
-[data-papel] .rail,[data-papel] .top,[data-papel] .panel,[data-papel] .mid>:not(#prdboard):not(#dmboard){display:none!important}
+/* data-papel no <html>, posto pelo app.js: sem a moldura do programa, só as telas dos módulos, com abas no topo.
+   "operador" (aparelho do chão de fábrica): só a produção e as demandas. "limitado" (usuário sem tela do núcleo): a tela
+   de cada módulo liberado. Conforto; quem bloqueia é o servidor. */
+[data-papel] .rail,[data-papel] .top,[data-papel] .panel,
+[data-papel="operador"] .mid>:not(#prdboard):not(#dmboard),
+[data-papel="limitado"] .mid>:not(#prdboard):not(#dmboard):not(#cuboard):not(#iboard):not(#fiscalboard){display:none!important}
 [data-papel] .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 [data-papel] .app.oper-com-abas{grid-template-rows:auto minmax(0,1fr)}
 .oper-tabs{display:flex;gap:6px;padding:8px;background:var(--bg2);border-bottom:1px solid var(--ln)}

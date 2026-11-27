@@ -41,10 +41,10 @@ CRITICO = {
     "backup.py": (["tests/test_backup.py"], None),
     "server.py": (["tests/test_operador.py", "tests/test_rede.py", "tests/test_security.py", "tests/test_store.py",
                    "tests/test_usuarios.py", "tests/test_server_login.py", "tests/test_local_modules.py", "tests/test_cdr.py",
-                   "local/custos/test_custos_gate.py"],
+                   "tests/test_rotas_backup_modulos.py", "local/custos/test_custos_gate.py"],
                   ["net_config", "net_save", "sessions_load", "sessoes_revogar", "login_usuario", "session_info",
                    "sessao_encerrar", "_operador_ok", "_modulo_da_rota", "_auth_ok", "end_headers", "_static", "_local_static", "backup_loop",
-                   "log_message"]),
+                   "log_message", "backup_agora", "backup_tick"]),
     "usuarios.py": (["tests/test_usuarios.py"], None),
     "store.py": (["tests/test_store.py"], ["_append_many", "read_history"]),
     "engine.py": (["tests/test_engine_queue.py"], ["_pump"]),
@@ -65,6 +65,33 @@ CRITICO = {
     "local/demandas/demandas_avisos.py": (["local/demandas/test_demandas_avisos.py"], None),
     "local/demandas/api.py": (["local/demandas/test_demandas_api.py", "local/demandas/test_demandas_gate.py",
                                "local/demandas/test_demandas_vinculo.py"], None),
+    "local/fiscal/api.py": (["local/fiscal/test_fiscal_base.py", "local/fiscal/test_fiscal_gate.py"], None),
+    "local/fiscal/fiscal_db.py": (["local/fiscal/test_fiscal_base.py", "local/fiscal/test_fiscal_cadastro.py"], None),
+    "local/fiscal/fiscal_num.py": (["local/fiscal/test_fiscal_base.py"], None),
+    "local/fiscal/fiscal_perm.py": (["local/fiscal/test_fiscal_base.py"], None),
+    "local/fiscal/fiscal_xml.py": (["local/fiscal/test_fiscal_xml.py"], None),
+    "local/fiscal/fiscal_nfe.py": (["local/fiscal/test_fiscal_xml.py"], None),
+    "local/fiscal/fiscal_nfse.py": (["local/fiscal/test_fiscal_xml.py"], None),
+    "local/fiscal/fiscal_catalog.py": (["local/fiscal/test_fiscal_regras.py"], None),
+    "local/fiscal/fiscal_iss.py": (["local/fiscal/test_fiscal_regras.py"], None),
+    "local/fiscal/fiscal_rules.py": (["local/fiscal/test_fiscal_regras.py"], None),
+    "local/fiscal/fiscal_rules_nfse.py": (["local/fiscal/test_fiscal_regras.py"], None),
+    "local/fiscal/fiscal_acoes.py": (["local/fiscal/test_fiscal_regras.py"], None),
+    "local/fiscal/fiscal_clientes.py": (["local/fiscal/test_fiscal_cadastro.py"], None),
+    "local/fiscal/fiscal_cnpj.py": (["local/fiscal/test_fiscal_cadastro.py"], None),
+    "local/fiscal/fiscal_team.py": (["local/fiscal/test_fiscal_cadastro.py"], None),
+    "local/fiscal/fiscal_avisos.py": (["local/fiscal/test_fiscal_cadastro.py"], None),
+    "local/fiscal/fiscal_wipe.py": (["local/fiscal/test_fiscal_cadastro.py"], None),
+    "local/fiscal/fiscal_ingest.py": (["local/fiscal/test_fiscal_ingest.py"], None),
+    "local/fiscal/fiscal_jobs.py": (["local/fiscal/test_fiscal_ingest.py"], None),
+    "local/fiscal/fiscal_zip.py": (["local/fiscal/test_fiscal_ingest.py"], None),
+    "local/fiscal/fiscal_audit.py": (["local/fiscal/test_fiscal_ingest.py"], None),
+    "local/fiscal/fiscal_notas.py": (["local/fiscal/test_fiscal_leituras.py"], None),
+    "local/fiscal/fiscal_painel.py": (["local/fiscal/test_fiscal_leituras.py"], None),
+    "local/fiscal/fiscal_diag.py": (["local/fiscal/test_fiscal_leituras.py"], None),
+    "local/fiscal/fiscal_sped.py": (["local/fiscal/test_fiscal_saidas.py"], None),
+    "local/fiscal/fiscal_export.py": (["local/fiscal/test_fiscal_saidas.py"], None),
+    "local/fiscal/fiscal_pdf.py": (["local/fiscal/test_fiscal_saidas.py"], None),
 }
 # alvos de módulos que só existem nesta máquina (fora do Git): local/qa_local.json, no mesmo formato
 _extra = ROOT / "local" / "qa_local.json"
@@ -183,7 +210,7 @@ def _js() -> tuple:
     checks = ["tests/geomopt_check.js", "tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
                                            "tests/editor_e2e.js", "tests/producao_check.js",
                                            "tests/modulos_locais_check.js",
-                                           "tests/demandas_check.js"] if tem_jsdom else [])
+                                           "tests/demandas_check.js", "tests/fiscal_check.js"] if tem_jsdom else [])
     if not tem_jsdom:
         linhas.append("js: jsdom não encontrado (NODE_PATH); checks de tela pulados")
 

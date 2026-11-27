@@ -1,0 +1,90 @@
+/* cutflow-tema: troca SÓ a identidade visual (cores, fontes, marca) do nay-fiscal pela do CutFlow.
+   Layout, textos, tamanhos, raios e animações continuam os do original.
+   Todo ajuste usa o prefixo html:root porque painel.css e verdict.css entram depois (ordem em host/estilos.ts).
+   Origem dos tokens: index.html do CutFlow (:root e html[data-tema]). */
+
+/* As fontes (Fiscal Bricolage, Fiscal Inter) sao declaradas na pagina: src/host/pagina.css. */
+
+/* ---------- temas CutFlow (sem data-tema = escuro padrão) ---------- */
+html:root{
+  --cf-bg:#0b0f14;--cf-bg2:#101720;--cf-sf:#151d27;--cf-sf2:#1b2633;--cf-sf3:#243244;--cf-ln:#283444;--cf-ln2:#3a4a60;
+  --cf-tx:#f1f5f9;--cf-mu:#9aa9ba;--cf-ac:#38bdf8;--cf-alt:#6366f1;--cf-on:#04121c;--cf-ok:#34d399;--cf-warn:#fbbf24;--cf-bad:#fb7185;
+  /* base das sombras e dos véus */
+  --cf-shade:color-mix(in srgb,var(--cf-bg) 40%,#000);
+  --cf-shp:rgba(0,0,0,.6);
+  color-scheme:dark;
+}
+html:root[data-tema="lima"]{--cf-bg:#000000;--cf-bg2:#0c0c0d;--cf-sf:#141416;--cf-sf2:#1f1f21;--cf-sf3:#29292c;--cf-ln:#2b2b2e;--cf-ln2:#3b3b40;--cf-tx:#ffffff;--cf-mu:#949494;--cf-ac:#c6f91f;--cf-alt:#d7fb62;--cf-on:#0b0b0b}
+html:root[data-tema="ambar"]{--cf-bg:#17110b;--cf-bg2:#231a11;--cf-sf:#2b2014;--cf-sf2:#352719;--cf-sf3:#3f2e1e;--cf-ln:#41301f;--cf-ln2:#503b26;--cf-tx:#fdf3e3;--cf-mu:#9c9488;--cf-ac:#f59e0b;--cf-alt:#f7b84c;--cf-on:#0b0b0b}
+html:root[data-tema="rubi"]{--cf-bg:#14080d;--cf-bg2:#200c13;--cf-sf:#280f18;--cf-sf2:#33121d;--cf-sf3:#3d1622;--cf-ln:#3f1623;--cf-ln2:#4f1c2c;--cf-tx:#ffe9ef;--cf-mu:#9c8b90;--cf-ac:#ff3d6e;--cf-alt:#ff7195;--cf-on:#0b0b0b}
+html:root[data-tema="violeta"]{--cf-bg:#0e0a1f;--cf-bg2:#15102c;--cf-sf:#1a1435;--cf-sf2:#201840;--cf-sf3:#261d4b;--cf-ln:#281e4d;--cf-ln2:#31265e;--cf-tx:#ede9fe;--cf-mu:#8f8ba0;--cf-ac:#a78bfa;--cf-alt:#bca7fb;--cf-on:#0b0b0b}
+html:root[data-tema="esmeralda"]{--cf-bg:#06140f;--cf-bg2:#091c16;--cf-sf:#0b221a;--cf-sf2:#0e2920;--cf-sf3:#103025;--cf-ln:#113126;--cf-ln2:#153d2f;--cf-tx:#e6fff6;--cf-mu:#889c95;--cf-ac:#22d39a;--cf-alt:#5de0b6;--cf-on:#0b0b0b}
+/* claro: ok, atenção e erro mais escuros que os do CutFlow, porque aqui viram texto sobre fundo claro */
+html:root[data-tema="claro"]{--cf-bg:#f5f6f8;--cf-bg2:#ffffff;--cf-sf:#ffffff;--cf-sf2:#eceff4;--cf-sf3:#e2e6ed;--cf-ln:#d9dee6;--cf-ln2:#c3cad5;--cf-tx:#111827;--cf-mu:#555b66;--cf-ac:#4f46e5;--cf-alt:#3c38ac;--cf-on:#ffffff;--cf-ok:#047857;--cf-warn:#a14d07;--cf-bad:#be123c;
+  --cf-shade:#0f172a;--cf-shp:rgba(15,23,42,.28);--shadow:0 1px 0 rgba(15,23,42,.04),0 12px 32px -18px rgba(15,23,42,.35);color-scheme:light}
+
+/* ---------- tokens originais apontados para o CutFlow ---------- */
+html:root{
+  --jabuticaba:var(--cf-bg2);
+  --uva:var(--cf-ac);
+  --uva-soft:color-mix(in srgb,var(--cf-ac) 14%,var(--cf-sf));
+  --caju:var(--cf-bad);
+  --caju-soft:color-mix(in srgb,var(--cf-bad) 14%,var(--cf-sf));
+  --maracuja:var(--cf-warn);
+  --maracuja-soft:color-mix(in srgb,var(--cf-warn) 14%,var(--cf-sf));
+  --limao:var(--cf-ok);
+  --limao-soft:color-mix(in srgb,var(--cf-ok) 14%,var(--cf-sf));
+  --bg:var(--cf-bg);
+  --surface:var(--cf-sf);
+  --surface-2:var(--cf-sf2);
+  --line:var(--cf-ln);
+  --text:var(--cf-tx);
+  --muted:var(--cf-mu);
+  /* no original é a "tinta" das barras (escura no claro, clara no escuro) */
+  --bar-ok:color-mix(in srgb,var(--cf-tx) 70%,var(--cf-ac));
+  --shadow:0 1px 0 rgba(0,0,0,.2),0 16px 40px -20px rgba(0,0,0,.7);
+  --display:"Fiscal Bricolage",ui-sans-serif,system-ui,sans-serif;
+  --body:"Fiscal Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  accent-color:var(--cf-ac);
+}
+/* o bloco acima vem depois do tema claro e tem especificidade menor: a sombra clara continua valendo */
+
+/* ---------- menu do módulo ---------- */
+html:root .side{background:var(--cf-bg2);color:var(--cf-mu);box-shadow:inset -1px 0 0 var(--cf-ln)}
+html:root .brand-mark{background:none}
+html:root .brand-mark svg{width:34px;height:34px;display:block}
+html:root .brand b{color:var(--cf-tx);letter-spacing:-.035em;white-space:nowrap}
+html:root .brand b em{font-style:normal;color:var(--cf-ac)}
+html:root .nav-btn:hover{background:var(--cf-sf);color:var(--cf-tx)}
+html:root .nav-btn:focus-visible{outline-color:var(--cf-ac)}
+html:root .nav-btn[aria-current="page"]{background:color-mix(in srgb,var(--cf-ac) 12%,transparent);color:var(--cf-ac)}
+html:root .nav-btn[aria-current="page"]::before{background:var(--cf-ac)}
+html:root .nav-btn .pill,
+html:root .tab .pill{background:var(--cf-bad);color:var(--cf-on)}
+html:root .side-foot{background:var(--cf-sf)}
+html:root .side-foot b{color:var(--cf-tx)}
+
+/* ---------- topo e peças comuns ---------- */
+/* .me é o avatar do topo; .msg.me é a bolha do chat */
+html:root .me:not(.msg){background:linear-gradient(135deg,var(--cf-ac),var(--cf-alt));color:var(--cf-on)}
+html:root .msg.me{background:var(--cf-ac);color:var(--cf-on)}
+html:root .skip{color:var(--cf-on)}
+html:root .btn.primary{color:var(--cf-on)}
+html:root .btn.danger{color:var(--cf-on)}
+html:root .btn.ink{background:var(--cf-tx);border-color:var(--cf-tx);color:var(--cf-bg)}
+html:root .tag.atencao{color:var(--cf-warn)}
+html:root .tag.ok{color:var(--cf-ok)}
+html:root .ok-msg{color:var(--cf-ok)}
+html:root .seg .thumb{box-shadow:0 2px 8px -3px var(--cf-shp)}
+html:root .tab.active{color:var(--cf-ac)}
+
+/* ---------- busca, confirmação e avisos ---------- */
+html:root .cmdk{box-shadow:0 30px 80px -30px var(--cf-shp)}
+html:root .scrim2{background:color-mix(in srgb,var(--cf-shade) 45%,transparent)}
+html:root .toast{background:var(--cf-sf2);color:var(--cf-tx);box-shadow:0 0 0 1px var(--cf-ln2),0 14px 40px -14px var(--cf-shp)}
+html:root .toast i{color:var(--cf-ok)}
+
+/* quadro do Simulador: usava a tinta da marca como fundo, com texto branco */
+html:root .verdict{background:var(--cf-sf2);color:var(--cf-tx)}
+html:root .verdict b{color:var(--cf-tx)}

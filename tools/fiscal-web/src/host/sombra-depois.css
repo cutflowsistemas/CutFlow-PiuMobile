@@ -1,0 +1,8 @@
+/* Último de todos: ajustes que só existem porque a tela está dentro do CutFlow. */
+/* fx-html e fx-body fazem o papel de html e body, mas crescem com o conteúdo (quem rola é o CutFlow) */
+fx-html,fx-body{height:auto;min-height:100%}
+fx-html{display:flex;flex-direction:column;flex:1 0 auto}
+fx-body{flex:1 0 auto}
+/* o CutFlow tem barra própria: embaixo até 760px, à esquerda acima disso (--fx-*: ver pagina.css) */
+@media (max-width:760px){.tabbar{bottom:var(--fx-barra,64px);padding-bottom:8px}.toasts{bottom:calc(var(--fx-barra,64px) + 20px)}}
+@media (min-width:761px) and (max-width:820px){.tabbar{left:var(--fx-lado,var(--railmin,64px))}}
