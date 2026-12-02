@@ -261,6 +261,7 @@ class Completo(Base):
         self.assertIs(coletor._lento["integridade"]["store"]["valido"], False)
         self.assertIs(coletor._lento["integridade"]["store"]["bak"], False)
 
+    @unittest.skipUnless(os.name == "nt", "no Windows o disco do sistema vem da variável SystemDrive")
     def test_disco_do_sistema_pelo_ambiente(self):
         for ambiente, esperado in (({"SystemDrive": "Z:"}, "Z:\\"), ({}, "C:\\")):
             with unittest.mock.patch.dict(os.environ, ambiente):
@@ -269,6 +270,12 @@ class Completo(Base):
                 coletor = self.novo()
                 coletor.passo_lento()
             self.assertEqual(self.l.pastas, {"sistema": esperado, "dados": self.pasta})
+
+    @unittest.skipIf(os.name == "nt", "fora do Windows o disco do sistema é a raiz")
+    def test_disco_do_sistema_fora_do_windows(self):
+        coletor = self.novo()
+        coletor.passo_lento()
+        self.assertEqual(self.l.pastas, {"sistema": "/", "dados": self.pasta})
 
     # ---------- o nome de cada falha no registro ----------
 
