@@ -9,6 +9,7 @@ local/*
 !local/indicadores/
 !local/demandas/
 !local/fiscal/
+!local/monitoramento/
 
 __pycache__/
 *.pyc

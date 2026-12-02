@@ -41,10 +41,12 @@ CRITICO = {
     "backup.py": (["tests/test_backup.py"], None),
     "server.py": (["tests/test_operador.py", "tests/test_rede.py", "tests/test_security.py", "tests/test_store.py",
                    "tests/test_usuarios.py", "tests/test_server_login.py", "tests/test_local_modules.py", "tests/test_cdr.py",
-                   "tests/test_rotas_backup_modulos.py", "local/custos/test_custos_gate.py"],
-                  ["net_config", "net_save", "sessions_load", "sessoes_revogar", "login_usuario", "session_info",
+                   "tests/test_rotas_backup_modulos.py", "tests/test_gancho.py", "local/custos/test_custos_gate.py"],
+                  ["local_info", "net_config", "net_save", "sessions_load", "sessoes_revogar", "login_usuario", "session_info",
                    "sessao_encerrar", "_operador_ok", "_modulo_da_rota", "_auth_ok", "end_headers", "_static", "_local_static", "backup_loop",
-                   "log_message", "backup_agora", "backup_tick"]),
+                   "log_message", "backup_agora", "backup_tick", "_sincronizar_ganchos", "_ligar", "_desligar",
+                   "_desligar_ganchos", "bloqueios_ativos", "rede_resumo", "_espaco_local", "backup_resumo",
+                   "parse_request", "send_response", "send_header", "handle_one_request", "_observar", "_falha_observador"]),
     "usuarios.py": (["tests/test_usuarios.py"], None),
     "store.py": (["tests/test_store.py"], ["_append_many", "read_history"]),
     "engine.py": (["tests/test_engine_queue.py"], ["_pump"]),
@@ -59,6 +61,17 @@ CRITICO = {
     "local/custos/api.py": (["local/custos/test_custos_gate.py"], None),
     "local/indicadores/indicadores_calc.py": (["local/indicadores/test_indicadores_calc.py", "tests/test_tempo_real_equiv.py"], None),
     "local/indicadores/api.py": (["local/indicadores/test_indicadores_gate.py", "local/indicadores/test_indicadores_api.py"], None),
+    "local/monitoramento/monitoramento_calc.py": (["local/monitoramento/test_monitoramento_calc.py", "local/monitoramento/test_monitoramento_exato.py", "local/monitoramento/test_monitoramento_avisos.py", "local/monitoramento/test_monitoramento_disponibilidade.py", "local/monitoramento/test_monitoramento_regras.py", "local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_persistencia.py"], None),
+    "local/monitoramento/monitoramento_gancho.py": (["local/monitoramento/test_monitoramento_gancho.py", "local/monitoramento/test_monitoramento_gancho_exato.py", "local/monitoramento/test_monitoramento_persistencia.py"], None),
+    "local/monitoramento/api.py": (["local/monitoramento/test_monitoramento_gate.py", "local/monitoramento/test_monitoramento_exato_pequenos.py"], None),
+    "local/monitoramento/monitoramento_coletor.py": (["local/monitoramento/test_monitoramento_coletor.py", "local/monitoramento/test_monitoramento_coletor_exato.py", "local/monitoramento/test_monitoramento_gate.py", "local/monitoramento/test_monitoramento_persistencia.py"], None),
+    "local/monitoramento/monitoramento_dados.py": (["local/monitoramento/test_monitoramento_dados.py", "local/monitoramento/test_monitoramento_exato_pequenos.py", "local/monitoramento/test_monitoramento_persistencia.py"], None),
+    "local/monitoramento/monitoramento_gravador.py": (["local/monitoramento/test_monitoramento_persistencia.py", "local/monitoramento/test_monitoramento_disponibilidade.py", "local/monitoramento/test_monitoramento_exato_pequenos.py"], None),
+    "local/monitoramento/monitoramento_avisos.py": (["local/monitoramento/test_monitoramento_avisos.py", "local/monitoramento/test_monitoramento_exato_pequenos.py", "local/monitoramento/test_monitoramento_persistencia.py"], None),
+    "local/monitoramento/monitoramento_integridade.py": (["local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_exato_pequenos.py"], None),
+    "local/monitoramento/monitoramento_coleta.py": (["local/monitoramento/test_monitoramento_coleta.py", "local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_exato_pequenos.py"], None),
+    "local/monitoramento/monitoramento_coleta_linux.py": (["local/monitoramento/test_monitoramento_coleta.py", "local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_exato_pequenos.py"], None),
+    "local/monitoramento/monitoramento_coleta_win.py": (["local/monitoramento/test_monitoramento_coleta.py", "local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_coleta_win_exato.py"], None),
     "local/demandas/demandas_store.py": (["local/demandas/test_demandas_store.py"], None),
     "local/demandas/demandas_calc.py": (["local/demandas/test_demandas_calc.py"], None),
     "local/demandas/demandas_agenda.py": (["local/demandas/test_demandas_agenda.py"], None),
@@ -210,7 +223,7 @@ def _js() -> tuple:
     checks = ["tests/geomopt_check.js", "tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
                                            "tests/editor_e2e.js", "tests/producao_check.js",
                                            "tests/modulos_locais_check.js",
-                                           "tests/demandas_check.js", "tests/fiscal_check.js"] if tem_jsdom else [])
+                                           "tests/demandas_check.js", "tests/fiscal_check.js", "tests/monitoramento_check.js"] if tem_jsdom else [])
     if not tem_jsdom:
         linhas.append("js: jsdom não encontrado (NODE_PATH); checks de tela pulados")
 

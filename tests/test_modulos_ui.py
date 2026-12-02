@@ -48,16 +48,25 @@ class TelasPorPerfilTests(unittest.TestCase):
         grupos = re.findall(r"([^{}]*\[data-papel[^{}]*)\{display:none!important\}", css)
         return [s.strip() for g in grupos for s in g.split(",")]
 
-    def escondidas(self, papel):
-        achou, fora = False, set()
+    def regras_da_mid(self, papel):
+        """Os :not(...) de cada regra "[data-papel] .mid>..." que vale para o perfil."""
+        out = []
         for s in self.seletores():
-            m = re.fullmatch(r'\[data-papel(?:="(\w+)")?\] \.mid>((?::not\(#\w+\))+)', s)
+            m = re.fullmatch(r'\[data-papel(?:="(\w+)")?\] \.mid>((?::not\([#.][\w-]+\))+)', s)
             if m and m.group(1) in (None, papel):
-                achou = True
-                livres = set(re.findall(r"#(\w+)", m.group(2)))
-                fora |= {t for t in list(TELAS.values()) + ["planboard", "prodboard", "board"] if t not in livres}
-        self.assertTrue(achou, "nenhuma regra de .mid para " + papel)
+                out.append(set(re.findall(r"\(([#.][\w-]+)\)", m.group(2))))
+        self.assertTrue(out, "nenhuma regra de .mid para " + papel)
+        return out
+
+    def escondidas(self, papel):
+        fora = set()
+        for livres in self.regras_da_mid(papel):
+            fora |= {t for t in list(TELAS.values()) + ["planboard", "prodboard", "board"] if "#" + t not in livres}
         return fora
+
+    def modulo_novo_escondido(self, papel):
+        """Tela de módulo fora das listas do núcleo (docs/MODULOS.md): só a classe modulo-tela a deixa à mostra."""
+        return any(".modulo-tela" not in livres for livres in self.regras_da_mid(papel))
 
     def test_chao_so_ve_producao_e_demandas(self):
         visiveis = set(TELAS.values()) - self.escondidas("operador")
@@ -68,6 +77,14 @@ class TelasPorPerfilTests(unittest.TestCase):
         self.assertEqual(set(TELAS.values()) & fora, set())
         self.assertLessEqual({"planboard", "prodboard", "board"}, fora)
         self.assertEqual(set(TELAS), set(usuarios.LOCAIS))
+
+    def test_modulo_novo_aparece_no_limitado_e_nao_no_chao(self):
+        self.assertFalse(self.modulo_novo_escondido("limitado"))
+        self.assertTrue(self.modulo_novo_escondido("operador"))
+
+    def test_nenhuma_tela_da_pagina_usa_a_classe_de_modulo_novo(self):
+        """Tela do núcleo com essa classe apareceria para quem só tem acesso a módulos."""
+        self.assertNotRegex(PAGINA, r"""class=["'][^"']*\bmodulo-tela\b""")
 
     def test_a_moldura_do_programa_some_nos_dois_perfis(self):
         for moldura in (".rail", ".top", ".panel"):

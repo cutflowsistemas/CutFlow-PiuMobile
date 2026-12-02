@@ -1,0 +1,277 @@
+/* Tela do Monitoramento: tudo preso à tela dela; cores pelos tokens do index.html, para valer em todos os temas. */
+@font-face{font-family:"Monitoramento Bricolage";font-style:normal;font-weight:600 800;font-display:swap;src:url(/local/monitoramento/monitoramento-bricolage.woff2) format("woff2")}
+
+main[data-view="monitoramento"]{grid-template-columns:minmax(0,1fr)}
+main[data-view="monitoramento"] #monitoramentoboard{display:flex}
+main[data-view="monitoramento"] .viewbar,main[data-view="monitoramento"] .runbar,main[data-view="monitoramento"] #stage,main[data-view="monitoramento"] .panel{display:none}
+
+#monitoramentoboard{
+  flex-direction:column;overflow:auto;min-width:0;
+  --monitoramento-titulo:"Monitoramento Bricolage","Bricolage Grotesque",system-ui,sans-serif;
+  --monitoramento-mono:ui-monospace,"IBM Plex Mono","Cascadia Mono",Consolas,monospace;
+  /* nos temas de cor, --ac e --alt são quase o mesmo tom: a memória usa a cor do texto, tracejada */
+  --monitoramento-ram:var(--tx);--monitoramento-traco:5 4}
+html:not([data-tema]) #monitoramentoboard{--monitoramento-ram:var(--alt);--monitoramento-traco:none}
+
+#monitoramentoboard .monitoramento{display:flex;flex-direction:column;gap:var(--s4);width:100%;max-width:1480px;margin:0 auto;min-width:0;padding-bottom:var(--s6)}
+#monitoramentoboard [hidden]{display:none}
+#monitoramentoboard h2,#monitoramentoboard h3,#monitoramentoboard p,#monitoramentoboard dl,#monitoramentoboard dd{margin:0}
+#monitoramentoboard h2,#monitoramentoboard h3,#monitoramentoboard .monitoramento-nota,#monitoramentoboard .monitoramento-valor{font-family:var(--monitoramento-titulo);letter-spacing:-.02em}
+
+/* ---------- níveis: sempre acompanhados de texto ---------- */
+#monitoramentoboard [data-nivel="ok"]{--monitoramento-cor:var(--ok)}
+#monitoramentoboard [data-nivel="atencao"],#monitoramentoboard [data-nivel="alto"]{--monitoramento-cor:var(--warn)}
+#monitoramentoboard [data-nivel="ruim"]{--monitoramento-cor:var(--bad)}
+#monitoramentoboard [data-nivel="info"]{--monitoramento-cor:var(--ac)}
+#monitoramentoboard [data-nivel="neutro"]{--monitoramento-cor:var(--mu)}
+
+/* ---------- topo ---------- */
+#monitoramentoboard .monitoramento-topo{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3) var(--s4)}
+#monitoramentoboard h2{font-size:26px;font-weight:800}
+#monitoramentoboard .monitoramento-status{display:inline-flex;align-items:center;gap:var(--s2);flex:1;min-width:210px;font:500 var(--t-sm)/1.4 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-relogio{color:var(--tx);font-variant-numeric:tabular-nums}
+#monitoramentoboard .monitoramento-ponto{position:relative;flex:none;width:8px;height:8px;border-radius:50%;background:var(--monitoramento-cor,var(--mu))}
+#monitoramentoboard .monitoramento-ponto[data-nivel="ok"]::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;animation:monitoramento-pulso 1.8s ease-out infinite}
+#monitoramentoboard .monitoramento-periodos{display:flex;gap:2px;padding:3px;border:1px solid var(--ln);border-radius:var(--pill);background:var(--fld)}
+#monitoramentoboard .monitoramento-periodos button{min-height:30px;padding:0 13px;border:0;border-radius:var(--pill);background:transparent;color:var(--mu)}
+#monitoramentoboard .monitoramento-periodos button[aria-pressed="true"]{background:var(--ac);color:var(--on)}
+#monitoramentoboard .monitoramento-periodos button:disabled{opacity:var(--dis)}
+#monitoramentoboard .monitoramento-aviso{padding:var(--s3);border:1px solid var(--warn);border-radius:var(--r);color:var(--tx)}
+#monitoramentoboard .monitoramento-aviso:empty{display:none}
+
+/* ---------- blocos ---------- */
+#monitoramentoboard .monitoramento-corpo{display:flex;flex-direction:column;gap:var(--s4);min-width:0;transition:opacity var(--motion-slow) var(--ease)}
+#monitoramentoboard .monitoramento-parado .monitoramento-corpo,#monitoramentoboard.monitoramento-parado .monitoramento-corpo{opacity:.55}
+#monitoramentoboard .monitoramento-bloco{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:18px 20px;min-width:0}
+#monitoramentoboard .monitoramento-rotulo{font:500 var(--t-xs)/1.3 var(--monitoramento-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mu)}
+#monitoramentoboard .monitoramento-destaque{color:var(--ac)}
+#monitoramentoboard .monitoramento-sub{font-size:var(--t-sm);color:var(--mu);overflow-wrap:anywhere}
+#monitoramentoboard .monitoramento-cab{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--s3)}
+#monitoramentoboard .monitoramento-cab h3{font-size:17px;line-height:1.2}
+#monitoramentoboard .monitoramento-selinho{padding:2px 8px;border-radius:var(--pill);font:500 var(--t-xs)/1.6 var(--monitoramento-mono);white-space:nowrap;color:var(--monitoramento-cor,var(--mu));background:color-mix(in srgb,var(--monitoramento-cor,var(--mu)) 15%,transparent)}
+
+/* ---------- saúde ---------- */
+#monitoramentoboard .monitoramento-saude{display:flex;flex-wrap:wrap;align-items:center;gap:28px;padding:22px 24px}
+#monitoramentoboard .monitoramento-mostrador{position:relative;flex:none;width:148px;height:148px}
+#monitoramentoboard .monitoramento-anel{width:148px;height:148px;display:block}
+#monitoramentoboard .monitoramento-trilho{fill:none;stroke:var(--sf2);stroke-width:12}
+#monitoramentoboard .monitoramento-arco{fill:none;stroke:var(--monitoramento-cor,var(--mu));stroke-width:12;stroke-linecap:round;transition:stroke-dashoffset 1.2s var(--ease),stroke .5s}
+#monitoramentoboard .monitoramento-giro{fill:none;stroke:var(--ln);stroke-width:1;stroke-dasharray:2 6;transform-origin:50% 50%;animation:monitoramento-gira 8s linear infinite}
+#monitoramentoboard .monitoramento-centro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+#monitoramentoboard .monitoramento-nota{font-size:42px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+#monitoramentoboard .monitoramento-resumo{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:10px}
+#monitoramentoboard .monitoramento-titulo{font-size:28px;line-height:1.15}
+#monitoramentoboard .monitoramento-texto{color:var(--mu);max-width:58ch}
+#monitoramentoboard .monitoramento-avaliado{font-size:var(--t-sm);color:var(--mu)}
+#monitoramentoboard .monitoramento-pecas{display:flex;flex-wrap:wrap;gap:var(--s2)}
+#monitoramentoboard .monitoramento-peca{display:inline-flex;align-items:center;gap:var(--s2);min-height:30px;padding:0 11px;border:1px solid var(--ln);border-radius:var(--pill);background:var(--bg2);font:500 var(--t-sm)/1 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-peca i{width:8px;height:8px;border-radius:50%;background:var(--monitoramento-cor,var(--mu))}
+#monitoramentoboard .monitoramento-peca b{font-weight:500;color:var(--tx)}
+#monitoramentoboard .monitoramento-maquina{flex:1 1 340px;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;padding-left:24px;border-left:1px solid var(--ln)}
+#monitoramentoboard dt{font:500 var(--t-xs)/1.3 var(--monitoramento-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mu)}
+#monitoramentoboard dd{margin-top:4px;font:500 var(--t-md)/1.4 var(--monitoramento-mono);color:var(--tx);overflow-wrap:anywhere}
+#monitoramentoboard dd[data-nivel="ok"],#monitoramentoboard dd[data-nivel="atencao"],#monitoramentoboard dd[data-nivel="ruim"]{color:var(--monitoramento-cor)}
+
+/* ---------- cartões ---------- */
+#monitoramentoboard .monitoramento-cartoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:var(--s4)}
+#monitoramentoboard .monitoramento-cartao{display:flex;flex-direction:column;gap:10px}
+#monitoramentoboard .monitoramento-cartao-cab{display:flex;justify-content:space-between;align-items:center;gap:var(--s2)}
+#monitoramentoboard .monitoramento-cartao-num{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px}
+#monitoramentoboard .monitoramento-valor{font-size:30px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;color:var(--monitoramento-cor,var(--tx))}
+#monitoramentoboard .monitoramento-unidade{font:500 var(--t-md)/1.2 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-mini{width:100%;height:40px;display:block}
+#monitoramentoboard .monitoramento-mini-linha{fill:none;stroke:var(--monitoramento-cor,var(--mu));stroke-width:1.8;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-mini-area{fill:color-mix(in srgb,var(--monitoramento-cor,var(--mu)) 15%,transparent);stroke:none}
+
+/* ---------- gráfico ---------- */
+#monitoramentoboard .monitoramento-duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:var(--s4)}
+#monitoramentoboard .monitoramento-consumo,#monitoramentoboard .monitoramento-motorbloco{display:flex;flex-direction:column;gap:14px}
+#monitoramentoboard .monitoramento-legenda{display:flex;gap:14px;font:500 var(--t-sm)/1.4 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-leg{display:inline-flex;align-items:center;gap:6px}
+#monitoramentoboard .monitoramento-leg::before{content:"";width:16px;border-top:3px solid var(--ac)}
+#monitoramentoboard .monitoramento-leg-ram::before{border-top:3px dashed var(--monitoramento-ram)}
+html:not([data-tema]) #monitoramentoboard .monitoramento-leg-ram::before{border-top-style:solid}
+#monitoramentoboard .monitoramento-grafico{position:relative;height:220px;border-radius:var(--r);background:var(--bg2);border:1px solid var(--sf2);overflow:hidden;touch-action:pan-y}
+#monitoramentoboard .monitoramento-grafico svg{position:absolute;inset:0;width:100%;height:100%}
+#monitoramentoboard .monitoramento-grade{stroke:var(--sf3);stroke-width:1;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-limite{stroke:color-mix(in srgb,var(--bad) 55%,transparent);stroke-width:1;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-limite-nome{position:absolute;right:8px;top:2px;font:500 var(--t-xs)/1.4 var(--monitoramento-mono);color:var(--bad)}
+#monitoramentoboard .monitoramento-linha-cpu{fill:none;stroke:var(--ac);stroke-width:2.2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-linha-ram{fill:none;stroke:var(--monitoramento-ram);stroke-width:2;stroke-dasharray:var(--monitoramento-traco);stroke-linejoin:round;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-area-cpu{fill:color-mix(in srgb,var(--ac) 18%,transparent);stroke:none}
+#monitoramentoboard .monitoramento-mira{stroke:var(--mu);stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
+#monitoramentoboard .monitoramento-balao{position:absolute;top:22px;padding:6px 10px;border:1px solid var(--ln2);border-radius:var(--r2);background:var(--sf2);font:500 var(--t-sm)/1.4 var(--monitoramento-mono);color:var(--tx);white-space:nowrap;pointer-events:none}
+#monitoramentoboard .monitoramento-numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:var(--s3)}
+#monitoramentoboard .monitoramento-numeros>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+#monitoramentoboard .monitoramento-numeros>div>span:last-child{font:500 var(--t-base)/1.4 var(--monitoramento-mono);font-variant-numeric:tabular-nums}
+
+/* ---------- núcleos e motor ---------- */
+#monitoramentoboard .monitoramento-nucleos{display:flex;align-items:stretch;gap:4px;height:132px;padding:10px;border-radius:var(--r);background:var(--bg2);border:1px solid var(--sf2);overflow-x:auto}
+#monitoramentoboard .monitoramento-nucleo{flex:1 0 12px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+#monitoramentoboard .monitoramento-trilha{position:relative;flex:1;width:100%}
+#monitoramentoboard .monitoramento-trilha i{position:absolute;inset:0;border-radius:3px 3px 1px 1px;transform-origin:bottom;background:color-mix(in srgb,var(--ac) 45%,var(--sf2));transition:transform .9s var(--ease),background-color .5s}
+#monitoramentoboard .monitoramento-nucleo[data-nivel="alto"] i{background:var(--ac)}
+#monitoramentoboard .monitoramento-nucleo[data-nivel="ruim"] i{background:var(--bad)}
+#monitoramentoboard .monitoramento-nucleo small{font:500 10px/1 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-motor{display:flex;flex-direction:column;gap:var(--s2)}
+#monitoramentoboard .monitoramento-tarefa{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--ln);border-radius:var(--r3);background:var(--bg2)}
+#monitoramentoboard .monitoramento-grupos{display:flex;flex-direction:column;gap:4px;font:500 var(--t-md)/1.5 var(--monitoramento-mono);overflow-wrap:anywhere}
+#monitoramentoboard .monitoramento-progresso{height:8px;border-radius:var(--pill);background:var(--sf2);overflow:hidden}
+#monitoramentoboard .monitoramento-progresso i{display:block;height:100%;background:var(--ac);transform-origin:left;transition:transform .9s var(--ease)}
+#monitoramentoboard .monitoramento-tarefa .monitoramento-sub:empty{display:none}
+
+/* ---------- blocos dos pedidos ---------- */
+#monitoramentoboard .monitoramento-painel,#monitoramentoboard .monitoramento-conteudo{display:flex;flex-direction:column;gap:var(--s3);min-width:0}
+#monitoramentoboard .monitoramento-indisponivel{color:var(--mu);font-size:var(--t-md)}
+#monitoramentoboard .monitoramento-indisponivel:empty{display:none}
+#monitoramentoboard .monitoramento-vazio{margin:0}
+#monitoramentoboard .monitoramento-rola{overflow-x:auto;min-width:0}
+#monitoramentoboard .monitoramento-mono{font-family:var(--monitoramento-mono);font-size:var(--t-sm)}
+#monitoramentoboard .monitoramento-quadro{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--ln);border-radius:var(--r);background:var(--bg2);min-width:0}
+#monitoramentoboard .monitoramento-grande{font:700 var(--t-2xl)/1.1 var(--monitoramento-titulo);font-variant-numeric:tabular-nums}
+#monitoramentoboard .monitoramento-agora{color:var(--ac)}
+#monitoramentoboard .monitoramento-erradas{color:var(--warn)}
+#monitoramentoboard .monitoramento-bloqueios{color:var(--bad)}
+#monitoramentoboard .monitoramento-dupla{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
+#monitoramentoboard .monitoramento-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s3)}
+#monitoramentoboard .monitoramento-pontas{display:flex;flex-wrap:wrap;gap:var(--s2)}
+#monitoramentoboard .monitoramento-nota-bloco{padding:8px 10px;border:1px solid var(--ln);border-radius:var(--r);background:var(--bg2);font-size:var(--t-sm);color:var(--mu)}
+#monitoramentoboard .monitoramento-nota-bloco:empty{display:none}
+
+/* caminho da requisição */
+#monitoramentoboard .monitoramento-fluxo{display:flex;align-items:center;min-width:860px;padding-bottom:4px}
+#monitoramentoboard .monitoramento-aparelhos{display:flex;flex-direction:column;gap:var(--s2);flex:none;width:190px}
+#monitoramentoboard .monitoramento-no{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid var(--ln);border-radius:var(--r3);background:var(--bg2);min-width:0}
+#monitoramentoboard .monitoramento-no b{font-size:var(--t-md)}
+#monitoramentoboard [data-nivel="atencao"]>.monitoramento-no,#monitoramentoboard .monitoramento-no[data-nivel="atencao"]{border-color:var(--warn)}
+#monitoramentoboard [data-nivel="ruim"]>.monitoramento-no,#monitoramentoboard .monitoramento-no[data-nivel="ruim"]{border-color:var(--bad)}
+#monitoramentoboard .monitoramento-servidor{flex:none;width:200px;border-color:var(--ac);background:color-mix(in srgb,var(--ac) 8%,transparent)}
+#monitoramentoboard .monitoramento-liga{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;min-width:90px;padding:0 6px}
+#monitoramentoboard .monitoramento-liga i{display:block;width:100%;height:2px;background:repeating-linear-gradient(90deg,var(--monitoramento-cor,var(--ac)) 0 8px,transparent 8px 16px);background-size:32px 2px;animation:monitoramento-corre .9s linear infinite}
+#monitoramentoboard [data-nivel="ok"]>.monitoramento-liga{--monitoramento-cor:var(--ac)}
+#monitoramentoboard [data-nivel="atencao"]>.monitoramento-liga i{animation-duration:2.6s}
+#monitoramentoboard [data-nivel="ruim"]>.monitoramento-liga i{animation-duration:4.5s}
+#monitoramentoboard [data-nivel="neutro"]>.monitoramento-liga i{animation:none}
+#monitoramentoboard .monitoramento-liga-texto{font:500 var(--t-xs)/1.3 var(--monitoramento-mono);color:var(--mu);text-align:center}
+#monitoramentoboard .monitoramento-etapas{display:flex;flex-direction:column;gap:var(--s2);flex:1 1 360px;min-width:360px;border-left:2px solid var(--ln);padding-left:0}
+#monitoramentoboard .monitoramento-etapa{display:flex;align-items:center}
+#monitoramentoboard .monitoramento-etapa .monitoramento-no{flex:none;width:240px}
+
+/* tabelas */
+#monitoramentoboard .monitoramento-tabela{width:100%;min-width:440px;border-collapse:collapse;font-size:var(--t-md)}
+#monitoramentoboard .monitoramento-tabela th{padding:6px 8px 8px 0;text-align:left;font:500 var(--t-xs)/1.3 var(--monitoramento-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mu)}
+#monitoramentoboard .monitoramento-tabela td{padding:8px 8px 8px 0;border-top:1px solid var(--sf2);vertical-align:middle}
+#monitoramentoboard .monitoramento-tabela td small{display:block;color:var(--mu);font-size:var(--t-xs)}
+#monitoramentoboard .monitoramento-tabela .monitoramento-num{text-align:right;font-family:var(--monitoramento-mono);font-variant-numeric:tabular-nums}
+#monitoramentoboard .monitoramento-rotanome{font:500 var(--t-sm)/1.4 var(--monitoramento-mono);white-space:nowrap}
+#monitoramentoboard .monitoramento-tabela .monitoramento-rotanome small{display:inline}
+#monitoramentoboard .monitoramento-barra{display:flex;align-items:center;gap:var(--s2);min-width:170px}
+#monitoramentoboard .monitoramento-barra>.monitoramento-progresso{flex:1;display:block;height:6px}
+#monitoramentoboard .monitoramento-barra>span:last-child{width:96px;text-align:right;font:500 var(--t-sm)/1.2 var(--monitoramento-mono);color:var(--monitoramento-cor,var(--tx))}
+#monitoramentoboard .monitoramento-barra .monitoramento-progresso i{background:var(--monitoramento-cor,var(--ac))}
+#monitoramentoboard .monitoramento-com-erro{color:var(--bad)}
+#monitoramentoboard .monitoramento-sessao td:nth-child(4) span{color:var(--monitoramento-cor,var(--tx))}
+
+/* mapa de calor: um só tom até o limite; acima dele, as cores de aviso */
+#monitoramentoboard .monitoramento-mapa{display:grid;grid-template-columns:34px repeat(24,minmax(0,1fr));gap:3px;align-items:center;min-width:480px}
+#monitoramentoboard .monitoramento-dia,#monitoramentoboard .monitoramento-horas{font:500 10px/1 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-horas{grid-column:span 3;padding-top:4px}
+#monitoramentoboard .monitoramento-celula{display:block;height:22px;border-radius:3px;background:var(--sf2)}
+#monitoramentoboard .monitoramento-celula[data-faixa="1"],#monitoramentoboard .monitoramento-amostra[data-amostra="1"]{background:color-mix(in srgb,var(--ac) 25%,var(--sf2))}
+#monitoramentoboard .monitoramento-celula[data-faixa="2"],#monitoramentoboard .monitoramento-amostra[data-amostra="2"]{background:color-mix(in srgb,var(--ac) 55%,var(--sf2))}
+#monitoramentoboard .monitoramento-celula[data-faixa="3"],#monitoramentoboard .monitoramento-amostra[data-amostra="3"]{background:var(--ac)}
+#monitoramentoboard .monitoramento-celula[data-faixa="4"],#monitoramentoboard .monitoramento-amostra[data-amostra="4"]{background:var(--warn)}
+#monitoramentoboard .monitoramento-celula[data-faixa="5"],#monitoramentoboard .monitoramento-amostra[data-amostra="5"]{background:var(--bad)}
+#monitoramentoboard .monitoramento-escala{display:flex;flex-wrap:wrap;gap:var(--s3);font:500 var(--t-xs)/1.4 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-escala span{display:inline-flex;align-items:center;gap:6px}
+#monitoramentoboard .monitoramento-escala i{width:14px;height:10px;border-radius:3px}
+
+/* usuários */
+#monitoramentoboard .monitoramento-curva{width:100%;height:112px;display:block}
+#monitoramentoboard .monitoramento-curva-area{fill:color-mix(in srgb,var(--ac) 18%,transparent);stroke:none}
+#monitoramentoboard .monitoramento-curva-linha{fill:none;stroke:var(--ac);stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-curva-agora{stroke:var(--mu);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-eixo{display:flex;justify-content:space-between;font:500 10px/1 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-papeis,#monitoramentoboard .monitoramento-quatro{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2)}
+
+/* registro, acessos e erros */
+#monitoramentoboard .monitoramento-lista{display:flex;flex-direction:column;border:1px solid var(--sf2);border-radius:var(--r);background:var(--fld)}
+#monitoramentoboard .monitoramento-evento,#monitoramentoboard .monitoramento-acesso,#monitoramentoboard .monitoramento-erro{display:grid;gap:10px;padding:8px 12px;border-bottom:1px solid var(--sf2);align-items:baseline;font-size:var(--t-md)}
+#monitoramentoboard .monitoramento-lista>:last-child{border-bottom:0}
+#monitoramentoboard .monitoramento-evento{grid-template-columns:68px 66px minmax(0,1fr);animation:monitoramento-entra .6s var(--ease) both}
+#monitoramentoboard .monitoramento-acesso{grid-template-columns:84px minmax(0,1fr)}
+#monitoramentoboard .monitoramento-erro{grid-template-columns:48px minmax(0,1fr) auto}
+#monitoramentoboard .monitoramento-lista time{font:500 var(--t-sm)/1.4 var(--monitoramento-mono);color:var(--mu)}
+#monitoramentoboard .monitoramento-lista span{min-width:0;overflow-wrap:anywhere}
+#monitoramentoboard .monitoramento-lista b{font:600 var(--t-xs)/1.4 var(--monitoramento-mono);letter-spacing:.06em;color:var(--monitoramento-cor,var(--mu))}
+#monitoramentoboard .monitoramento-acesso time{color:var(--monitoramento-cor,var(--mu))}
+
+/* disponibilidade */
+#monitoramentoboard .monitoramento-dias{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:4px;height:44px}
+#monitoramentoboard .monitoramento-diaa{border-radius:4px;background:var(--sf2)}
+#monitoramentoboard .monitoramento-diaa[data-estado="no_ar"]{background:var(--ok)}
+#monitoramentoboard .monitoramento-diaa[data-estado="lento"]{background:var(--warn)}
+#monitoramentoboard .monitoramento-diaa[data-estado="reinicio"]{background:var(--ac)}
+#monitoramentoboard .monitoramento-diaa[data-estado="queda"]{background:var(--bad)}
+#monitoramentoboard .monitoramento-diaa[data-estado="desligado"]{background:var(--sf3)}
+#monitoramentoboard .monitoramento-noar{color:var(--ok)}
+#monitoramentoboard .monitoramento-incidente b{color:var(--monitoramento-cor,var(--mu));font-family:var(--monitoramento-mono)}
+
+/* gargalos, alertas e capacidade */
+#monitoramentoboard .monitoramento-pilha{display:flex;flex-direction:column;gap:var(--s2)}
+#monitoramentoboard .monitoramento-gargalo,#monitoramentoboard .monitoramento-alerta,#monitoramentoboard .monitoramento-cap{border:1px solid var(--ln);border-radius:var(--r3);background:var(--bg2);padding:12px;min-width:0}
+#monitoramentoboard .monitoramento-gargalo,#monitoramentoboard .monitoramento-cap{display:flex;flex-direction:column;gap:6px}
+#monitoramentoboard .monitoramento-gargalo .monitoramento-progresso i,#monitoramentoboard .monitoramento-cap .monitoramento-progresso i,#monitoramentoboard .monitoramento-quadro .monitoramento-progresso i{width:100%;background:var(--monitoramento-cor,var(--ac))}
+#monitoramentoboard .monitoramento-medida{font:500 var(--t-sm)/1.4 var(--monitoramento-mono);color:var(--monitoramento-cor,var(--tx))}
+#monitoramentoboard .monitoramento-sugestao{font-size:var(--t-md)}
+#monitoramentoboard .monitoramento-contagem{align-self:flex-start}
+#monitoramentoboard .monitoramento-alerta{display:flex;align-items:center;gap:var(--s3);border-color:color-mix(in srgb,var(--monitoramento-cor,var(--ln)) 55%,var(--ln))}
+#monitoramentoboard .monitoramento-alerta>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+#monitoramentoboard .monitoramento-botoes{display:flex;flex-wrap:wrap;gap:var(--s2)}
+#monitoramentoboard .monitoramento-anuncio{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#monitoramentoboard .monitoramento-regra{display:flex;align-items:center;gap:var(--s3);border-bottom:1px solid var(--sf2);padding:8px 0}
+#monitoramentoboard .monitoramento-regra>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+#monitoramentoboard .monitoramento-campos{display:flex;flex-wrap:wrap;gap:var(--s3);font-size:var(--t-sm);color:var(--mu)}
+#monitoramentoboard .monitoramento-campos label{display:inline-flex;align-items:center;gap:6px}
+#monitoramentoboard .monitoramento-campos input{width:92px}
+#monitoramentoboard .monitoramento-chave{flex:none;width:56px;height:44px;padding:0;border:0;background:transparent;display:grid;place-items:center}
+#monitoramentoboard .monitoramento-chave i{position:relative;display:block;width:42px;height:24px;border-radius:var(--pill);background:var(--ln2);transition:background-color .25s}
+#monitoramentoboard .monitoramento-chave i::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--tx);transition:transform .25s var(--ease)}
+#monitoramentoboard .monitoramento-chave[aria-pressed="true"] i{background:var(--ac)}
+#monitoramentoboard .monitoramento-chave[aria-pressed="true"] i::after{transform:translateX(18px);background:var(--on)}
+#monitoramentoboard .monitoramento-alertas-botao b{display:inline-grid;place-items:center;min-width:20px;height:20px;margin-left:4px;padding:0 6px;border-radius:var(--pill);font:600 var(--t-xs)/1 var(--monitoramento-mono);background:var(--monitoramento-cor,var(--ok));color:var(--bg)}
+#monitoramentoboard .monitoramento-alertas-botao[data-nivel] b{background:var(--monitoramento-cor)}
+#monitoramentoboard .monitoramento-marcado{position:relative;overflow:visible}
+#monitoramentoboard .monitoramento-marcado s{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--tx);opacity:.6}
+
+/* tráfego, hardware e integridade */
+#monitoramentoboard .monitoramento-rede-in{fill:none;stroke:var(--ac);stroke-width:2;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-rede-out{fill:none;stroke:var(--tx);stroke-width:1.6;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
+#monitoramentoboard .monitoramento-discos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--s3)}
+#monitoramentoboard .monitoramento-quadro .monitoramento-grande{color:var(--monitoramento-cor,var(--tx))}
+#monitoramentoboard .monitoramento-integridadebloco{display:flex;flex-direction:column;gap:var(--s5)}
+#monitoramentoboard .monitoramento-conferencia{display:flex;gap:var(--s3);align-items:baseline;padding:10px 12px;border-bottom:1px solid var(--sf2)}
+#monitoramentoboard .monitoramento-conferencia>i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--monitoramento-cor,var(--mu))}
+#monitoramentoboard .monitoramento-conferencia>div{display:flex;flex-direction:column;min-width:0;font-size:var(--t-md)}
+
+@keyframes monitoramento-corre{to{background-position:32px 0}}
+@keyframes monitoramento-entra{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:none}}
+@keyframes monitoramento-pulso{to{transform:scale(2.8);opacity:0}}
+@keyframes monitoramento-gira{to{transform:rotate(360deg)}}
+@media(max-width:760px){
+  #monitoramentoboard .monitoramento-saude{padding:var(--s4);gap:var(--s4);justify-content:center}
+  #monitoramentoboard .monitoramento-maquina{padding-left:0;border-left:0;border-top:1px solid var(--ln);padding-top:var(--s4)}
+  #monitoramentoboard .monitoramento-bloco{padding:var(--s4)}
+  #monitoramentoboard .monitoramento-titulo{font-size:22px}
+  #monitoramentoboard .monitoramento-periodos{flex:1 0 100%}
+  #monitoramentoboard .monitoramento-periodos button{flex:1;min-height:44px;padding:0 6px;white-space:nowrap}
+  #monitoramentoboard .monitoramento-pausa{min-height:44px}
+  #monitoramentoboard .monitoramento-numeros,#monitoramentoboard .monitoramento-papeis,#monitoramentoboard .monitoramento-quatro{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #monitoramentoboard .monitoramento-dias{gap:2px}
+  #monitoramentoboard .monitoramento-alertas-botao,#monitoramentoboard .monitoramento-exportar,#monitoramentoboard .monitoramento-som,#monitoramentoboard .monitoramento-silenciar,#monitoramentoboard .monitoramento-alerta button,#monitoramentoboard .monitoramento-campos input{min-height:44px}
+  #monitoramentoboard .monitoramento-evento{grid-template-columns:auto auto;justify-content:start}
+  #monitoramentoboard .monitoramento-evento span{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){
+  #monitoramentoboard *,#monitoramentoboard *::after{animation:none!important;transition:none!important}
+}

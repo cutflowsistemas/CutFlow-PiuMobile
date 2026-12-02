@@ -179,10 +179,10 @@ input[type=color]{width:34px;height:34px;padding:3px;flex:0 0 auto;cursor:pointe
 .net-pin .net-why{font-size:var(--t-sm)}.net-pin .btns{margin-bottom:var(--s2)}.net-pin[hidden]{display:none}
 /* data-papel no <html>, posto pelo app.js: sem a moldura do programa, só as telas dos módulos, com abas no topo.
    "operador" (aparelho do chão de fábrica): só a produção e as demandas. "limitado" (usuário sem tela do núcleo): a tela
-   de cada módulo liberado. Conforto; quem bloqueia é o servidor. */
+   de cada módulo liberado (módulo novo marca a tela com a classe modulo-tela). Conforto; quem bloqueia é o servidor. */
 [data-papel] .rail,[data-papel] .top,[data-papel] .panel,
 [data-papel="operador"] .mid>:not(#prdboard):not(#dmboard),
-[data-papel="limitado"] .mid>:not(#prdboard):not(#dmboard):not(#cuboard):not(#iboard):not(#fiscalboard){display:none!important}
+[data-papel="limitado"] .mid>:not(#prdboard):not(#dmboard):not(#cuboard):not(#iboard):not(#fiscalboard):not(.modulo-tela){display:none!important}
 [data-papel] .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 [data-papel] .app.oper-com-abas{grid-template-rows:auto minmax(0,1fr)}
 .oper-tabs{display:flex;gap:6px;padding:8px;background:var(--bg2);border-bottom:1px solid var(--ln)}

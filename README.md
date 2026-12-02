@@ -101,7 +101,9 @@ Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros apar
 
 ## 🧩 Módulos
 
-Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o CutFlow tem cinco módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (ou, no programa instalado, com uma licença válida que os libere). O núcleo funciona inteiro sem nenhum deles.
+Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o CutFlow tem seis módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (os cinco primeiros também no programa instalado, com uma licença válida que os libere; o Monitoramento não vai em instalador). O núcleo funciona inteiro sem nenhum deles.
+
+Para criar um módulo novo, siga o padrão em [docs/MODULOS.md](docs/MODULOS.md).
 
 <table>
 <tr>
@@ -170,6 +172,20 @@ Importa notas fiscais (NF-e, NFC-e, CT-e e NFS-e nacional) e audita cada uma. Te
 - Usa o login do CutFlow: o computador principal e o administrador veem tudo; os demais precisam do módulo no cadastro e de um perfil dado em Fiscal › Gestão. Aparelho do chão não abre.
 - Dados em `data/fiscal.db` (SQLite). A única consulta pela internet é a de CNPJ (BrasilAPI), quando pedida no cadastro do cliente.
 - É um porte do aplicativo Nay Fiscal: servidor em Python e a tela original em React, já compilada na pasta do módulo (fonte em [tools/fiscal-web](tools/fiscal-web/README.md)).
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**Monitoramento**<br>
+A saúde desta máquina e do CutFlow ao vivo, a cada segundo. Só o computador principal e administradores. Tela única.
+
+- Nota de saúde, processador, memória, disco e rede, núcleos, encaixes em andamento, tempo de resposta por rota, telas abertas e acessos pela rede.
+- Histórico de 15 minutos a 7 dias, disponibilidade de 30 dias, alertas com limites editáveis, gargalos, capacidade, processos, saúde dos discos, integridade dos dados e exportação em CSV.
+- O que não tem fonte confiável aparece como indisponível, com o motivo; nenhum número é estimado sem base.
+- Grava só o próprio histórico (`data/monitoramento/`, no máximo 20 MB, fora do backup) e as regras de aviso. Os avisos aparecem apenas com a tela aberta.
+- Medido para Windows; no Linux faltam disco, energia e alguns detalhes. Custo medido com `py -3 local/monitoramento/bench_monitoramento.py`. Detalhes em [CONTRATO.md](local/monitoramento/CONTRATO.md).
 
 </td>
 </tr>
@@ -387,7 +403,7 @@ flowchart LR
 
 Uma pasta `local/<nome>/` com `api.py` vira um módulo próprio, que fica fora do instalador e só liga com `NEST_LOCAL=1`. O servidor entrega só os arquivos listados em `STATIC` e repassa `/api/local/<nome>/…` para `handle()`. O que cada um faz está em [Módulos](#-módulos); aqui só o funcionamento técnico.
 
-Cinco módulos vão no repositório e entram nos testes: **Produção**, **Demandas**, **Custos**, **Indicadores** e **Fiscal**. Os demais ficam só na máquina de quem os usa — o `.gitignore` ignora `local/*` e abre exceção para esses cinco. Quem clonar o projeto recebe os cinco e precisa pedir os outros a quem os tem.
+Seis módulos vão no repositório e entram nos testes: **Produção**, **Demandas**, **Custos**, **Indicadores**, **Fiscal** e **Monitoramento**. Os demais ficam só na máquina de quem os usa — o `.gitignore` ignora `local/*` e abre exceção para esses seis. Quem clonar o projeto recebe os seis e precisa pedir os outros a quem os tem.
 
 A tela do Fiscal é a única que precisa de compilação, e só quando o fonte em `tools/fiscal-web` muda (o resultado já vai no repositório, em `local/fiscal`; não edite lá os arquivos `.js`, `.css` e `.woff2`):
 
@@ -400,7 +416,7 @@ npm run build
 
 Arquivo novo gerado na pasta do módulo só passa a ser servido depois de reiniciar o servidor.
 
-Cada módulo cria o próprio botão no menu, por isso a ordem depende da pasta: Demandas entra na seção Produção, logo depois de Exportar; Custos, Indicadores e Produção entram no topo de Configurações, antes de Presets, e Fiscal antes deles. O perfil de operador do PIN do chão de fábrica só enxerga Produção e Demandas, e dentro deles só as rotas de apontar e abrir solicitação — nada de cadastro nem administração.
+Cada módulo cria o próprio botão no menu, por isso a ordem depende da pasta: Demandas entra na seção Produção, logo depois de Exportar; Custos, Indicadores e Produção entram no topo de Configurações, antes de Presets, e Fiscal antes deles. Monitoramento também entra em Configurações, antes de Presets, só para o computador principal e administradores. O perfil de operador do PIN do chão de fábrica só enxerga Produção e Demandas, e dentro deles só as rotas de apontar e abrir solicitação — nada de cadastro nem administração.
 
 </details>
 
@@ -501,7 +517,7 @@ Medido com `py -3 qa.py bench-geomopt`, num arquivo de 150 peças e 64.260 nós:
 - O computador principal entra direto, sem login. O login vale só para quem vem pela rede, pelo túnel ou pelo domínio.
 - Senha guardada com scrypt e sal próprio em `data/usuarios.json`, nunca em texto. Mínimo de 8 caracteres.
 - Os módulos liberados são lidos do cadastro a cada pedido: editar, desativar ou excluir um usuário vale na hora. Trocar a senha, desativar ou excluir derruba as sessões dele.
-- Núcleo (Produtos, Planejamento, Encaixar, Exportar, Presets): o servidor libera as rotas do núcleo a quem tenha **qualquer** uma dessas telas; a granularidade por tela do núcleo é do menu. Cada módulo de fábrica (Produção, Demandas, Custos, Indicadores) é recusado individualmente no servidor.
+- Núcleo (Produtos, Planejamento, Encaixar, Exportar, Presets): o servidor libera as rotas do núcleo a quem tenha **qualquer** uma dessas telas; a granularidade por tela do núcleo é do menu. Cada módulo de fábrica (Produção, Demandas, Custos, Indicadores) é recusado individualmente no servidor; o Monitoramento só atende o computador principal e administradores, mesmo com o módulo marcado no cadastro.
 - **Pessoa nas Demandas** (campo do usuário, aparece com Demandas marcado): liga o login a uma pessoa já cadastrada nas Demandas. Ao entrar, o usuário cai direto nas Demandas **como essa pessoa**, sem a tela "Quem é você?" e sem o código de 4 dígitos, e não troca de pessoa nem vê o modo Escritório. A pessoa vem do cadastro (servidor), nunca do pedido: um `tk` de outra pessoa enviado pelo navegador é ignorado. Cada pessoa só pode estar ligada a um usuário; ligar libera as Demandas sozinho; se a pessoa for desativada nas Demandas, a tela avisa para falar com o administrador. Sem ligação, tudo segue como antes (Escritório ou "Quem é você?" no aparelho do chão).
 - **Aparelho do chão de fábrica** (opção no usuário): troca o programa pela tela de tablet, só com Produção e Demandas, sem o resto. É o antigo PIN do chão.
 - Usuários, Sistema (rede, backup, módulos e licença) nunca abrem pela rede: só no computador principal.
@@ -527,9 +543,9 @@ py -3 qa.py all
 
 Lint, checks de JavaScript, os testes de unidade do motor Rust (`cargo test`) e todos os testes de Python (núcleo e módulos) com cobertura, em paralelo, uma vez só. A mutação do que mudou desde o último commit é `py -3 qa.py mutate`, e a dos módulos JavaScript é `py -3 qa.py mutate-js`; a regra completa está em [docs/QUALIDADE.md](docs/QUALIDADE.md).
 
-**Testes do núcleo** (28 arquivos em `tests/`): gravação de dados, EPS, DWG, CDR, segurança do servidor, acesso pela rede, usuários e login, aparelho do chão de fábrica, concorrência, backup, licença, módulos `.cfmod`, módulos locais, instalador, limites e fila do encaixe, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado).
+**Testes do núcleo** (29 arquivos em `tests/`): gravação de dados, EPS, DWG, CDR, segurança do servidor, acesso pela rede, usuários e login, aparelho do chão de fábrica, concorrência, backup, licença, módulos `.cfmod`, módulos locais, instalador, limites e fila do encaixe, o gancho que mede os pedidos, Editor de Peças e o encaixe de ponta a ponta (estes pulam se o motor não estiver compilado).
 
-**No GitHub Actions** (a cada push e pull request): compila o motor Rust, roda `cargo test`, depois `tests/` e os testes dos módulos `producao`, `custos`, `indicadores` e `fiscal`. Os testes que precisam de `jsdom` rodam só na máquina.
+**No GitHub Actions** (a cada push e pull request): compila o motor Rust, roda `cargo test`, depois `tests/` e os testes dos módulos `producao`, `custos`, `indicadores`, `fiscal` e `monitoramento`. Os testes que precisam de `jsdom` rodam só na máquina.
 
 <details>
 <summary><b>Comandos do <code>qa.py</code></b></summary>
@@ -554,7 +570,7 @@ Lint, checks de JavaScript, os testes de unidade do motor Rust (`cargo test`) e 
 
 <br>
 
-São dez, e o `py -3 qa.py js` roda todos. Precisam do `jsdom` (em um `node_modules/` do projeto ou apontado por `NODE_PATH`; instale com `npm i jsdom`, ou use o de `tools/fiscal-web/node_modules`); sem ele, os checks de tela são pulados com aviso.
+São onze, e o `py -3 qa.py js` roda todos. Precisam do `jsdom` (em um `node_modules/` do projeto ou apontado por `NODE_PATH`; instale com `npm i jsdom`, ou use o de `tools/fiscal-web/node_modules`); sem ele, os checks de tela são pulados com aviso.
 
 | Arquivo | Cobre |
 |---|---|
@@ -568,6 +584,7 @@ São dez, e o `py -3 qa.py js` roda todos. Precisam do `jsdom` (em um `node_modu
 | `tests/demandas_check.js` | O módulo Demandas |
 | `tests/modulos_locais_check.js` | O carregamento dos módulos locais |
 | `tests/fiscal_check.js` | O módulo Fiscal: cadastrar cliente, importar XML, ver a nota, auditar, exportar |
+| `tests/monitoramento_check.js` | A tela do Monitoramento: leituras ao vivo, períodos, alertas, regras e exportação |
 
 Os testes de Python do Fiscal ficam em `local/fiscal/test_fiscal_*.py` e os da tela React em `tools/fiscal-web/test` (`npm test`, fora do `qa.py`).
 

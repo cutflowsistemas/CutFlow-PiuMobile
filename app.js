@@ -806,7 +806,8 @@ const uPessoaNome=id=>{const p=U.pessoas.find(x=>x.id===id);return p?p.nome:id};
 const U_ROT={produtos:['Produtos','Cadastro de produtos e peças'],planejamento:['Planejamento','Lotes e planejamento'],encaixe:['Encaixar','Encaixe nas chapas'],export:['Exportar','Exportar para corte'],
   presets:['Presets','Presets de corte'],producao:['Produção','Apontamento no chão de fábrica'],demandas:['Demandas','Demandas, agenda e avisos'],custos:['Custos','Custos e orçamento'],indicadores:['Indicadores','Indicadores da fábrica'],fiscal:['Fiscal','Notas fiscais e auditoria']};
 const U_GRP=[['Núcleo',['produtos','planejamento','encaixe','export']],['Módulos de fábrica',['producao','demandas','custos','indicadores','fiscal']],['Configurações',['presets']]];
-const uRot=m=>(U_ROT[m]||[m,''])[0];
+const modInfo=m=>((MODS.local||[]).find(x=>x.name===m)||{}).info||{};   // módulo local que se apresenta (docs/MODULOS.md)
+const uRot=m=>U_ROT[m]?U_ROT[m][0]:modInfo(m).nome||m;
 const uIc=n=>`<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
 async function usrAbrir(){U.edit=null;await usrCarregar();usrRender()}
 async function usrCarregar(){try{const r=await api('/api/usuarios');U.lista=r.usuarios||[];U.mods=r.modulos||[];U.pessoas=r.pessoas||[];U.bloq=r.bloqueados||0;U.carregado=true}catch(e){U.carregado=false;toast(e.message||'Não foi possível carregar os usuários.','bad')}}
@@ -835,7 +836,7 @@ function usrForm(){
   const grupos=U_GRP.map(([g,ks])=>{const ok=ks.filter(k=>U.mods.includes(k));return ok.length?`<div class="u-g"><span>${g}</span><div class="u-mgrid">${ok.map(k=>
     `<label class="u-mod">${uIc('i-'+({produtos:'box',planejamento:'plan',encaixe:'nest',export:'export',presets:'presets',producao:'box',demandas:'plan',custos:'box',indicadores:'plan',fiscal:'export'}[k]||'box'))}<span><b>${esc(uRot(k))}</b><small>${esc((U_ROT[k]||[])[1]||'')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:''}).join('');
   const extras=U.mods.filter(k=>!U_GRP.some(g=>g[1].includes(k)));
-  const outros=extras.length?`<div class="u-g"><span>Outros módulos</span><div class="u-mgrid">${extras.map(k=>`<label class="u-mod"><span><b>${esc(k)}</b><small>Módulo local</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:'';
+  const outros=extras.length?`<div class="u-g"><span>Outros módulos</span><div class="u-mgrid">${extras.map(k=>{const i=modInfo(k);return `<label class="u-mod">${uIc(esc(i.icone||'i-box'))}<span><b>${esc(uRot(k))}</b><small>${esc(i.descricao||'Módulo local')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`}).join('')}</div></div>`:'';
   return `<div class="u-crumb"><button type="button" id="uVolta">‹ Usuários</button><span>/</span><span>${novo?'Novo usuário':'Editar usuário'}</span></div>
     <div class="u-hd"><h3>${novo?'Novo usuário':esc(u.nome)}</h3></div>
     <div class="u-cols"><div class="u-box"><h4>${uIc('i-lock')} Dados de acesso</h4>
@@ -2132,7 +2133,7 @@ function operTabs(telas){
     const inst=new Set((MODS.local||[]).map(x=>x.name));
     const quer=(eu.papel==='operador'?OPER_TELAS.map(t=>t[0]).filter(v=>!eu.modulos||eu.modulos.includes(v)):eu.modulos).filter(v=>inst.has(v));
     for(let i=0;i<150&&!quer.every(v=>NestLocal.views[v]);i++)await new Promise(r=>setTimeout(r,100));   // o script do módulo registra a tela ao carregar
-    const telas=quer.filter(v=>NestLocal.views[v]).map(v=>[v,OPER_ROT[v]||v]);
+    const telas=quer.filter(v=>NestLocal.views[v]).map(v=>[v,OPER_ROT[v]||modInfo(v).nome||v]);
     if(!telas.length){toast('Nenhum módulo liberado está disponível neste aparelho.','bad');if(eu.usuario&&!$('.oper-tabs')){operTabs([]);}return}
     showView(telas[0][0]);
     if(telas.length>1)operTabs(telas)(telas[0][0]);

@@ -347,7 +347,7 @@ class Execucao(unittest.TestCase):
         for c in ("editor_ui_check", "producao_check", "modulos_locais_check", "demandas_check"):
             self.assertIn("tests/%s.js: OK" % c, linhas)
         telas = ["geomopt_check", "sketch_check", "backup_ui_check", "e2e_jsdom", "editor_ui_check", "editor_e2e",
-                 "producao_check", "modulos_locais_check", "demandas_check", "fiscal_check"]
+                 "producao_check", "modulos_locais_check", "demandas_check", "fiscal_check", "monitoramento_check"]
         rodados = [ln.split(":")[0] for ln in linhas if ln.startswith("tests/")]
         self.assertEqual(rodados, ["tests/%s.js" % c for c in telas])   # nenhum check de tela fica de fora
         self.assertTrue(all((qa.ROOT / f).is_file() for f in rodados), rodados)

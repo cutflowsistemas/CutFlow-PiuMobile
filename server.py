@@ -53,18 +53,28 @@ COOKIE = "nest_s"
 LOGIN_FILES = {"/login.js": ("JS", "text/javascript; charset=utf-8"), "/login-fonte.woff2": ("FONT", "font/woff2")}   # saem sem sessão
 
 
-# Módulos locais (pasta local/<nome>/): ficam fora do Git e do instalador, e só ligam com NEST_LOCAL=1.
-# Contrato do local/<nome>/api.py: handle(method, rest, body, ctx) atende /api/local/<nome>/<rest>;
+# Módulos locais (pasta local/<nome>/): ficam fora do instalador; do código-fonte só ligam com NEST_LOCAL=1.
+# Contrato do local/<nome>/api.py (padrão para módulo novo: docs/MODULOS.md):
+# handle(method, rest, body, ctx) atende /api/local/<nome>/<rest>;
 # STATIC = arquivos que podem sair da pasta; PAGE = os que a página carrega; KINDS = tipos extras de trava;
-# REV_FILE = JSON em data/ cujo "rev" o /api/presence repassa para as outras abas.
+# REV_FILE = JSON em data/ cujo "rev" o /api/presence repassa para as outras abas;
+# INFO = {"nome", "descricao", "icone"} para as telas do núcleo mostrarem um módulo que elas não conhecem.
+# Opcional: iniciar(nucleo) quando o servidor sobe (devolve um observador de pedidos ou None) e parar(final) quando o
+# módulo sai ou o servidor encerra (ver _sincronizar_ganchos).
 LOCAL_NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 LOCAL_FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(js|css|woff2)$")   # woff2: fonte própria (a CSP barra fonte de fora)
+LOCAL_ICON_RE = re.compile(r"i-[a-z0-9-]{1,40}")   # id de um <symbol> que o JS do módulo põe na página
 _LOCAL_MODS: dict = {}   # nome -> ((caminho, mtime), módulo)
 MOD_RESERVED = modpack.RESERVADOS   # subpastas de local_dir() que não são módulo
 _VERIF: dict = {}        # pasta -> (carimbo dos arquivos, manifest | None, erro)
 _LIC: dict = {}          # "v" -> (carimbo do arquivo + dia, dados | None, erro)
 _AVISOS: set = set()     # recusas já registradas: local_modules() roda a cada pedido
 MODS_LOCK = threading.Lock()   # instalar/remover um de cada vez (modpack usa <nome>.tmp fixo)
+OBSERVADORES: tuple = ()   # ((nome do módulo, função), ...) entregues pelo iniciar() de cada módulo
+_LIGADOS: dict = {}        # nome -> módulo que recebeu iniciar()
+_GANCHO = {"on": False}    # só main() liga: importar o servidor (testes) nunca inicia módulo
+_GANCHO_LOCK = threading.RLock()
+_FALHAS_OBS: set = set()   # (módulo, tipo do erro) já registrados: um observador quebrado não enche o disco
 
 
 def local_dir() -> Path:
@@ -190,6 +200,13 @@ def _mods_presenca() -> dict:
 def local_modules() -> dict:
     """nome -> módulo. Do código-fonte: só com NEST_LOCAL=1, sem assinatura. Compilado: só pacote
     assinado e intacto (modpack) que a licença desta máquina libera."""
+    mods = _carregar_modulos()
+    if _GANCHO["on"]:
+        _sincronizar_ganchos(mods)
+    return mods
+
+
+def _carregar_modulos() -> dict:
     compiled = assinatura.compilado()
     if compiled:
         sys.dont_write_bytecode = True   # um .pyc gravado na pasta tomaria o lugar do .py assinado
@@ -216,8 +233,118 @@ def local_modules() -> dict:
     return out
 
 
+def _sincronizar_ganchos(mods: dict) -> None:
+    """Para o módulo que saiu ou foi recarregado e inicia o novo. Uma lista atrasada (cópia que já não é a carregada)
+    não volta a ligar nada: nunca há duas cópias do mesmo módulo ligadas."""
+    with _GANCHO_LOCK:
+        if not _GANCHO["on"]:
+            return
+        atual = {n: hit[1] for n, hit in list(_LOCAL_MODS.items())}
+        for nome, mod in list(_LIGADOS.items()):
+            novo = mods.get(nome)
+            if novo is None or (novo is not mod and novo is atual.get(nome)):
+                _desligar(nome, False)
+        for nome, novo in mods.items():
+            if nome not in _LIGADOS and novo is atual.get(nome) and callable(getattr(novo, "iniciar", None)):
+                _ligar(nome, novo)
+
+
+def _ligar(nome: str, mod) -> None:
+    global OBSERVADORES
+    _LIGADOS[nome] = mod   # antes de chamar: se falhar, não tenta de novo a cada pedido
+    try:
+        observador = mod.iniciar(_nucleo())
+    except Exception:
+        _file_log().exception("módulo local %s não iniciou", nome)
+        return
+    if callable(observador):
+        OBSERVADORES = OBSERVADORES + ((nome, observador),)
+
+
+def _desligar(nome: str, final: bool) -> None:
+    global OBSERVADORES
+    mod = _LIGADOS.pop(nome)
+    OBSERVADORES = tuple(o for o in OBSERVADORES if o[0] != nome)
+    try:
+        parar = getattr(mod, "parar", None)
+        if parar is not None:
+            parar(final)
+    except Exception:
+        _file_log().exception("módulo local %s não parou direito", nome)
+
+
+def _desligar_ganchos() -> None:
+    """O servidor está saindo: todo módulo ligado recebe parar(True)."""
+    with _GANCHO_LOCK:
+        _GANCHO["on"] = False
+        for nome in list(_LIGADOS):
+            _desligar(nome, True)
+
+
+def _nucleo() -> dict:
+    """O que um módulo pode perguntar ao servidor: só leitura, sem segredo, caminho ou sessão."""
+    return {"bloqueios": bloqueios_ativos, "rede": rede_resumo, "dwgconv": lambda: find_dwgconv() is not None,
+            "backup": backup_resumo}
+
+
+def bloqueios_ativos() -> list:
+    agora = time.time()
+    with NET_LOCK:
+        return [{"ip": ip, "ate": ate} for ip, (_, ate) in FAILS.items() if ate > agora]
+
+
+def rede_resumo() -> dict:
+    return {"on": NET_ON, "porta": PORT, "enderecos": lan_addresses(), "dominio": bool(hosts_pub())}
+
+
+def _espaco_local(pasta: str) -> dict | None:
+    """Espaço do disco do backup. Pasta de rede ou ausente = None: consultar um compartilhamento fora do ar trava."""
+    if not pasta or pasta.startswith(("\\\\", "//")):
+        return None
+    p = Path(pasta)
+    if os.name == "nt":
+        import ctypes
+        if ctypes.windll.kernel32.GetDriveTypeW(p.anchor) == 4:   # unidade de rede mapeada
+            return None
+    try:
+        uso = shutil.disk_usage(p)
+    except OSError:
+        return None
+    return {"unidade": p.drive or "/", "total": uso.total, "livre": uso.free}
+
+
+def backup_resumo() -> dict:
+    """Estado do backup para um módulo: sem a pasta de destino, caminhos, texto de erro ou senha."""
+    cfg = backup.config_publica()
+    destino = cfg["destino"]
+    copias = backup.listar(Path(destino)) if destino else []
+    ultimo = BACKUP_LAST
+    return {"auto": cfg["auto"], "intervalo_h": cfg["intervalo_h"], "manter": cfg["manter"], "tem_destino": bool(destino),
+            "copias": len(copias),
+            "recente": {k: copias[0][k] for k in ("data", "bytes", "sem_fiscal")} if copias else None,
+            "ultimo": {"quando": ultimo["quando"], "ok": ultimo["ok"]} if ultimo else None,
+            "espaco": _espaco_local(destino)}
+
+
 def _local_files(mod, attr: str) -> list:
     return [f for f in getattr(mod, attr, ()) if isinstance(f, str) and LOCAL_FILE_RE.match(f)]
+
+
+def local_info(mod) -> dict:
+    """Os campos válidos do INFO do módulo; o inválido fica de fora, sem derrubar o módulo."""
+    info = getattr(mod, "INFO", None)
+    if not isinstance(info, dict):
+        return {}
+    out = {}
+    for campo, maximo in (("nome", 40), ("descricao", 80)):
+        v = info.get(campo)
+        v = v.strip() if isinstance(v, str) else ""
+        if v and len(v) <= maximo and v.isprintable():
+            out[campo] = v
+    icone = info.get("icone")
+    if isinstance(icone, str) and LOCAL_ICON_RE.fullmatch(icone):
+        out["icone"] = icone
+    return out
 
 
 def local_kinds() -> dict:
@@ -916,12 +1043,74 @@ ATIVAR_JS = """document.getElementById("lic").addEventListener("change", functio
 """
 
 
+def _falha_observador(nome: str, exc: Exception) -> None:
+    chave = (nome, type(exc).__name__)
+    if chave not in _FALHAS_OBS:
+        _FALHAS_OBS.add(chave)
+        _file_log().exception("observador de pedidos (%s) falhou", nome)
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     _cacheavel = False   # arquivo estático do app: o navegador guarda e revalida (304); API e páginas geradas, nunca
     timeout = 60   # segundos sem receber nada: cliente lento ou parado não prende a thread para sempre
+    _t0 = None       # início do pedido em andamento, só quando há observador (ver _observar)
+    _status = 0
+    _bytes = 0
+    papel = None
+
+    def parse_request(self):
+        # a primeira linha já chegou: a espera de uma conexão parada não entra no tempo do pedido
+        self._t0 = None
+        if OBSERVADORES:
+            self._t0 = time.perf_counter()
+            self._status, self._bytes, self.papel, self.path, self.headers = 0, 0, None, "", None   # nada do pedido anterior
+        return super().parse_request()
+
+    def send_response(self, code, message=None):
+        self._status = int(code)
+        super().send_response(code, message)
+
+    def send_header(self, keyword, value):
+        if keyword.lower() == "content-length":
+            self._bytes = int(value)
+        super().send_header(keyword, value)
+
+    def handle_one_request(self):
+        self._t0 = None
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            self._status = 0   # a conexão caiu no meio: o cliente não recebeu a resposta
+            raise
+        finally:
+            if self._t0 is not None:
+                self._observar()
+
+    def _observar(self) -> None:
+        """Entrega o pedido terminado a cada observador. Nunca afeta o pedido; corpo, cookie e login ficam de fora."""
+        nome = "servidor"
+        try:
+            cab = self.headers
+            try:
+                ip = str(ipaddress.ip_address(self._client_ip() if cab is not None else self.client_address[0]))
+            except ValueError:
+                ip = ""
+            aba = None if cab is None else cab.get("X-Tab")
+            metodo = self.command or ""
+            dados = (metodo, (self.path or "").split("?", 1)[0][:300], self._status,
+                     (time.perf_counter() - self._t0) * 1000, 0 if metodo == "HEAD" else self._bytes, ip, self.papel,
+                     "" if cab is None else (cab.get("User-Agent") or "")[:300],
+                     aba if aba and TAB_RE.match(aba) else None)
+            for nome, observador in OBSERVADORES:
+                try:
+                    observador(*dados)
+                except Exception as exc:
+                    _falha_observador(nome, exc)
+        except Exception as exc:
+            _falha_observador(nome, exc)
 
     def end_headers(self):
         # A página muda entre versões: estático sempre revalida pelo Last-Modified; o resto não fica guardado.
@@ -1192,8 +1381,9 @@ class Handler(SimpleHTTPRequestHandler):
         if ("GET", path) in ADMIN:
             return self._admin(path, b"")
         if path == "/api/modules":
-            local = [{"name": n, "page": ["/local/%s/%s" % (n, f) for f in _local_files(m, "PAGE") if f in _local_files(m, "STATIC")]}
-                     for n, m in local_modules().items()
+            local = [{"name": n, "page": ["/local/%s/%s" % (n, f) for f in _local_files(m, "PAGE") if f in _local_files(m, "STATIC")],
+                      **({"info": info} if info else {})}
+                     for n, m in local_modules().items() for info in (local_info(m),)
                      if (self.papel != "operador" or n in OPERADOR_MODULOS) and (self.modulos is None or n in self.modulos)]
             nucleo = self.modulos is None or bool(self.modulos & set(usuarios.CORE))
             return self._json({"editor": editor_available() and self.papel != "operador" and nucleo, "local": local})
@@ -1554,8 +1744,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(raw)
 
     def log_message(self, fmt, *args):
-        if "/api/nest/poll/" in self.path or self.path == "/api/presence":
-            return  # consultas repetidas (meio segundo / 5 s por aba): não poluem o registro
+        if ("/api/nest/poll/" in self.path or self.path == "/api/presence"
+                or self.path.startswith("/api/local/monitoramento/ao-vivo/")):
+            return  # consultas repetidas (meio segundo / 1 s / 5 s por aba): não poluem o registro
         line = fmt % args  # a mesma linha do console: caminho do pedido, sem corpo
         print("[%s] %s" % (self.log_date_time_string(), line))
         _file_log().info(line)
@@ -1626,7 +1817,12 @@ def main() -> None:
     print("DWG: conversor próprio" + (" + ODA como reserva." if find_oda() else ".") if find_dwgconv()
           else ("DWG: ODA File Converter." if find_oda() else "DWG: nenhum conversor encontrado. DXF e SVG seguem normais."))
     print("CDR: pelo CorelDRAW instalado." if find_dwgconv() and corel_installed() else "CDR: precisa do CorelDRAW instalado (salve como DXF).")
-    server.serve_forever()
+    _GANCHO["on"] = True
+    local_modules()   # módulo com iniciar() começa já, sem esperar o primeiro pedido
+    try:
+        server.serve_forever()
+    finally:
+        _desligar_ganchos()
 
 
 if __name__ == "__main__":
