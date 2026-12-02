@@ -185,7 +185,7 @@ A saúde desta máquina e do CutFlow ao vivo, a cada segundo. Só o computador p
 - Histórico de 15 minutos a 7 dias, disponibilidade de 30 dias, alertas com limites editáveis, gargalos, capacidade, processos, saúde dos discos, integridade dos dados e exportação em CSV.
 - O que não tem fonte confiável aparece como indisponível, com o motivo; nenhum número é estimado sem base.
 - Grava só o próprio histórico (`data/monitoramento/`, no máximo 20 MB, fora do backup) e as regras de aviso. Os avisos aparecem apenas com a tela aberta.
-- Medido para Windows; no Linux faltam disco, energia e alguns detalhes. Custo medido com `py -3 local/monitoramento/bench_monitoramento.py`. Detalhes em [CONTRATO.md](local/monitoramento/CONTRATO.md).
+- Medido para Windows; no Linux faltam disco, energia e alguns detalhes. Custo medido com `py -3 local/monitoramento/bench_monitoramento.py`. Guia completo, com imagens, de como ler cada bloco e achar erros e gargalos: [docs/guia-monitoramento.pdf](docs/guia-monitoramento.pdf). Detalhes técnicos em [CONTRATO.md](local/monitoramento/CONTRATO.md).
 
 </td>
 </tr>
