@@ -523,7 +523,7 @@ class SubidaTests(Base):
         with self.assertRaises(fiscal_db.ApiError) as pego:
             fiscal_db.open_db()
         self.assertEqual((pego.exception.status, str(pego.exception)),
-                         (500, "O banco do módulo Fiscal é de uma versão mais nova do CutFlow. Atualize o programa."))
+                         (500, "O banco do módulo Fiscal é de uma versão mais nova do Piu Core. Atualize o programa."))
 
     def test_arquivo_que_nao_e_banco(self):
         (self.data / "fiscal.db").write_bytes(b"isto nao e um banco " * 200)
@@ -692,7 +692,7 @@ class PermissaoTests(Base):
         me, vinculado = self.eu(self.ctx_maquina())
         self.assertTrue(vinculado)
         self.assertEqual(me, {"id": "maquina", "name": "Computador principal", "email": "", "role": "OWNER",
-                              "officeId": "cutflow", "officeName": "CutFlow", "permissions": TODAS,
+                              "officeId": "cutflow", "officeName": "Piu Core", "permissions": TODAS,
                               "mustChangePassword": False})
 
     def test_administrador_do_cutflow_tem_tudo_e_nao_rebaixa(self):

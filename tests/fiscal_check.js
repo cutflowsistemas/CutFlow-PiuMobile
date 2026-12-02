@@ -1,6 +1,6 @@
 const {JSDOM,VirtualConsole}=require('jsdom'),{spawn,spawnSync}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path');
 // rodar: NODE_PATH=tools/fiscal-web/node_modules node tests/fiscal_check.js   (PYTHON=... troca o interpretador)
-// O fluxo da tela do Fiscal (o React compilado, no Shadow DOM) dentro do CutFlow, contra o server.py e o módulo reais:
+// O fluxo da tela do Fiscal (o React compilado, no Shadow DOM) dentro do Piu Core, contra o server.py e o módulo reais:
 // cadastrar cliente, importar XML, ver a nota e o diagnóstico, auditar, exportar e reler quando outro aparelho grava.
 const REPO=path.resolve(__dirname,'..');
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'nest-fiscal-ui-'));
@@ -113,7 +113,7 @@ function nfe(numero,cfop,cclass){
     await espera(()=>baixados.length&&baixados.nome,'o arquivo baixado');
     ok(baixados.nome==='auditoria-'+EMPRESA+'.csv','exportação baixa o CSV do cliente');
 
-    // outro aparelho grava: o CutFlow chama refresh() quando a revisão muda e a tela relê sem remontar
+    // outro aparelho grava: o Piu Core chama refresh() quando a revisão muda e a tela relê sem remontar
     await ir('Clientes');
     const antes=$('fx-body');
     await api('POST','clients',{name:'Marcenaria Nova',cnpj:cnpj('998877660001'),regime:'MEI'});
@@ -122,7 +122,7 @@ function nfe(numero,cfop,cclass){
     ok($('fx-body')===antes&&modulo.rev()>0,'refresh() relê os dados sem remontar a tela');
 
     w.eval("showView('produtos')");
-    await espera(()=>!w.location.hash.startsWith('#fiscal'),'o endereço voltar a ser o do CutFlow');
+    await espera(()=>!w.location.hash.startsWith('#fiscal'),'o endereço voltar a ser o do Piu Core');
     ok(true,'sair da tela devolve o endereço');
     ok(!erros.length,'nenhum erro de script no fluxo: '+JSON.stringify(erros.slice(0,5)));
   }finally{

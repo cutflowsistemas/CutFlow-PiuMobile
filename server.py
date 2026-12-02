@@ -50,7 +50,9 @@ FAILS: dict = {}        # IP -> [erros, bloqueado até]
 NET_LOCK = threading.RLock()
 SESSION_DAYS = 30
 COOKIE = "nest_s"
-LOGIN_FILES = {"/login.js": ("JS", "text/javascript; charset=utf-8"), "/login-fonte.woff2": ("FONT", "font/woff2")}   # saem sem sessão
+LOGIN_FILES = {"/login.js": ("JS", "text/javascript; charset=utf-8", None),
+               "/login-fonte.woff2": ("FONT", "font/woff2", "login-fonte.woff2"),
+               "/piu-montserrat.woff": ("FONT", "font/woff", "piu-montserrat.woff")}   # saem sem sessão (a Montserrat é do tema Piu Core)
 
 
 # Módulos locais (pasta local/<nome>/): ficam fora do instalador; do código-fonte só ligam com NEST_LOCAL=1.
@@ -366,7 +368,7 @@ def local_revs() -> dict:
 EDITOR_FILES = ("/editor/editor.js", "/editor/editor.css", "/editor/sketch.js", "/editor/esboco.js", "/editor/esboco_bg.wasm")
 # tipo fixo: o registro do Windows às vezes diz text/plain para .js, e módulo ES com nosniff exige tipo de script
 STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".wasm": "application/wasm",
-                ".woff2": "font/woff2"}
+                ".woff2": "font/woff2", ".woff": "font/woff"}
 
 
 def editor_available() -> bool:
@@ -516,7 +518,7 @@ def hosts_pub() -> frozenset:
 # pessoa/, prioridade, estender, crono, historico, GET anexo/<id>) ficam de fora; o api.py recusa de novo.
 OPERADOR_MODULOS = ("producao", "demandas")
 OPERADOR_ROTAS = frozenset({
-    ("GET", "/"), ("GET", "/index.html"), ("GET", "/app.js"),
+    ("GET", "/"), ("GET", "/index.html"), ("GET", "/app.js"), ("GET", "/piu-montserrat.woff"),
     ("GET", "/api/eu"), ("GET", "/api/modules"), ("POST", "/api/presence"),
     ("GET", "/api/local/producao"), ("POST", "/api/local/producao/entrar"), ("POST", "/api/local/producao/apontar"),
     ("GET", "/api/local/demandas"),
@@ -526,7 +528,7 @@ OPERADOR_RE = re.compile(r"GET /api/local/producao/(fila|chapa)/[A-Za-z0-9_-]{1,
                          r"|POST /api/local/demandas/(entrar|entrar_vinculado|sair|vista|demanda/(criar|aceitar|pausar|retomar|concluir"
                          r"|cancelar|reatribuir|cobrar|comentar)|anexo/(enviar|ler|apagar)|nota/(lida|todas)|aviso/prefs)")
 OPERADOR_MSG = "Aparelho do chão de fábrica: só apontamento e demandas."
-ROTAS_BASE = frozenset({"/", "/index.html", "/app.js", "/geomopt.js", "/geomopt.worker.js", "/api/eu", "/api/modules", "/api/presence", "/api/logout"})
+ROTAS_BASE = frozenset({"/", "/index.html", "/app.js", "/piu-montserrat.woff", "/geomopt.js", "/geomopt.worker.js", "/api/eu", "/api/modules", "/api/presence", "/api/logout"})
 MODULO_SEM_ACESSO = "Este usuário não tem acesso a esse módulo."
 
 
@@ -1200,12 +1202,12 @@ class Handler(SimpleHTTPRequestHandler):
             return True
         path = self.path.split("?", 1)[0]
         if self.command in ("GET", "HEAD") and path in LOGIN_FILES:
-            attr, mime = LOGIN_FILES[path]
+            attr, mime, arquivo = LOGIN_FILES[path]
             if attr == "JS":
                 self._page(login_page.JS, mime)
             else:
                 try:
-                    raw = (ROOT / "login-fonte.woff2").read_bytes()
+                    raw = (ROOT / arquivo).read_bytes()
                 except OSError:
                     self.send_error(404)
                     return False
@@ -1311,7 +1313,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
             self._cacheavel = True
             return True
-        if path in ("/app.js", "/geomopt.js", "/geomopt.worker.js"):  # o script da página e o otimizador de geometria (Worker); nada mais sai da pasta
+        if path in ("/app.js", "/geomopt.js", "/geomopt.worker.js", "/piu-montserrat.woff"):  # o script da página, o otimizador de geometria (Worker) e a Montserrat do tema Piu Core; nada mais sai da pasta
             self._cacheavel = True
             return True
         if path in EDITOR_FILES and editor_available():

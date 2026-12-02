@@ -1,4 +1,4 @@
-"""Login do CutFlow ligado a uma pessoa das Demandas: entra direto como ela, nunca como Escritório, sem código.
+"""Login do Piu Core ligado a uma pessoa das Demandas: entra direto como ela, nunca como Escritório, sem código.
 
 Usa o api.py real desta pasta pelo servidor real, com os dados num diretório temporário. A pessoa vem do cadastro do
 usuário (servidor), nunca do pedido: um tk de outra pessoa no corpo é ignorado.

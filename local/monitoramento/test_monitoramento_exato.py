@@ -50,7 +50,7 @@ class Tabelas(unittest.TestCase):
     def test_grupos_de_processos_e_nomes(self):
         self.assertEqual(c.GRUPOS, (("servidor", "server.py", ""), ("motor", "Motor de encaixe", "motor (Rust)"),
                                     ("antivirus", "Antivírus", "MsMpEng.exe"), ("dwgconv", "Conversor DWG", "dwgconv.exe"),
-                                    ("janela", "Janela do CutFlow", "Electron"), ("outros", "Windows e outros", "sistema")))
+                                    ("janela", "Janela do Piu Core", "Electron"), ("outros", "Windows e outros", "sistema")))
         grupos = {"motor.exe": "motor", "motor": "motor", "MsMpEng.exe": "antivirus", "dwgconv.exe": "dwgconv",
                   "dwgconv": "dwgconv", "CutFlow.exe": "janela", "electron.exe": "janela", "x.exe": "outros"}
         for nome, esperado in grupos.items():
@@ -288,7 +288,7 @@ class Gargalos(unittest.TestCase):
         self.assertEqual(self.um("memoria", memoria_servidor=reta(4, 200 * MIB, 60 * MIB)), {
             "titulo": "Memória do servidor crescendo", "medida": "+60 MB por dia",
             "texto": "A memória usada pelo server.py sobe de forma contínua há 72 horas.",
-            "sugestao": "Reiniciar o CutFlow libera a memória; vale acompanhar até achar a causa.", "nivel": "atencao",
+            "sugestao": "Reiniciar o Piu Core libera a memória; vale acompanhar até achar a causa.", "nivel": "atencao",
             "impacto": 60})
         self.assertEqual(self.um("disco", disco=reta(10, 35 * GB, GB)), {
             "titulo": "Disco enchendo", "medida": "chega a 90% em cerca de 45 dias",
@@ -333,7 +333,7 @@ class Capacidade(unittest.TestCase):
             {"id": "memoria", "nome": "Memória no horário de pico", "pct": 60.0, "marca": 50.0, "valor": "pico 60% · agora 50%",
              "texto": "O pico sobe 1,0 ponto por dia (últimos 10 dias). Chega em 90% em cerca de 30 dias."},
             {"id": "encaixes", "nome": "Encaixes ao mesmo tempo", "pct": 50.0, "marca": None, "valor": "1 rodando · 0 na fila",
-             "texto": "O CutFlow roda até 2 encaixes ao mesmo tempo e guarda 6 na fila."},
+             "texto": "O Piu Core roda até 2 encaixes ao mesmo tempo e guarda 6 na fila."},
             {"id": "usuarios", "nome": "Telas ao mesmo tempo", "pct": None, "marca": None, "valor": "4 agora · pico 8 hoje",
              "texto": "Sem base para estimar o teto."}]})
 

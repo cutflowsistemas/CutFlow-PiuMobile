@@ -474,7 +474,8 @@ class HostedUsuariosTests(unittest.TestCase):
         eu = json.loads(self.req("GET", "/api/eu", ck)[2])
         self.assertEqual((eu["papel"], eu["usuario"], eu["modulos"]), ("completo", "gustavo", ["demandas"]))
         self.assertEqual(self.req("GET", "/", ck)[0], 200)
-        self.assertEqual(self.req("GET", "/app.js", ck)[0], 200)
+        for estatico in ("/app.js", "/geomopt.js", "/geomopt.worker.js", "/piu-montserrat.woff"):   # o que a página precisa (ROTAS_BASE)
+            self.assertEqual(self.req("GET", estatico, ck)[0], 200, estatico)
         for path in ("/api/store", "/api/project/x", "/api/product/x", "/api/plan/x"):
             self.assertEqual(self.req("GET", path, ck)[0], 403, path)
         self.assertEqual(self.post("/api/nest/start", {}, ck)[0], 403)

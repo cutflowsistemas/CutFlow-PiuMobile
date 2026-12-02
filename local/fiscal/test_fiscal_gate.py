@@ -1,5 +1,5 @@
 """Fiscal pelo servidor (módulo local): liga só com NEST_LOCAL=1, serve só os arquivos da tela, exige sessão pela rede,
-vale o acesso por usuário do CutFlow mais o vínculo do módulo, e recusa o aparelho do chão de fábrica.
+vale o acesso por usuário do Piu Core mais o vínculo do módulo, e recusa o aparelho do chão de fábrica.
 
 Usa o server.py e o api.py reais, com os dados num diretório temporário (NEST_DATA).
 """
@@ -92,7 +92,7 @@ class FiscalGateTests(unittest.TestCase):
         return st, json.loads(raw)["data"] if st == 200 else raw.decode("utf-8")
 
     def sessao(self, login, **kw):
-        """Cabeçalhos de quem entrou pelo domínio com um usuário do CutFlow criado agora."""
+        """Cabeçalhos de quem entrou pelo domínio com um usuário do Piu Core criado agora."""
         _remoto.usuario(login, **kw)
         token, estado = server.login_usuario(IP, login, _remoto.SENHA)
         self.assertTrue(token, estado)

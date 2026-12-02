@@ -119,7 +119,7 @@ class Portao(Base):
     def test_pagina_info_e_so_o_static(self):
         meu = next(m for m in json.loads(self.req("GET", "/api/modules")[1])["local"] if m["name"] == "monitoramento")
         self.assertEqual(meu["page"], ["/local/monitoramento/monitoramento.css", "/local/monitoramento/monitoramento.js"])
-        self.assertEqual(meu["info"], {"nome": "Monitoramento", "descricao": "Saúde da máquina e do CutFlow em tempo real",
+        self.assertEqual(meu["info"], {"nome": "Monitoramento", "descricao": "Saúde da máquina e do Piu Core em tempo real",
                                        "icone": "i-monitoramento"})
         for nome in ESTATICOS:
             self.assertEqual(self.req("GET", "/local/monitoramento/" + nome)[0], 200, nome)

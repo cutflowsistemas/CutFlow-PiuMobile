@@ -23,6 +23,10 @@ html:root[data-tema="esmeralda"]{--cf-bg:#06140f;--cf-bg2:#091c16;--cf-sf:#0b221
 html:root[data-tema="claro"]{--cf-bg:#f5f6f8;--cf-bg2:#ffffff;--cf-sf:#ffffff;--cf-sf2:#eceff4;--cf-sf3:#e2e6ed;--cf-ln:#d9dee6;--cf-ln2:#c3cad5;--cf-tx:#111827;--cf-mu:#555b66;--cf-ac:#4f46e5;--cf-alt:#3c38ac;--cf-on:#ffffff;--cf-ok:#047857;--cf-warn:#a14d07;--cf-bad:#be123c;
   --cf-shade:#0f172a;--cf-shp:rgba(15,23,42,.28);--shadow:0 1px 0 rgba(15,23,42,.04),0 12px 32px -18px rgba(15,23,42,.35);color-scheme:light}
 
+/* Piu Core (identidade Piu Mobile): claro, preto e cinzas, cantos retos; ok, atenção e erro são os do manual */
+html:root[data-tema="piucore"]{--cf-bg:#ebebeb;--cf-bg2:#ffffff;--cf-sf:#ffffff;--cf-sf2:#ebebeb;--cf-sf3:#dad9d9;--cf-ln:#dad9d9;--cf-ln2:#a5a099;--cf-tx:#000000;--cf-mu:#58585b;--cf-ac:#000000;--cf-alt:#58585b;--cf-on:#ffffff;--cf-ok:#2f6b4f;--cf-warn:#9a6a12;--cf-bad:#a33a2f;
+  --cf-shade:#000000;--cf-shp:rgba(0,0,0,.28);--shadow:0 1px 0 rgba(0,0,0,.04),0 12px 32px -18px rgba(0,0,0,.35);color-scheme:light}
+
 /* ---------- tokens originais apontados para o CutFlow ---------- */
 html:root{
   --jabuticaba:var(--cf-bg2);
@@ -53,7 +57,8 @@ html:root{
 /* ---------- menu do módulo ---------- */
 html:root .side{background:var(--cf-bg2);color:var(--cf-mu);box-shadow:inset -1px 0 0 var(--cf-ln)}
 html:root .brand-mark{background:none}
-html:root .brand-mark svg{width:34px;height:34px;display:block}
+html:root .brand-mark{width:44px;margin-right:8px}
+html:root .brand-mark svg{width:44px;height:26px;display:block}
 html:root .brand b{color:var(--cf-tx);letter-spacing:-.035em;white-space:nowrap}
 html:root .brand b em{font-style:normal;color:var(--cf-ac)}
 html:root .nav-btn:hover{background:var(--cf-sf);color:var(--cf-tx)}

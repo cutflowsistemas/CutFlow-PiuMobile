@@ -1413,7 +1413,7 @@ class RecuperacaoTests(Base):
 
 
 class TravaTests(Base):
-    """Ler XML e SPED é lento: fica fora do store.LOCK, que o CutFlow inteiro usa para gravar."""
+    """Ler XML e SPED é lento: fica fora do store.LOCK, que o Piu Core inteiro usa para gravar."""
 
     def setUp(self):
         super().setUp()

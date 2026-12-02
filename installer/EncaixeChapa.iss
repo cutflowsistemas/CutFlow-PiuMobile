@@ -7,7 +7,7 @@
 ; EULA.txt: pagina "Contrato de licenca" com aceite obrigatorio. Na instalacao silenciosa (/SILENT, /VERYSILENT)
 ; o Inno aceita sozinho: quem distribui assim precisa ter o aceite do cliente por outro meio.
 
-#define AppName "CutFlow"
+#define AppName "Piu Core"
 #ifndef AppVersion
   #define AppVersion "2.0.0"
 #endif
@@ -107,7 +107,7 @@ var
 begin
   Lista := TStringList.Create;
   try
-    if GetOpenFileNameMulti('Módulos CutFlow', Lista, ExpandConstant('{src}'), 'Módulo CutFlow (*.cfmod)|*.cfmod', 'cfmod') then
+    if GetOpenFileNameMulti('Módulos Piu Core', Lista, ExpandConstant('{src}'), 'Módulo Piu Core (*.cfmod)|*.cfmod', 'cfmod') then
       for I := 0 to Lista.Count - 1 do
         AddModulo(Lista[I]);
   finally
@@ -126,7 +126,7 @@ var
   F: String;
 begin
   F := Licenca.Text;
-  if GetOpenFileName('Licença CutFlow', F, ExpandConstant('{src}'), 'Licença CutFlow (*.cflic)|*.cflic', 'cflic') then
+  if GetOpenFileName('Licença Piu Core', F, ExpandConstant('{src}'), 'Licença Piu Core (*.cflic)|*.cflic', 'cflic') then
     Licenca.Text := F;
 end;
 

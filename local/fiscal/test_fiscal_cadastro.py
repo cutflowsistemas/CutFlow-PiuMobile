@@ -28,7 +28,7 @@ SEM_ACESSO = "Seu perfil não tem acesso a esta área."
 SO_ADMIN = "Só administradores do escritório podem fazer isso."
 DIGITE = "Digite APAGAR para confirmar."
 SEM_CLIENTE = "Cliente não encontrado."
-NO_CUTFLOW = "Nome, usuário e senha são alterados no módulo Usuários do CutFlow."
+NO_CUTFLOW = "Nome, usuário e senha são alterados no módulo Usuários do Piu Core."
 DONO = "Só o dono do escritório altera a própria conta."
 PROPRIA = "Você não pode desativar nem mudar o papel da própria conta."
 DONO_FIXO = "A conta do dono do escritório não pode ser desativada nem mudar de papel."
@@ -813,7 +813,7 @@ class AvisosTests(Base):
 # ---------------------------------------------------------------------------------------------------- Gestão: equipe
 
 class Equipe(Base):
-    """chefe: administrador do CutFlow; fabio: administrador no Fiscal; ana: analista (só lê a Gestão);
+    """chefe: administrador do Piu Core; fabio: administrador no Fiscal; ana: analista (só lê a Gestão);
     bruno: sem vínculo; tablet: aparelho do chão."""
 
     def setUp(self):
@@ -1024,7 +1024,7 @@ class UsuariosTests(Equipe):
                              PROPRIA if ctx["usuario"] else DONO_FIXO)
             r = self.mudar(self.chefe, {"active": True, "profileId": self.perfil}, ctx)
             self.assertEqual((r["role"], r["active"], r["profileId"]), ("OWNER", True, None))
-        self.assertIsNone(self.vinculo(self.chefe))   # nada gravado: rebaixado no CutFlow, não herda nada daqui
+        self.assertIsNone(self.vinculo(self.chefe))   # nada gravado: rebaixado no Piu Core, não herda nada daqui
 
     def test_vinculo_de_dono(self):
         self.vincular("bruno", role="OWNER", active=False)

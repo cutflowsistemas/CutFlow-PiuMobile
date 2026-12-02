@@ -3,10 +3,10 @@ animações são os do mockup aprovado; só a chamada de login (autenticar) fala
 O CSP não deixa script inline: o JS sai em /login.js."""
 
 CSS = r''':root{
-  --bg:#0b0f14; --surface:#101720; --sheet:#1b2633; --tx:#f1f5f9; --mu:#9aa9ba; --rule:#283444;
-  --ac:#38bdf8; --alt:#6366f1; --ok:#34d399; --warn:#fbbf24; --bad:#fb7185;
-  --f-disp:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
-  --f-body:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --bg:#000000; --surface:#0c0c0d; --sheet:#1f1f21; --tx:#ffffff; --mu:#b9b8b5; --rule:#2e2e30;
+  --ac:#ffffff; --alt:#a5a099; --ok:#6fbf98; --warn:#e0b04f; --bad:#e8827a;
+  --f-disp:"Montserrat","Segoe UI",system-ui,sans-serif;
+  --f-body:"Montserrat","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
   --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.34,1.56,.64,1);
 }
@@ -15,21 +15,21 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 var(--f-body);overflow:hidden;-webkit-font-smoothing:antialiased}
 button,input{font:inherit;color:inherit}
 
-@font-face{font-family:"Bricolage Grotesque";src:url("/login-fonte.woff2") format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Montserrat";src:url("/piu-montserrat.woff") format("woff");font-weight:100 900;font-display:swap}
 /* ---------- fundo vivo ---------- */
 .bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
 .bg .quilt{position:absolute;inset:-200px;opacity:.5;
   background-image:
-    repeating-linear-gradient(45deg,transparent 0 47px,rgba(241,245,249,.035) 47px 48px),
-    repeating-linear-gradient(-45deg,transparent 0 47px,rgba(241,245,249,.035) 47px 48px);
+    repeating-linear-gradient(45deg,transparent 0 47px,rgba(255,255,255,.035) 47px 48px),
+    repeating-linear-gradient(-45deg,transparent 0 47px,rgba(255,255,255,.035) 47px 48px);
   animation:drift 40s linear infinite}
 @keyframes drift{to{transform:translate(68px,68px)}}
 .bg .glow{position:absolute;width:720px;height:720px;border-radius:50%;left:var(--mx,50%);top:var(--my,45%);
-  transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(56,189,248,.16),rgba(99,102,241,.07) 40%,transparent 68%);
+  transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(255,255,255,.16),rgba(165,160,153,.07) 40%,transparent 68%);
   transition:left .9s var(--ease),top .9s var(--ease)}
 .bg .orb{position:absolute;border-radius:50%;filter:blur(60px);opacity:.35}
-.bg .orb.o1{width:420px;height:420px;background:#0369a1;left:-120px;bottom:-140px;animation:float 14s ease-in-out infinite}
-.bg .orb.o2{width:360px;height:360px;background:#4f46e5;right:-100px;top:-120px;animation:float 17s ease-in-out infinite reverse}
+.bg .orb.o1{width:420px;height:420px;background:#58585b;left:-120px;bottom:-140px;animation:float 14s ease-in-out infinite}
+.bg .orb.o2{width:360px;height:360px;background:#58585b;right:-100px;top:-120px;animation:float 17s ease-in-out infinite reverse}
 @keyframes float{50%{transform:translate(40px,-30px) scale(1.08)}}
 .dia{position:absolute;width:10px;height:10px;border:1.5px solid var(--ac);transform:rotate(45deg);opacity:0;animation:rise linear infinite}
 @keyframes rise{0%{opacity:0;transform:translateY(0) rotate(45deg)}12%{opacity:.5}100%{opacity:0;transform:translateY(-110vh) rotate(405deg)}}
@@ -41,12 +41,12 @@ button,input{font:inherit;color:inherit}
 /* ---------- painel de login ---------- */
 .panel{display:flex;align-items:center;justify-content:center;padding:32px 24px;overflow-y:auto}
 .card{position:relative;width:100%;max-width:420px;margin:0 auto;padding:44px 38px 32px;border-radius:24px;
-  background:linear-gradient(180deg,rgba(16,23,32,.88),rgba(13,19,27,.92));border:1px solid var(--rule);
+  background:linear-gradient(180deg,rgba(12,12,13,.88),rgba(8,8,8,.92));border:1px solid var(--rule);
   box-shadow:0 40px 100px -40px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.04);
   backdrop-filter:blur(14px);opacity:0;transform:translateY(24px) scale(.98);animation:cardIn .9s var(--ease) .1s forwards}
 @keyframes cardIn{to{opacity:1;transform:none}}
 .card::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;
-  background:conic-gradient(from var(--ang,0deg),transparent 0 70%,rgba(56,189,248,.8) 80%,rgba(99,102,241,.6) 88%,transparent 95%);
+  background:conic-gradient(from var(--ang,0deg),transparent 0 70%,rgba(255,255,255,.8) 80%,rgba(165,160,153,.6) 88%,transparent 95%);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
   animation:spin 6s linear infinite}
 @property --ang{syntax:"<angle>";inherits:false;initial-value:0deg}
@@ -55,20 +55,10 @@ button,input{font:inherit;color:inherit}
 .card.ready.shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97)}
 @keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-8px)}40%,60%{transform:translateX(8px)}}
 
-.brand{display:flex;align-items:center;gap:14px;margin-bottom:30px}
-.logo{width:58px;height:58px;flex:none;overflow:visible}
-.logo .t{fill:var(--sheet);transform-origin:24px 24px;transform:scale(0) rotate(-45deg);animation:pop .8s var(--spring) .3s forwards}
-.logo .l{fill:none;stroke:var(--tx);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:120;stroke-dashoffset:120;animation:draw 1.1s var(--ease) .75s forwards}
-.logo .d{fill:var(--tx);transform-box:fill-box;transform-origin:center;transform:scale(0);animation:pop .45s var(--spring) forwards}
-.logo .a{fill:var(--ac);transform:translate(14px,-14px);opacity:0;animation:land .8s var(--spring) 1.9s forwards}
-.logo.pulse .a{animation:land .8s var(--spring) forwards,glowA 1.2s ease-in-out infinite}
-@keyframes pop{to{transform:none}}
-@keyframes draw{to{stroke-dashoffset:0}}
-@keyframes land{to{transform:none;opacity:1}}
-@keyframes glowA{50%{filter:drop-shadow(0 0 6px #38bdf8)}}
-.wm{font:800 34px/1 var(--f-disp);letter-spacing:-.045em;display:flex}
-.wm span{display:inline-block;opacity:0;transform:translateY(14px);animation:up .6s var(--spring) forwards}
-.wm span.f{color:var(--ac)}
+.brand{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-bottom:30px}
+.logo{width:min(240px,64vw);height:auto;flex:none;overflow:visible;color:var(--tx);opacity:0;animation:up .8s var(--ease) .3s forwards}
+.logo.pulse{animation:up .8s var(--ease) .3s forwards,glowA 1.2s ease-in-out infinite}
+@keyframes glowA{50%{filter:drop-shadow(0 0 6px #ffffff)}}
 @keyframes up{to{opacity:1;transform:none}}
 .brand small{display:block;font:500 11px/1 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mu);margin-top:7px;opacity:0;animation:up .6s var(--ease) 1.4s forwards}
 
@@ -77,20 +67,20 @@ button,input{font:inherit;color:inherit}
 .rv{opacity:0;transform:translateY(12px);animation:up .7s var(--ease) forwards}
 
 .field{position:relative;margin-bottom:16px}
-.field input{width:100%;height:56px;padding:22px 46px 6px 46px;border-radius:14px;border:1px solid var(--rule);background:rgba(11,15,20,.7);outline:none;font-size:15px;
+.field input{width:100%;height:56px;padding:22px 46px 6px 46px;border-radius:14px;border:1px solid var(--rule);background:rgba(0,0,0,.7);outline:none;font-size:15px;
   transition:border-color .25s,box-shadow .25s,background .25s}
-.field input:hover{border-color:#36465a}
-.field input:focus{border-color:var(--ac);box-shadow:0 0 0 4px rgba(56,189,248,.14);background:rgba(11,15,20,.95)}
+.field input:hover{border-color:#3a3a3d}
+.field input:focus{border-color:var(--ac);box-shadow:0 0 0 4px rgba(255,255,255,.14);background:rgba(0,0,0,.95)}
 .field label{position:absolute;left:46px;top:18px;color:var(--mu);pointer-events:none;transition:all .25s var(--ease);font-size:15px}
 .field input:focus + label,.field input:not(:placeholder-shown) + label{top:9px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-family:var(--f-mono);color:var(--ac)}
 .field .ic{position:absolute;left:15px;top:17px;width:22px;height:22px;stroke:var(--mu);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:stroke .25s,transform .35s var(--spring)}
 .field input:focus ~ .ic{stroke:var(--ac);transform:scale(1.12)}
 .field .line{position:absolute;left:14px;right:14px;bottom:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--alt),var(--ac));transform:scaleX(0);transition:transform .45s var(--ease)}
 .field input:focus ~ .line{transform:scaleX(1)}
-.field.err input{border-color:var(--bad);box-shadow:0 0 0 4px rgba(251,113,133,.12)}
+.field.err input{border-color:var(--bad);box-shadow:0 0 0 4px rgba(232,130,122,.12)}
 .field.err .ic{stroke:var(--bad)}
 .eye{position:absolute;right:8px;top:8px;width:40px;height:40px;border:0;background:transparent;border-radius:10px;cursor:pointer;display:grid;place-items:center;color:var(--mu);transition:background .2s,color .2s}
-.eye:hover{background:rgba(241,245,249,.06);color:var(--tx)}
+.eye:hover{background:rgba(255,255,255,.06);color:var(--tx)}
 .eye svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .eye .slash{stroke-dasharray:24;stroke-dashoffset:0;transition:stroke-dashoffset .35s var(--ease)}
 .eye.on .slash{stroke-dashoffset:24}
@@ -101,19 +91,19 @@ button,input{font:inherit;color:inherit}
 .check{display:flex;align-items:center;gap:10px;cursor:pointer;color:var(--mu);user-select:none}
 .check input{position:absolute;opacity:0;pointer-events:none}
 .check .sm{display:none}
-.check .box{width:20px;height:20px;border-radius:6px;border:1.5px solid #3a4a5e;display:grid;place-items:center;transition:all .25s var(--ease)}
-.check .box svg{width:12px;height:12px;fill:none;stroke:#04121c;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;transition:stroke-dashoffset .3s var(--ease) .05s}
+.check .box{width:20px;height:20px;border-radius:6px;border:1.5px solid #3a3a3d;display:grid;place-items:center;transition:all .25s var(--ease)}
+.check .box svg{width:12px;height:12px;fill:none;stroke:#000000;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;transition:stroke-dashoffset .3s var(--ease) .05s}
 .check input:checked + .box{background:var(--ac);border-color:var(--ac);transform:rotate(-8deg) scale(1.05)}
 .check input:checked + .box svg{stroke-dashoffset:0}
-.check input:focus-visible + .box{box-shadow:0 0 0 4px rgba(56,189,248,.25)}
+.check input:focus-visible + .box{box-shadow:0 0 0 4px rgba(255,255,255,.25)}
 .link{color:var(--ac);text-decoration:none;background:none;border:0;padding:0;cursor:pointer;position:relative}
 .link::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:1px;background:currentColor;transform:scaleX(0);transform-origin:right;transition:transform .3s var(--ease)}
 .link:hover::after{transform:scaleX(1);transform-origin:left}
 
 .btn{position:relative;width:100%;height:54px;border:0;border-radius:14px;cursor:pointer;overflow:hidden;
-  background:var(--ac);color:#04121c;font:700 16px var(--f-disp);letter-spacing:-.01em;
-  box-shadow:0 12px 30px -10px rgba(56,189,248,.6);transition:transform .2s var(--ease),box-shadow .3s,filter .2s}
-.btn:hover{transform:translateY(-2px);box-shadow:0 18px 38px -12px rgba(56,189,248,.75)}
+  background:var(--ac);color:#000000;font:700 16px var(--f-disp);letter-spacing:-.01em;
+  box-shadow:0 12px 30px -10px rgba(255,255,255,.6);transition:transform .2s var(--ease),box-shadow .3s,filter .2s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 18px 38px -12px rgba(255,255,255,.75)}
 .btn:active{transform:translateY(0) scale(.985)}
 .btn:focus-visible{outline:2px solid var(--tx);outline-offset:3px}
 .btn::before{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-20deg);animation:sheen 3.6s ease-in-out 2.4s infinite}
@@ -124,7 +114,7 @@ button,input{font:inherit;color:inherit}
 .btn .load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;opacity:0;transform:translateY(20px);transition:all .35s var(--ease);font:500 13px var(--f-mono);letter-spacing:.04em}
 .btn .load .saw{width:22px;height:22px;animation:rot .9s linear infinite}
 @keyframes rot{to{transform:rotate(360deg)}}
-.btn .prog{position:absolute;left:0;bottom:0;height:3px;width:0;background:#04121c;opacity:.35}
+.btn .prog{position:absolute;left:0;bottom:0;height:3px;width:0;background:#000000;opacity:.35}
 .btn.loading{pointer-events:none}
 .btn.loading .lbl{opacity:0;transform:translateY(-20px)}
 .btn.loading .load{opacity:1;transform:none}
@@ -135,7 +125,7 @@ button,input{font:inherit;color:inherit}
 
 .msg{display:flex;gap:10px;align-items:flex-start;padding:0 14px;border-radius:12px;font-size:13.5px;max-height:0;opacity:0;overflow:hidden;transition:all .4s var(--ease)}
 .msg.show{max-height:90px;opacity:1;padding:12px 14px;margin-bottom:16px}
-.msg.bad{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.3);color:#fecdd3}
+.msg.bad{background:rgba(232,130,122,.1);border:1px solid rgba(232,130,122,.3);color:#fecdd3}
 .msg svg{flex:none;width:18px;height:18px;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 
 .foot{display:flex;justify-content:space-between;align-items:center;margin-top:24px;padding-top:18px;border-top:1px solid var(--rule);font:12px var(--f-mono);color:var(--mu)}
@@ -143,12 +133,12 @@ button,input{font:inherit;color:inherit}
 .status i{width:8px;height:8px;border-radius:50%;background:var(--ok);position:relative}
 .status i::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--ok);animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
 @keyframes ping{75%,100%{transform:scale(2.6);opacity:0}}
-.demo{margin-top:14px;text-align:center;font:12px var(--f-mono);color:#6b7c90}
+.demo{margin-top:14px;text-align:center;font:12px var(--f-mono);color:#8a8a8a}
 .demo b{color:var(--mu);font-weight:500}
 
 /* sucesso */
 .okview{position:absolute;inset:0;border-radius:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:34px;text-align:center;
-  background:linear-gradient(180deg,#101720,#0d131b);opacity:0;pointer-events:none;transition:opacity .5s var(--ease)}
+  background:linear-gradient(180deg,#0c0c0d,#080808);opacity:0;pointer-events:none;transition:opacity .5s var(--ease)}
 .card.done .okview{opacity:1;pointer-events:auto}
 .okview svg{width:96px;height:96px}
 .okview .ring{fill:none;stroke:var(--ok);stroke-width:3;stroke-dasharray:290;stroke-dashoffset:290}
@@ -184,8 +174,7 @@ button,input{font:inherit;color:inherit}
   .check .sm{display:inline}
   .card{padding:26px 20px 20px;border-radius:20px}
   .brand{margin-bottom:22px;gap:12px}
-  .logo{width:48px;height:48px}
-  .wm{font-size:28px}
+  .logo{width:180px}
   .brand small{font-size:10px;letter-spacing:.08em}
   .card h1{font-size:21px}
   .card .sub{margin-bottom:20px;font-size:14px}
@@ -204,7 +193,6 @@ button,input{font:inherit;color:inherit}
 /* celular muito estreito */
 @media (max-width:360px){
   .card{padding:22px 16px 18px}
-  .wm{font-size:25px}
   .brand small{display:none}
 }
 /* celular deitado / tela baixa: só o formulário */
@@ -234,20 +222,8 @@ BODY = r'''
   <main class="panel">
     <div class="card" id="card">
       <div class="brand">
-        <svg class="logo" id="logo" viewBox="0 0 48 48" role="img" aria-label="CutFlow">
-          <rect class="t" width="48" height="48" rx="12"/>
-          <path class="a" d="M32 16 40 24 32 32 24 24Z"/>
-          <path class="l" d="M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32"/>
-          <g>
-            <circle class="d" cx="24" cy="24" r="2.4" style="animation-delay:1.35s"/>
-            <circle class="d" cx="16" cy="16" r="2.4" style="animation-delay:1.45s"/>
-            <circle class="d" cx="32" cy="16" r="2.4" style="animation-delay:1.55s"/>
-            <circle class="d" cx="32" cy="32" r="2.4" style="animation-delay:1.65s"/>
-            <circle class="d" cx="16" cy="32" r="2.4" style="animation-delay:1.75s"/>
-          </g>
-        </svg>
+        <svg class="logo" id="logo" viewBox="243 137 1976 592" role="img" aria-label="Piu Core"><path fill="currentColor" d="M919.0 256.0 919.0 560.5 920.0 561.0 920.0 572.5 921.0 573.0 922.0 585.5 926.0 601.5 935.0 625.5 944.0 642.5 963.0 668.5 986.0 690.5 1010.0 706.5 1026.0 714.5 1045.0 721.5 1061.0 725.5 1081.5 727.5 1082.0 728.5 1119.5 727.5 1140.5 723.5 1156.5 718.5 1184.5 705.5 1212.5 685.5 1230.5 667.5 1230.5 666.0 1241.5 653.5 1249.5 639.0 1251.5 637.5 1261.5 616.5 1267.5 598.5 1271.5 580.5 1272.5 563.0 1273.5 562.5 1273.5 256.0 1168.0 256.0 1168.0 540.5 1167.0 541.0 1167.0 551.5 1164.0 563.5 1159.0 574.5 1153.0 583.5 1141.5 595.0 1122.5 606.0 1106.5 610.0 1083.0 609.0 1070.0 605.0 1059.0 599.0 1049.5 590.0 1048.0 590.0 1047.5 588.0 1041.5 582.5 1032.5 566.5 1028.5 553.5 1028.5 547.0 1027.5 546.5 1027.5 256.0ZM243.0 256.0 243.0 363.5 557.5 363.5 573.5 367.5 592.5 378.5 603.0 389.0 610.0 399.0 615.0 410.0 618.0 422.0 618.0 444.5 616.0 453.5 610.0 467.5 604.0 476.5 592.5 488.0 578.5 497.0 563.5 502.0 558.0 502.0 557.5 503.0 243.0 503.0 243.0 723.5 244.0 724.5 259.5 724.5 260.0 609.5 564.5 609.5 565.0 608.5 579.5 607.5 600.5 602.5 619.5 595.5 635.5 587.5 652.5 576.5 667.0 563.5 668.5 563.5 679.5 552.5 700.5 524.5 715.5 493.5 723.5 463.5 724.5 449.0 725.5 448.5 725.5 417.0 724.5 416.5 724.5 408.0 720.5 388.0 711.5 362.0 703.5 346.0 686.5 321.0 660.5 295.0 635.5 278.0 612.5 267.0 597.5 262.0 565.5 256.0ZM826.5 255.0 825.5 256.0 809.0 256.0 809.0 724.5 830.5 724.5 830.5 256.0ZM1085.0 137.0 1085.0 254.5 1106.5 254.5 1107.5 137.0Z"/><path fill="none" stroke="currentColor" stroke-width="15" d="M1726.95 419.39A54.5 51.75 0 1 0 1726.95 483.11M1813.5 451.25A54.5 51.75 0 1 0 1922.5 451.25A54.5 51.75 0 1 0 1813.5 451.25ZM1997.5 392V510.5M1990 399.5H2042.5A27.75 27.75 0 0 1 2042.5 455H1990M2030 455L2072.5 510.5M2145 392V510.5M2137.5 399.5H2215M2137.5 451.25H2205M2137.5 503H2215"/></svg>
         <div>
-          <div class="wm" id="wm" aria-label="CutFlow"></div>
           <small>Encaixe e corte para estofados</small>
         </div>
       </div>
@@ -287,7 +263,7 @@ BODY = r'''
         <button class="btn rv" id="btn" type="submit" style="animation-delay:1.05s">
           <span class="lbl">Entrar <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
           <span class="load">
-            <svg class="saw" viewBox="0 0 24 24"><path fill="#04121c" d="M12 2l1.6 3.2 3.5-.9.4 3.6 3.4 1.3-1.6 3.2 2.1 2.9-3.2 1.7.2 3.6-3.6-.3-1.4 3.4L12 20.6l-2.9 2.1-1.4-3.4-3.6.3.2-3.6-3.2-1.7 2.1-2.9L1.6 8.2 5 6.9l.4-3.6 3.5.9z"/><circle cx="12" cy="12" r="3" fill="#38bdf8"/></svg>
+            <svg class="saw" viewBox="0 0 24 24"><path fill="#000000" d="M12 2l1.6 3.2 3.5-.9.4 3.6 3.4 1.3-1.6 3.2 2.1 2.9-3.2 1.7.2 3.6-3.6-.3-1.4 3.4L12 20.6l-2.9 2.1-1.4-3.4-3.6.3.2-3.6-3.2-1.7 2.1-2.9L1.6 8.2 5 6.9l.4-3.6 3.5.9z"/><circle cx="12" cy="12" r="3" fill="#ffffff"/></svg>
             <span id="loadTx">Conferindo acesso…</span>
           </span>
           <span class="prog"></span>
@@ -322,21 +298,13 @@ function aoEntrar(){ setTimeout(()=>location.replace('/'), 2400); }
 const $ = s => document.querySelector(s);
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ---------- wordmark letra a letra ---------- */
-'CutFlow'.split('').forEach((ch,i)=>{
-  const s=document.createElement('span'); s.textContent=ch;
-  if(i>=3) s.className='f';
-  s.style.animationDelay=(1.0+i*.06)+'s';
-  $('#wm').appendChild(s);
-});
-
 /* ---------- losangos subindo ---------- */
 for(let i=0;i<18;i++){
   const d=document.createElement('span'); d.className='dia';
   const sz=6+Math.random()*10;
   Object.assign(d.style,{left:Math.random()*100+'vw',top:'100vh',width:sz+'px',height:sz+'px',
     animationDuration:(14+Math.random()*16)+'s',animationDelay:(-Math.random()*25)+'s',
-    borderColor:Math.random()<.3?'#6366f1':'#38bdf8'});
+    borderColor:Math.random()<.3?'#a5a099':'#ffffff'});
   $('#dias').appendChild(d);
 }
 
@@ -414,5 +382,5 @@ if(podeFocar) setTimeout(()=>(lembrado?pass:user).focus(),1300);
 
 PAGE = ('<!DOCTYPE html>\n<html lang="pt-BR"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
-        '<meta name="theme-color" content="#0b0f14"><title>CutFlow \u00b7 Entrar</title><style>' + CSS + '</style></head><body>\n'
+        '<meta name="theme-color" content="#000000"><title>Piu Core \u00b7 Entrar</title><style>' + CSS + '</style></head><body>\n'
         + BODY + '\n<script src="/login.js"></script></body></html>\n')

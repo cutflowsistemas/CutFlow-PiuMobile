@@ -1,5 +1,5 @@
 /**
- * O que o módulo usa do app do CutFlow (app.js). São funções e objetos globais de um script clássico,
+ * O que o módulo usa do app do Piu Core (app.js). São funções e objetos globais de um script clássico,
  * então só são lidos na hora do uso.
  */
 export interface TelaModulo {

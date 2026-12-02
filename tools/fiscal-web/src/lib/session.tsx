@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ClientDTO, UserDTO } from '@nay/shared';
 import { api, ApiError } from './api';
 
-/** Quem entrou é o usuário do CutFlow; o login e a saída são do CutFlow. */
+/** Quem entrou é o usuário do Piu Core; o login e a saída são do Piu Core. */
 interface Session {
   user: UserDTO | null;
   loading: boolean;

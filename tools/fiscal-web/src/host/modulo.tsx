@@ -1,7 +1,7 @@
 /**
- * Liga o Fiscal ao CutFlow como os outros módulos: cria o ícone, o botão da barra e a tela, e registra
+ * Liga o Fiscal ao Piu Core como os outros módulos: cria o ícone, o botão da barra e a tela, e registra
  * NestLocal.views.fiscal = {open, rev, refresh}. O app React só é montado na primeira abertura, dentro
- * de um Shadow DOM, para o CSS do Fiscal e o do CutFlow não se misturarem.
+ * de um Shadow DOM, para o CSS do Fiscal e o do Piu Core não se misturarem.
  */
 import { createRoot } from 'react-dom/client';
 import { QueryClient } from '@tanstack/react-query';
@@ -57,7 +57,7 @@ function criarQuadro(principal: HTMLElement) {
   return quadro;
 }
 
-/** Como no mockup, a barra do CutFlow fica recolhida ao lado do menu do Fiscal; ao sair, volta como estava. */
+/** Como no mockup, a barra do Piu Core fica recolhida ao lado do menu do Fiscal; ao sair, volta como estava. */
 function criarRecolhedor() {
   let guardado: { larga: boolean } | null = null;
   const rotulo = (texto: string) => {
@@ -89,7 +89,7 @@ function criarRecolhedor() {
   };
 }
 
-/** Atalhos do app do CutFlow não podem agir sobre o que se digita aqui dentro (de fora, o alvo parece o quadro). */
+/** Atalhos do app do Piu Core não podem agir sobre o que se digita aqui dentro (de fora, o alvo parece o quadro). */
 function guardarTeclas(quadro: HTMLElement) {
   quadro.addEventListener('keydown', (e) => {
     const alvo = e.composedPath()[0] as HTMLElement;
@@ -100,7 +100,7 @@ function guardarTeclas(quadro: HTMLElement) {
 }
 
 export type ModuloFiscal = TelaModulo & {
-  /** desfaz ouvintes e desmonta o app (a página do CutFlow nunca chama; os testes sim) */
+  /** desfaz ouvintes e desmonta o app (a página do Piu Core nunca chama; os testes sim) */
   remover: () => void;
 };
 
@@ -156,7 +156,7 @@ export function instalar(): ModuloFiscal | null {
   let aberta = false;
   const aoTrocarDeTela = () => {
     const agora = visivel();
-    // clicar de novo no botão faz o CutFlow tirar o destaque (painel recolhido); a tela segue aberta
+    // clicar de novo no botão faz o Piu Core tirar o destaque (painel recolhido); a tela segue aberta
     const botao = document.querySelector(`.nav[data-view="${VISTA}"]`);
     if (agora && botao && !botao.classList.contains('on')) {
       botao.classList.add('on');
@@ -175,7 +175,7 @@ export function instalar(): ModuloFiscal | null {
   desfazer.push(() => observador.disconnect());
 
   const tela: ModuloFiscal = {
-    // o CutFlow chama antes de pôr data-view: já visível aqui quer dizer clique no botão com a tela aberta
+    // o Piu Core chama antes de pôr data-view: já visível aqui quer dizer clique no botão com a tela aberta
     open: () => {
       const jaAberta = visivel();
       montar();

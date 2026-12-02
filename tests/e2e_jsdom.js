@@ -293,7 +293,7 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
     // temas de cor (Sistema › Tema): aplicar, persistir, voltar ao padrão, ignorar valor inválido; contraste de cada tema
     {const sv=w.eval('showView'),html=w.document.documentElement,grid=()=>[...w.document.querySelectorAll('#temaGrid [data-tema-id]')];
      sv('sistema');const T=w.eval('TEMAS');
-     ok(grid().length===T.length&&T.length===7&&grid().filter(b=>b.getAttribute('aria-pressed')==='true').length===1,'aba Sistema lista Padrão + 6 temas, um marcado');
+     ok(grid().length===T.length&&T.length===8&&T.some(t=>t.id==='piucore')&&grid().filter(b=>b.getAttribute('aria-pressed')==='true').length===1,'aba Sistema lista Padrão + 7 temas (com o Piu Core), um marcado');
      const pick=id=>{grid().find(b=>b.dataset.temaId===id).click()};
      pick('lima');ok(html.dataset.tema==='lima'&&w.localStorage.getItem('cf-tema')==='lima'&&grid().find(b=>b.dataset.temaId==='lima').getAttribute('aria-pressed')==='true','tema Lima aplicado e guardado');
      ok(w.document.querySelector('meta[name=theme-color]').content==='#0c0c0d','theme-color acompanha o tema');

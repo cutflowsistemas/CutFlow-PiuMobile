@@ -1,5 +1,5 @@
 /**
- * Fala com o módulo do servidor pelo api() do CutFlow, que já leva o login do CutFlow e os cabeçalhos
+ * Fala com o módulo do servidor pelo api() do Piu Core, que já leva o login do Piu Core e os cabeçalhos
  * exigidos. Não há token nem senha própria do Fiscal.
  *
  * As telas continuam escrevendo chamadas no formato do app original ('/api/notes?clientId=1', método e
@@ -36,7 +36,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const q = Object.fromEntries(url.searchParams);
   const b = init.body instanceof FormData ? await envio(init.body) : typeof init.body === 'string' ? JSON.parse(init.body) : null;
   const chamar = cutflow().api;
-  if (!chamar) throw new Error('O CutFlow não está disponível nesta página.');
+  if (!chamar) throw new Error('O Piu Core não está disponível nesta página.');
   try {
     const r = (await chamar('/api/local/fiscal/' + url.pathname.replace(/^\/api\//, ''), { m, q, b })) as { data?: unknown };
     return r.data as T;

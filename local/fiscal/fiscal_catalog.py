@@ -1,7 +1,7 @@
 """Catálogo inicial de regras do motor de auditoria (engine/catalog.ts) e as datas da Reforma (REFORMA do shared).
 
 GERADO a partir do código original; os textos são conferidos por test_fiscal_regras.py. Única troca: onde o texto
-citava o produto original, diz "CutFlow Fiscal". A base legal de cada regra está no campo legalBasis.
+citava o produto original, diz "Piu Core Fiscal". A base legal de cada regra está no campo legalBasis.
 Marcadores nos textos: {cfop} {observado} {esperado} {item} {ncm} {crt} {cst}
 """
 from __future__ import annotations
@@ -90,9 +90,9 @@ _RULES_BASE = [
         "severity": "a_verificar",
         "definition": {"conhecidos": [*MATRIZ_VENDA, *MAPA_CCLASS_POR_CFOP]},
         "description": "Ainda não há tratamento de IBS/CBS cadastrado para este CFOP, então o item não é conferido.",
-        "what": "o CFOP {cfop} não tem regra de IBS/CBS cadastrada no CutFlow Fiscal.",
+        "what": "o CFOP {cfop} não tem regra de IBS/CBS cadastrada no Piu Core Fiscal.",
         "why": "sem regra, esse ponto da nota não é conferido.",
-        "how": "confira o item manualmente e peça à equipe do CutFlow Fiscal para incluir o CFOP {cfop} nas regras.",
+        "how": "confira o item manualmente e peça à equipe do Piu Core Fiscal para incluir o CFOP {cfop} nas regras.",
         "fixTag": None,
         "legalBasis": "Matriz interna CFOP × CST × cClassTrib",
     },

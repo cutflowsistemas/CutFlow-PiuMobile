@@ -1,6 +1,6 @@
 """Gestão: usuários e perfis de acesso (controllers/team.ts).
 
-Os usuários são os do CutFlow (nome, login e senha só se mudam lá; o usuarios.json é só lido). Aqui se grava o vínculo
+Os usuários são os do Piu Core (nome, login e senha só se mudam lá; o usuarios.json é só lido). Aqui se grava o vínculo
 (UserBinding): papel, perfil e situação no Fiscal. Ler exige a tela Gestão; alterar, não ser analista (api.py).
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ import fiscal_perm
 from fiscal_clientes import tamanho, texto
 from fiscal_db import ApiError
 
-NO_CUTFLOW = "Nome, usuário e senha são alterados no módulo Usuários do CutFlow."
+NO_CUTFLOW = "Nome, usuário e senha são alterados no módulo Usuários do Piu Core."
 SEM_USUARIO = "Usuário não encontrado."
 SO_O_DONO = "Só o dono do escritório altera a própria conta."
 PROPRIA = "Você não pode desativar nem mudar o papel da própria conta."
@@ -25,12 +25,12 @@ EM_USO = "Há %d usuário(s) com este perfil. Troque o perfil deles antes de apa
 # ---------- usuários ----------
 
 def _pessoas(db) -> list:
-    """Os usuários do CutFlow que usam o Fiscal: todos menos os aparelhos do chão (que não são administradores)."""
+    """Os usuários do Piu Core que usam o Fiscal: todos menos os aparelhos do chão (que não são administradores)."""
     return [u for u in fiscal_perm.cutflow_users(db) if u["admin"] or not u["chao"]]
 
 
 def _usuario(db, u: dict) -> dict:
-    """AdminUserDTO. Administrador do CutFlow é OWNER e não depende de vínculo."""
+    """AdminUserDTO. Administrador do Piu Core é OWNER e não depende de vínculo."""
     vinculo = None if u["admin"] else u["binding"]
     v = vinculo or {"role": "OWNER" if u["admin"] else "ANALISTA", "active": 1, "profileId": None}
     perfil = fiscal_db.one(db, "SELECT name FROM Profile WHERE id = ?", (v["profileId"],))
@@ -94,7 +94,7 @@ def update_user(req) -> dict:
         if dono and (papel is not None or ativo is False):
             raise ApiError(400, DONO_FIXO)
         if u["admin"]:
-            return alvo   # administrador do CutFlow: nada se grava (deixando de ser, não herda acesso daqui)
+            return alvo   # administrador do Piu Core: nada se grava (deixando de ser, não herda acesso daqui)
         novo = papel or alvo["role"]
         dados = {}
         if ativo is not None:
@@ -115,7 +115,7 @@ def update_user(req) -> dict:
 # ---------- perfis ----------
 
 def _em_uso(db) -> dict:
-    """{perfil: quantos usuários que existem e não são administradores do CutFlow estão ligados a ele}."""
+    """{perfil: quantos usuários que existem e não são administradores do Piu Core estão ligados a ele}."""
     conta = {}
     for u in fiscal_perm.cutflow_users(db):
         if u["binding"] and not u["admin"]:

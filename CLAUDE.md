@@ -1,4 +1,4 @@
-# CutFlow (NESTING-V2)
+# Piu Core (ex-CutFlow, NESTING-V2)
 
 **Regra obrigatória de qualidade: [docs/QUALIDADE.md](docs/QUALIDADE.md).** Nenhuma tarefa está concluída sem
 os testes pertinentes criados e executados, a cobertura medida, o teste de mutação do código alterado e o

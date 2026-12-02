@@ -31,7 +31,7 @@ describe('arquivos gerados', () => {
     for (const s of SCREENS) expect(css, s.icon).toContain(`.ti-${s.icon}:before`);
   });
 
-  it('as fontes dos ícones apontam para arquivos que o CutFlow serve', () => {
+  it('as fontes dos ícones apontam para arquivos que o Piu Core serve', () => {
     const urls = [...ler(FACES_CSS).matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
     expect(urls.length).toBeGreaterThan(0);
     for (const u of urls) expect(u).toMatch(/^\/local\/fiscal\/fiscal-ti-[a-z0-9-]+\.woff2$/);
@@ -79,7 +79,7 @@ describe('CSS dentro do Shadow DOM', () => {
     }
     const familias = [...(fonte('host/pagina.css') + fonte('host/icones.css')).matchAll(/@font-face\{font-family:['"]([^'"]+)/g)].map((m) => m[1]!);
     expect(familias.length).toBeGreaterThan(2);
-    // "Inter" ou "Bricolage Grotesque" aqui trocaria a fonte do CutFlow e dos outros modulos
+    // "Inter" ou "Bricolage Grotesque" aqui trocaria a fonte do Piu Core e dos outros modulos
     for (const f of familias) expect(f).toMatch(/^(Fiscal |fiscal-)/);
   });
 

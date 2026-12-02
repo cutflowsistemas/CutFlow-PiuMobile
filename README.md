@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marca/svg/cutflow-horizontal.svg">
-  <img alt="CutFlow" src="docs/marca/svg/cutflow-horizontal-claro.svg" width="380">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/marca/svg/piu-core-horizontal.svg">
+  <img alt="Piu Core" src="docs/marca/svg/piu-core-horizontal-claro.svg" width="380">
 </picture>
 
 ### Encaixe de peças em chapa (nesting) para a estrutura de estofados
@@ -30,7 +30,7 @@ e exporte os arquivos prontos para a máquina de corte.
 
 <br>
 
-<img src="docs/img/encaixe.png" alt="Tela de encaixe do CutFlow: chapa de 1850 por 2750 mm com 17 peças encaixadas e 81,8% de aproveitamento" width="900">
+<img src="docs/img/encaixe.png" alt="Tela de encaixe do Piu Core: chapa de 1850 por 2750 mm com 17 peças encaixadas e 81,8% de aproveitamento" width="900">
 
 </div>
 
@@ -101,7 +101,7 @@ Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros apar
 
 ## 🧩 Módulos
 
-Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o CutFlow tem seis módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (os cinco primeiros também no programa instalado, com uma licença válida que os libere; o Monitoramento não vai em instalador). O núcleo funciona inteiro sem nenhum deles.
+Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o Piu Core tem seis módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (os cinco primeiros também no programa instalado, com uma licença válida que os libere; o Monitoramento não vai em instalador). O núcleo funciona inteiro sem nenhum deles.
 
 Para criar um módulo novo, siga o padrão em [docs/MODULOS.md](docs/MODULOS.md).
 
@@ -130,7 +130,7 @@ Pedidos entre setores: abrir, aceitar, pausar, comentar e concluir, com o escrit
 - Calendário de prazos (mês, semana, dia), Gantt na Cronoanálise e tempo contado só no horário de serviço (Expediente, por setor, com feriados).
 - Avisos por pessoa: som, vibração, horário de silêncio e "urgente fura".
 - Entra com o mesmo usuário de aparelho do chão que a Produção, numa aba separada.
-- Usa fonte e tema próprios, sincronizados com o tema do CutFlow.
+- Usa fonte e tema próprios, sincronizados com o tema do Piu Core.
 
 </td>
 </tr>
@@ -169,7 +169,7 @@ Importa notas fiscais (NF-e, NFC-e, CT-e e NFS-e nacional) e audita cada uma. Te
 - Envia XML, ZIP ou o arquivo SPED Fiscal; a auditoria das regras (incluindo IBS/CBS da Reforma Tributária e ISS) roda sozinha, e o SPED é cruzado com as notas importadas.
 - Diagnóstico por nota com o trecho do XML, como corrigir, a base legal, o texto para o fornecedor e o PDF para imprimir.
 - Créditos de IBS/CBS por fornecedor ou mês, painel de conformidade, exportação em CSV e Excel.
-- Usa o login do CutFlow: o computador principal e o administrador veem tudo; os demais precisam do módulo no cadastro e de um perfil dado em Fiscal › Gestão. Aparelho do chão não abre.
+- Usa o login do Piu Core: o computador principal e o administrador veem tudo; os demais precisam do módulo no cadastro e de um perfil dado em Fiscal › Gestão. Aparelho do chão não abre.
 - Dados em `data/fiscal.db` (SQLite). A única consulta pela internet é a de CNPJ (BrasilAPI), quando pedida no cadastro do cliente.
 - É um porte do aplicativo Nay Fiscal: servidor em Python e a tela original em React, já compilada na pasta do módulo (fonte em [tools/fiscal-web](tools/fiscal-web/README.md)).
 
@@ -179,7 +179,7 @@ Importa notas fiscais (NF-e, NFC-e, CT-e e NFS-e nacional) e audita cada uma. Te
 <td colspan="2" valign="top">
 
 **Monitoramento**<br>
-A saúde desta máquina e do CutFlow ao vivo, a cada segundo. Só o computador principal e administradores. Tela única.
+A saúde desta máquina e do Piu Core ao vivo, a cada segundo. Só o computador principal e administradores. Tela única.
 
 - Nota de saúde, processador, memória, disco e rede, núcleos, encaixes em andamento, tempo de resposta por rota, telas abertas e acessos pela rede.
 - Histórico de 15 minutos a 7 dias, disponibilidade de 30 dias, alertas com limites editáveis, gargalos, capacidade, processos, saúde dos discos, integridade dos dados e exportação em CSV.
@@ -625,8 +625,8 @@ py -3 qa.py bench-geomopt
 
 <div align="center">
 
-<img src="docs/marca/svg/cutflow.svg" width="36" alt="">
+<img src="docs/marca/svg/piu-core.svg" width="36" alt="">
 
-<sub>CutFlow · Encaixe Chapa · feito para a produção de estofados</sub>
+<sub>Piu Core · Encaixe Chapa · feito para a produção de estofados</sub>
 
 </div>

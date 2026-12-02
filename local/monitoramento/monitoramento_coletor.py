@@ -43,7 +43,7 @@ FIXOS = {
     "versao": "O servidor não tem número de versão.",
     "latencia": "A latência de cada aparelho só poderia ser medida pelo navegador dele.",
     "rede_local": "O servidor não tem como saber a latência da rede, nem se o aparelho está no cabo ou no Wi-Fi.",
-    "disco_detalhe": "Desgaste, horas e temperatura só aparecem com o CutFlow rodando como administrador.",
+    "disco_detalhe": "Desgaste, horas e temperatura só aparecem com o Piu Core rodando como administrador.",
     "restauracao": "Nenhum teste de restauração foi registrado.",
 }
 SEM_MEDIDOR = "Os pedidos não estão sendo medidos."

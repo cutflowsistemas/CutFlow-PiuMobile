@@ -467,7 +467,7 @@ class FormatoExportacaoTests(unittest.TestCase):
         self.assertEqual([s.get("name") for s in livro.iterfind(".//m:sheet", NS)], ["Resumo", "Achados"])
         resumo = celulas(dados, 1)
         self.assertEqual(resumo, {
-            "A1": "CutFlow Fiscal — Relatório de auditoria", "A2": 'Cli <&> "x"', "B2": "123", "A4": "Regra",
+            "A1": "Piu Core Fiscal — Relatório de auditoria", "A2": 'Cli <&> "x"', "B2": "123", "A4": "Regra",
             "B4": "Achados", "A5": "Regra A", "B5": 2, "A6": "Regra B", "B6": 1})
         achados = celulas(dados, 2)
         self.assertEqual([achados[c + "1"] for c in "ABCDEFGHIJKLMNOP"], fiscal_export.EXPORT_HEADER)
@@ -733,11 +733,11 @@ class HtmlNotaTests(unittest.TestCase):
         self.assertIn("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; "
                       "style-src 'unsafe-inline'; font-src 'self'; img-src data:; base-uri 'none'; "
                       "form-action 'none'\">", h)
-        self.assertIn("<title>NF-e 123 - CutFlow Fiscal</title>", h)
+        self.assertIn("<title>NF-e 123 - Piu Core Fiscal</title>", h)
         self.assertIn('<div class="brand">Cut<em>Flow</em> Fiscal</div>', h)
-        self.assertIn("Documento auxiliar gerado pelo CutFlow Fiscal, não substitui o DANFE oficial.", h)
-        self.assertIn("<h2>Diagnóstico CutFlow Fiscal</h2>", h)
-        self.assertIn("<span>Gerado pelo CutFlow Fiscal em 20/10/2026 às 10:07</span>", h)
+        self.assertIn("Documento auxiliar gerado pelo Piu Core Fiscal, não substitui o DANFE oficial.", h)
+        self.assertIn("<h2>Diagnóstico Piu Core Fiscal</h2>", h)
+        self.assertIn("<span>Gerado pelo Piu Core Fiscal em 20/10/2026 às 10:07</span>", h)
         self.assertNotIn("Nay", h)
         for fonte in ("/local/fiscal/fiscal-inter.woff2", "/local/fiscal/fiscal-bricolage.woff2"):
             self.assertIn("url(%s)" % fonte, h)
@@ -754,7 +754,7 @@ class HtmlNotaTests(unittest.TestCase):
     def test_rotulo_do_modelo_e_tipo(self):
         for modelo, rotulo, tp in (("55", "NF-e", "—"), ("65", "NFC-e", "—"), ("57", "CT-e", "1")):
             h = self.html(model=modelo)
-            self.assertIn("<title>%s 123 - CutFlow Fiscal</title>" % rotulo, h)
+            self.assertIn("<title>%s 123 - Piu Core Fiscal</title>" % rotulo, h)
             self.assertIn("<small>%s</small>\n      <div class=\"tp\"><em>%s</em>" % (rotulo, tp), h)
         self.assertIn("<em>0</em>", self.html(model="57", xml="<ide><tpNF>0</tpNF></ide>"))
         self.assertIn("<em>—</em>", self.html(xml="<tpNF>١</tpNF>"))
@@ -845,7 +845,7 @@ class HtmlNotaTests(unittest.TestCase):
         h = self.html(model="NFSE", nfse=fiscal_num.json_dumps(s), emitterStreet="Rua A", emitterNumber="1",
                       emitterDistrict="Zona 1", emitterCity="Maringá", emitterUf="PR", recipientName="Tomadora")
         for trecho in (
-                "<title>NFS-e 123 - CutFlow Fiscal</title>", "não substitui o DANFSe oficial.",
+                "<title>NFS-e 123 - Piu Core Fiscal</title>", "não substitui o DANFSe oficial.",
                 "<small>Prestador do serviço</small>", "<div>Rua A, 1 - Zona 1 - Maringá/PR</div>", " · IM 77",
                 "<div>Simples (ME/EPP)</div>", '<span class="mono">30/09/2026</span>', "Tomador do serviço",
                 "<span>Tomadora</span>", "<span>010101</span>", "<span>Corte</span>", "<span>Maringá</span>",
@@ -1000,7 +1000,7 @@ class RotaHtmlTests(FiscalTest):
         nota = self.nova_nota(self.novo_cliente(), number="77", items=[{"description": "Chapa MDF", "total": 12345}],
                               findings=[{"itemN": 1, "observed": "visto"}])
         h = self.chamar("GET", "notes/%s/pdf.html" % nota)["html"]
-        for trecho in ("NF-e 77 - CutFlow Fiscal", "Chapa MDF", '<td class="r mono">123,45</td>', "visto"):
+        for trecho in ("NF-e 77 - Piu Core Fiscal", "Chapa MDF", '<td class="r mono">123,45</td>', "visto"):
             self.assertIn(trecho, h)
         self.assertEqual(self.erro(404, "GET", "notes/x/pdf.html"), "Nota não encontrada.")
 

@@ -34,7 +34,7 @@ export function Ajuda() {
   return (
     <section className="view on" aria-labelledby="h-ajuda">
       <h1 id="h-ajuda">Ajuda</h1>
-      <p className="lede">Como usar o CutFlow Fiscal, o que cada veredito quer dizer e onde está a base de cada regra.</p>
+      <p className="lede">Como usar o Piu Core Fiscal, o que cada veredito quer dizer e onde está a base de cada regra.</p>
       <div className="two" style={{ marginTop: 18 }}>
         <div className="panel faq">
           <h2>Perguntas frequentes</h2>
@@ -57,7 +57,7 @@ export function Ajuda() {
           </div>
           <div className="panel">
             <h2>Precisa de ajuda?</h2>
-            <p className="hint" style={{ marginTop: 8 }}>Dúvidas sobre as regras ou o uso? Fale com quem administra o CutFlow Fiscal no seu escritório. Cada achado da Auditoria traz o motivo e o que pedir ao fornecedor.</p>
+            <p className="hint" style={{ marginTop: 8 }}>Dúvidas sobre as regras ou o uso? Fale com quem administra o Piu Core Fiscal no seu escritório. Cada achado da Auditoria traz o motivo e o que pedir ao fornecedor.</p>
           </div>
         </div>
       </div>

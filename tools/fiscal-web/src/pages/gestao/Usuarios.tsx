@@ -7,12 +7,12 @@ import { useToast } from '../../lib/ui';
 
 const ROLE: Record<string, string> = { ADMIN: 'Administrador', OWNER: 'Dono', ANALISTA: 'Analista' };
 
-/** Usuario do CutFlow mostrado no mockup: a parte do e-mail antes do @. */
+/** Usuario do Piu Core mostrado no mockup: a parte do e-mail antes do @. */
 const usuarioCutFlow = (email: string) => email.split('@')[0] ?? email;
 
 type Editing = AdminUserDTO | null;
 
-/** Usuarios do escritorio: lista e formulario ao lado. Os usuarios vem do login do CutFlow; aqui so mudam papel e perfil. */
+/** Usuarios do escritorio: lista e formulario ao lado. Os usuarios vem do login do Piu Core; aqui so mudam papel e perfil. */
 export function Usuarios() {
   const { user: me } = useSession();
   const toast = useToast();
@@ -31,7 +31,7 @@ export function Usuarios() {
       <div>
         <div className="table-wrap">
           <table className="table static">
-            <thead><tr><th scope="col">Nome</th><th scope="col">Usuário CutFlow</th><th scope="col">Perfil</th><th scope="col">Situação</th><th scope="col" className="r">Desde</th>{canEdit && <th scope="col" aria-label="Ações" />}</tr></thead>
+            <thead><tr><th scope="col">Nome</th><th scope="col">Usuário Piu Core</th><th scope="col">Perfil</th><th scope="col">Situação</th><th scope="col" className="r">Desde</th>{canEdit && <th scope="col" aria-label="Ações" />}</tr></thead>
             <tbody>
               {users.isPending && <tr><td colSpan={6}><div className="skel" style={{ height: 18 }} /></td></tr>}
               {users.isError && <tr><td colSpan={6} className="hint">Não foi possível carregar os usuários.</td></tr>}
@@ -90,9 +90,9 @@ function UserForm({ target, self, profiles, busy, error, onSave, onCancel }: {
       <h2 id="h-user">{`Editar usuário: ${target.name}`}</h2>
       <div className="field"><label htmlFor="u-nome">Nome</label><div className="input"><input id="u-nome" value={target.name} readOnly disabled /></div></div>
       <div className="field">
-        <label htmlFor="u-usuario">Usuário CutFlow</label>
+        <label htmlFor="u-usuario">Usuário Piu Core</label>
         <div className="input"><input id="u-usuario" value={usuarioCutFlow(target.email)} readOnly disabled /></div>
-        <p className="hint" style={{ marginTop: 6 }}>Nome, usuário e senha são alterados no módulo Usuários do CutFlow.</p>
+        <p className="hint" style={{ marginTop: 6 }}>Nome, usuário e senha são alterados no módulo Usuários do Piu Core.</p>
       </div>
       <div className="field">
         <label htmlFor="u-papel">Papel</label>

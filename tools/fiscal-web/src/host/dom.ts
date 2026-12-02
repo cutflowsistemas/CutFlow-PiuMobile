@@ -1,14 +1,14 @@
 /**
- * O módulo roda dentro de um Shadow DOM na página do CutFlow. Aqui fica tudo o que, num app sozinho,
+ * O módulo roda dentro de um Shadow DOM na página do Piu Core. Aqui fica tudo o que, num app sozinho,
  * seria `document`: onde abrir diálogos, qual elemento tem o foco, onde o evento nasceu e se a tela
  * do Fiscal está à vista. Sem configuração (testes de componente), vale o próprio documento.
  */
 interface Ambiente {
   /** elemento que faz o papel do <body> dentro do Shadow DOM */
   corpo: HTMLElement;
-  /** a tela do Fiscal está aberta no CutFlow? */
+  /** a tela do Fiscal está aberta no Piu Core? */
   ativo: () => boolean;
-  /** elemento do CutFlow que rola a tela do módulo (no celular quem rola é a janela) */
+  /** elemento do Piu Core que rola a tela do módulo (no celular quem rola é a janela) */
   area?: () => Element | null;
 }
 

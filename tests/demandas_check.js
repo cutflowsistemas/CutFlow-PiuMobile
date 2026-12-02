@@ -88,7 +88,7 @@ async function tabletChao(){
     ok(await until(()=>$('#dm-login').hidden&&$('.dm-tab[data-v=painel]')),'Administrador entra como Escritório '+toast());
     // sem a infra da casca standalone (Configurações: rede, backup, e-mail, servidor; faixa de conexão; túnel)
     ok(!$('#dm-conn')&&!$('[data-act=cfg-open]')&&!/Configurações|backup|túnel|SMTP|e-mail/i.test($('#dmboard').textContent),'sem Configurações, rede, backup, e-mail nem túnel na tela');
-    // tema: o evento cf-tema do CutFlow manda no quadro (claro/escuro do app); sem tema, o sistema
+    // tema: o evento cf-tema do Piu Core manda no quadro (claro/escuro do app); sem tema, o sistema
     const raiz=$('#dmboard'),html=d.documentElement,tema=t=>{if(t)html.dataset.tema=t;else delete html.dataset.tema;d.dispatchEvent(new w.CustomEvent('cf-tema',{detail:t||''}))};
     tema('claro');ok(raiz.dataset.theme==='light'&&raiz.dataset.appTema==='claro','cf-tema claro: quadro claro com o tema do app');
     tema('escuro');ok(raiz.dataset.theme==='dark'&&raiz.dataset.appTema==='escuro','cf-tema escuro: quadro escuro com o tema do app');
@@ -161,7 +161,7 @@ async function tabletChao(){
     const par=link.parentNode,nx=link.nextSibling;link.remove();await sleep(50);
     const st0=probe.map(e=>{const c=w.getComputedStyle(e);return [c.display,c.backgroundColor,c.color,c.fontFamily,c.padding].join('|')});
     par.insertBefore(link,nx);
-    ok(probe.length>=3&&st0.join()===st1.join(),'estilos do CutFlow iguais com e sem demandas.css ('+probe.length+' elementos)');
+    ok(probe.length>=3&&st0.join()===st1.join(),'estilos do Piu Core iguais com e sem demandas.css ('+probe.length+' elementos)');
     w.close();
     await tabletChao();
   }finally{killTree(srv);   // no Windows o servidor recém-morto ainda pode segurar arquivos: tenta de novo e não reprova por isso

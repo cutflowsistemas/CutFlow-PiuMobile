@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api, download } from '../src/lib/api';
 
-// api() do CutFlow simulado: anota o pedido e devolve a resposta preparada (ou o erro com status, como o app faz)
+// api() do Piu Core simulado: anota o pedido e devolve a resposta preparada (ou o erro com status, como o app faz)
 type Reply = { data?: unknown; erro?: { status?: number; message: string } };
 let fila: Reply[] = [];
 let chamadas: { path: string; body: { m: string; q: Record<string, string>; b: unknown } }[] = [];
@@ -65,9 +65,9 @@ describe('api()', () => {
     expect(chamadas).toHaveLength(1);
   });
 
-  it('fora do CutFlow (sem api() na página), avisa em vez de quebrar sem explicação', async () => {
+  it('fora do Piu Core (sem api() na página), avisa em vez de quebrar sem explicação', async () => {
     vi.stubGlobal('api', undefined);
-    await expect(api('/api/x')).rejects.toThrow(/CutFlow/);
+    await expect(api('/api/x')).rejects.toThrow(/Piu Core/);
   });
 });
 

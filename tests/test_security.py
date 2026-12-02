@@ -53,6 +53,14 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(self.req("GET", "/geomopt.js/../server.py")[0], 404)
         self.assertEqual(self.req("GET", "/geomopt.test.js")[0], 404)
 
+    def test_montserrat_do_tema_piu_core_e_servida_com_tipo_de_fonte(self):
+        status, cab = self.req("GET", "/piu-montserrat.woff")
+        self.assertEqual(status, 200)
+        self.assertEqual(cab["Content-Type"], "font/woff")
+        self.assertEqual(self.req("HEAD", "/piu-montserrat.woff")[0], 200)
+        self.assertEqual(self.req("GET", "/piu-montserrat.woff/../server.py")[0], 404)
+        self.assertEqual(self.req("GET", "/piu-montserrat.woff2")[0], 404)
+
     def test_only_page_is_static(self):
         for p in ("/%64ata/store.json", "/DATA/x", "/server.p%79", "/server.py.", "/.git/HEAD",
                   "/server.py", "/engine.py", "/%73erver.py"):

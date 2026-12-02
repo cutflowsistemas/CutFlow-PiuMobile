@@ -1,5 +1,5 @@
 /**
- * Tema: quem manda é o CutFlow (html[data-tema]; '' é o escuro padrão). O módulo copia o tema para a
+ * Tema: quem manda é o Piu Core (html[data-tema]; '' é o escuro padrão). O módulo copia o tema para a
  * raiz do Shadow DOM e o botão de tema dele chama o aplicarTema do app.
  */
 import { useSyncExternalStore } from 'react';
@@ -17,16 +17,19 @@ export function assinarTema(avisar: () => void) {
   };
 }
 
-/** O CSS original depende de data-theme: todo tema CutFlow é escuro, menos o claro. */
+/** Temas de fundo claro: o Claro e o Piu Core. Os demais são escuros. */
+export const temaEhClaro = (tema: string) => tema === 'claro' || tema === 'piucore';
+
+/** O CSS original depende de data-theme: todo tema do app é escuro, menos os claros. */
 export function espelharTema(raiz: HTMLElement) {
   const tema = temaAtual();
   if (tema) raiz.dataset.tema = tema;
   else delete raiz.dataset.tema;
-  raiz.dataset.theme = tema === 'claro' ? 'light' : 'dark';
+  raiz.dataset.theme = temaEhClaro(tema) ? 'light' : 'dark';
 }
 
-export const useTemaClaro = () => useSyncExternalStore(assinarTema, () => temaAtual() === 'claro');
+export const useTemaClaro = () => useSyncExternalStore(assinarTema, () => temaEhClaro(temaAtual()));
 
 export function alternarTema() {
-  cutflow().aplicarTema?.(temaAtual() === 'claro' ? '' : 'claro');
+  cutflow().aplicarTema?.(temaEhClaro(temaAtual()) ? '' : 'claro');
 }

@@ -32,7 +32,7 @@ NOT_FOUND = "Registro não encontrado."
 GENERIC = "Algo deu errado no servidor. Tente de novo."
 BAD_DATE = "Data inválida. Use AAAA-MM-DD."
 BAD_DB = "Não foi possível ler ou copiar o banco fiscal.db. Nada foi alterado."
-NEWER_DB = "O banco do módulo Fiscal é de uma versão mais nova do CutFlow. Atualize o programa."
+NEWER_DB = "O banco do módulo Fiscal é de uma versão mais nova do Piu Core. Atualize o programa."
 
 # chamadas uma vez por banco, na primeira abertura, quando o módulo existe
 HOOKS = (("fiscal_jobs", "recover"), ("fiscal_rules", "sync"))
@@ -88,8 +88,8 @@ def _indice(tabela: str, *colunas) -> str:
     return "CREATE INDEX %s_%s_idx ON %s (%s);" % (tabela, "_".join(colunas), tabela, ", ".join(colunas))
 
 
-# O schema.prisma do original sem Office (há um só escritório: este CutFlow), RefreshToken e LoginAttempt (o login é o
-# do CutFlow); User virou UserBinding, o vínculo de um login do CutFlow com um papel e um perfil.
+# O schema.prisma do original sem Office (há um só escritório: este Piu Core), RefreshToken e LoginAttempt (o login é o
+# do Piu Core); User virou UserBinding, o vínculo de um login do Piu Core com um papel e um perfil.
 _SCHEMA_V1 = "\n".join((
     _tabela("Profile", _ID, "name TEXT NOT NULL", "permissions TEXT NOT NULL DEFAULT '[]'"),
     _tabela("UserBinding", _ID, "login TEXT NOT NULL", _textos("criado"), "role TEXT NOT NULL DEFAULT 'ANALISTA'",

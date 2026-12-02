@@ -26,7 +26,7 @@ export function Nfse() {
   return (
     <section className="view on" aria-labelledby="h-nfse">
       <h1 id="h-nfse">NFS-e</h1>
-      <p className="lede">Notas de serviço do padrão nacional. O CutFlow Fiscal confere o código do serviço, a alíquota e o cálculo do ISS, as retenções e o grupo IBS/CBS.</p>
+      <p className="lede">Notas de serviço do padrão nacional. O Piu Core Fiscal confere o código do serviço, a alíquota e o cálculo do ISS, as retenções e o grupo IBS/CBS.</p>
 
       <div className="toolbar">
         <Seg<Dir> label="Prestadas ou tomadas" value={dir} onChange={(v) => { setDir(v); setPage(0); }}

@@ -13,7 +13,7 @@ from fiscal_db import ApiError
 
 NOT_FOUND = "Nota não encontrada."
 
-# identidade do CutFlow no claro (docs/marca/identidade.html e o tema "claro"): é papel
+# identidade do Piu Core no claro (docs/marca/identidade.html e o tema "claro"): é papel
 _CSS = """@font-face{font-family:'Fiscal Bricolage';font-style:normal;font-weight:200 800;font-display:swap;src:url(/local/fiscal/fiscal-bricolage.woff2) format('woff2')}
 @font-face{font-family:'Fiscal Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/local/fiscal/fiscal-inter.woff2) format('woff2')}
 :root{--tx:#0b0f14;--mu:#556476;--ln:#dce3ea;--sf:#f3f6f9;--ac:#0369a1;--ac-soft:#e1edf4;--bad:#be123c;--bad-soft:#f7e3e8;--warn:#a14d07;--warn-soft:#f4eae1;--ok:#047857;--ok-soft:#e1efeb;
@@ -88,7 +88,7 @@ td.mono{font-size:6.8pt}
 .foot{margin-top:12px;padding-top:6px;border-top:1px solid var(--ln);font-size:7pt;color:var(--mu);display:flex;justify-content:space-between}
 .cancel{color:var(--bad);font:800 9pt var(--display);text-transform:uppercase}"""
 
-# o símbolo do CutFlow (#i-mark do index.html), na versão para fundo claro
+# o símbolo do Piu Core (#i-mark do index.html), na versão para fundo claro
 _MARCA = ('<svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#151d27"/>'
           '<path d="M32 16 40 24 32 32 24 24Z" fill="#38bdf8"/><path d="M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32"'
           ' fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linejoin="round"/><g fill="#f1f5f9">'
@@ -425,12 +425,12 @@ def render_note_html(carregada: dict, now_ms=None) -> str:
   <div class="brand">Cut<em>Flow</em> Fiscal</div>
   <div class="doc"><b>%s %s</b><div class="muted">Série %s · %s%s</div></div>
 </header>
-<div class="disclaimer">Documento auxiliar gerado pelo CutFlow Fiscal, não substitui o %s oficial.</div>
+<div class="disclaimer">Documento auxiliar gerado pelo Piu Core Fiscal, não substitui o %s oficial.</div>
 
 %s
 
 <section class="diag">
-  <h2>Diagnóstico CutFlow Fiscal</h2>
+  <h2>Diagnóstico Piu Core Fiscal</h2>
   <div class="summary %s">
     <div><b>%s</b><div class="muted">%s</div></div>
     <div class="counts">
@@ -442,12 +442,12 @@ def render_note_html(carregada: dict, now_ms=None) -> str:
 </section>
 
 <footer class="foot">
-  <span>Gerado pelo CutFlow Fiscal em %s às %s</span>
+  <span>Gerado pelo Piu Core Fiscal em %s às %s</span>
   <span class="mono">%s</span>
 </footer>
 </body>
 </html>""" % (
-        esc("%s %s - CutFlow Fiscal" % (rotulo, d["number"])), _CSS, _MARCA,
+        esc("%s %s - Piu Core Fiscal" % (rotulo, d["number"])), _CSS, _MARCA,
         esc(rotulo), esc(d["number"]), esc(d["series"]), esc(fiscal_num.date_br(d["issuedAt"])),
         ' · <span class="cancel">Cancelada</span>' if d["cancelled"] else "",
         "DANFSe" if d["model"] == "NFSE" else "DANFE",

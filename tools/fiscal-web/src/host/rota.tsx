@@ -1,7 +1,7 @@
 /**
  * Rotas do módulo no fim do endereço: #fiscal/notas?nota=ID. Serve para link direto e para o botão
  * Voltar fechar a gaveta. Só o trecho depois de # muda, e só com a tela do Fiscal aberta: fora dela
- * o endereço volta a ser o do CutFlow, e a última tela do módulo fica guardada para a volta.
+ * o endereço volta a ser o do Piu Core, e a última tela do módulo fica guardada para a volta.
  */
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { createPath, parsePath, Router, type Location, type Navigator, type To } from 'react-router-dom';
@@ -62,7 +62,7 @@ export function criarRota(ativo: () => boolean) {
     createHref: hashDe,
     push: (to, state) => ir(to, state, 'PUSH'),
     replace: (to, state) => ir(to, state, 'REPLACE'),
-    // fora da tela do Fiscal o histórico é do CutFlow
+    // fora da tela do Fiscal o histórico é do Piu Core
     go: (passos) => { if (ativo()) window.history.go(passos); },
   };
 

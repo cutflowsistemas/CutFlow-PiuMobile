@@ -39,7 +39,7 @@ Pop-Location
 # local/ (modulos locais) nao entra nesta lista e nao vai no instalador; nenhum .py vai junto (o servidor sai compilado)
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $srv "editor") | Out-Null
-foreach ($f in "index.html", "README.md", "login-fonte.woff2") { Copy-Item (Join-Path $root $f) $srv }
+foreach ($f in "index.html", "README.md", "login-fonte.woff2", "piu-montserrat.woff") { Copy-Item (Join-Path $root $f) $srv }
 # JS/CSS minificados so na copia do build (o repositorio fica como esta); a pagina vai para navegadores, entao
 # isto so encurta o codigo, nao esconde. Mesmos arquivos que o server.py serve (app.js, geomopt e EDITOR_FILES).
 $esbuild = "esbuild@0.28.2"
@@ -88,7 +88,7 @@ $stdlib = "datetime", "decimal", "fractions", "statistics", "csv", "uuid", "base
     "urllib.parse", "urllib.error", "collections", "functools", "typing", "struct"
 $nuitka = Join-Path $build "nuitka"
 $nargs = @("-m", "nuitka", "--standalone", "--assume-yes-for-downloads", "--windows-console-mode=disable",
-    "--output-dir=$nuitka", "--product-name=CutFlow", "--file-description=CutFlow servidor",
+    "--output-dir=$nuitka", "--product-name=Piu Core", "--file-description=Piu Core servidor",
     "--file-version=$Version", "--product-version=$Version")
 $nargs += ($mods + $stdlib) | ForEach-Object { "--include-module=$_" }
 & $py @nargs (Join-Path $root "server.py")

@@ -129,8 +129,8 @@ class CatalogoTests(unittest.TestCase):
 
     def test_o_produto_se_chama_cutflow_fiscal(self):
         r = regra("cfop-sem-regra-ibs-cbs")
-        self.assertEqual(r["what"], "o CFOP {cfop} não tem regra de IBS/CBS cadastrada no CutFlow Fiscal.")
-        self.assertEqual(r["how"], "confira o item manualmente e peça à equipe do CutFlow Fiscal para incluir o CFOP "
+        self.assertEqual(r["what"], "o CFOP {cfop} não tem regra de IBS/CBS cadastrada no Piu Core Fiscal.")
+        self.assertEqual(r["how"], "confira o item manualmente e peça à equipe do Piu Core Fiscal para incluir o CFOP "
                                    "{cfop} nas regras.")
         self.assertNotIn("Nay Fiscal", json.dumps(RULES, ensure_ascii=False))
 
@@ -255,7 +255,7 @@ class CatalogoIgualAoOriginalTests(unittest.TestCase):
 
     @staticmethod
     def produto(s):
-        return s.replace("na Nay Fiscal", "no CutFlow Fiscal").replace("da Nay Fiscal", "do CutFlow Fiscal")
+        return s.replace("na Nay Fiscal", "no Piu Core Fiscal").replace("da Nay Fiscal", "do Piu Core Fiscal")
 
     @classmethod
     def catalogo_do_original(cls):

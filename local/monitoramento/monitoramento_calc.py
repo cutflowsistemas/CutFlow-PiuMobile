@@ -306,7 +306,7 @@ def _memoria(d):
         return False
     return _achado("Memória do servidor crescendo", "+%s por dia" % tamanho_texto(por_dia),
                    "A memória usada pelo server.py sobe de forma contínua há %d horas." % _inteiro(_dias_cobertos(pontos) * 24),
-                   "Reiniciar o CutFlow libera a memória; vale acompanhar até achar a causa.", por_dia / (100 * MIB) * 100)
+                   "Reiniciar o Piu Core libera a memória; vale acompanhar até achar a causa.", por_dia / (100 * MIB) * 100)
 
 
 def _dias_ate(pontos, alvo):
@@ -369,7 +369,7 @@ def capacidade(d: dict) -> dict:
     if d["rodando"] is not None:
         itens.append({"id": "encaixes", "nome": "Encaixes ao mesmo tempo", "pct": min(100.0, 100.0 * d["rodando"] / 2),
                       "marca": None, "valor": "%d rodando · %d na fila" % (d["rodando"], d["fila"]),
-                      "texto": "O CutFlow roda até 2 encaixes ao mesmo tempo e guarda 6 na fila."})
+                      "texto": "O Piu Core roda até 2 encaixes ao mesmo tempo e guarda 6 na fila."})
     if d["telas"] is not None:
         teto = None
         if len(d["carga"]) >= 5:
@@ -396,7 +396,7 @@ def capacidade(d: dict) -> dict:
 # ---------- processos ----------
 
 GRUPOS = (("servidor", "server.py", ""), ("motor", "Motor de encaixe", "motor (Rust)"), ("antivirus", "Antivírus", "MsMpEng.exe"),
-          ("dwgconv", "Conversor DWG", "dwgconv.exe"), ("janela", "Janela do CutFlow", "Electron"),
+          ("dwgconv", "Conversor DWG", "dwgconv.exe"), ("janela", "Janela do Piu Core", "Electron"),
           ("outros", "Windows e outros", "sistema"))
 _PELO_NOME = {"motor.exe": "motor", "motor": "motor", "msmpeng.exe": "antivirus", "dwgconv.exe": "dwgconv",
               "dwgconv": "dwgconv", "cutflow.exe": "janela", "electron.exe": "janela"}

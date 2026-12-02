@@ -1,4 +1,4 @@
-"""Apoio dos testes do módulo Fiscal (local/fiscal): dados num diretório temporário, usuários do CutFlow, contexto do
+"""Apoio dos testes do módulo Fiscal (local/fiscal): dados num diretório temporário, usuários do Piu Core, contexto do
 servidor, chamada pela api.py e fábricas mínimas de cliente e nota.
 
 Uso (em local/fiscal/test_fiscal_*.py):
@@ -84,7 +84,7 @@ class FiscalTest(unittest.TestCase):
                 "admin": False}   # como o server.py: no computador principal quem vale é o papel
 
     def usuario(self, login: str, admin=False, chao=False, ativo=True, nome=None) -> dict:
-        """Cria o usuário no cadastro do CutFlow (data/usuarios.json) e devolve o registro."""
+        """Cria o usuário no cadastro do Piu Core (data/usuarios.json) e devolve o registro."""
         usuarios.criar({"login": login, "senha": SENHA, "nome": nome, "modulos": [], "admin": admin, "chao": chao,
                         "ativo": ativo}, usuarios.modulos_conhecidos())
         return usuarios.obter(login)

@@ -116,7 +116,7 @@ export function Importar() {
             </select>
             <p className="hint" style={{ fontSize: 12.5, marginTop: 8 }}>
               {target === 'auto'
-                ? 'Cada nota vai para o cliente que aparece nela, como emitente ou destinatário. Se a empresa ainda não está cadastrada, o CutFlow cria o cliente com os dados da nota. Filiais entram no cliente da matriz.'
+                ? 'Cada nota vai para o cliente que aparece nela, como emitente ou destinatário. Se a empresa ainda não está cadastrada, o Piu Core cria o cliente com os dados da nota. Filiais entram no cliente da matriz.'
                 : 'Só entram notas em que este cliente é emitente ou destinatário. As outras são puladas e aparecem no resumo.'}
             </p>
           </div>

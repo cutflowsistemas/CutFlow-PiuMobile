@@ -49,7 +49,7 @@ function stopServer() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600, show: false,
-    title: 'CutFlow', backgroundColor: '#0b0f14',
+    title: 'Piu Core', backgroundColor: '#0b0f14',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
   });
   // a página avisa ao sair com algo por gravar; aqui ela grava sozinha (keepalive), então a janela fecha

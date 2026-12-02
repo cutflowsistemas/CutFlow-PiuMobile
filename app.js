@@ -2163,7 +2163,8 @@ const TEMAS=[
   {id:'rubi',nome:'Rubi',cores:['#14080d','#7a2a42','#ff3d6e','#ffe9ef'],bar:'#200c13'},
   {id:'violeta',nome:'Violeta',cores:['#0e0a1f','#4b3a8c','#a78bfa','#ede9fe'],bar:'#15102c'},
   {id:'esmeralda',nome:'Esmeralda',cores:['#06140f','#1f5a46','#22d39a','#e6fff6'],bar:'#091c16'},
-  {id:'claro',nome:'Claro',cores:['#f5f6f8','#cdd3dc','#4f46e5','#111827'],bar:'#ffffff'}];
+  {id:'claro',nome:'Claro',cores:['#f5f6f8','#cdd3dc','#4f46e5','#111827'],bar:'#ffffff'},
+  {id:'piucore',nome:'Piu Core',cores:['#ebebeb','#58585b','#000000','#000000'],bar:'#ebebeb'}];
 const temaAtual=()=>{const t=document.documentElement.dataset.tema||'';return TEMAS.some(x=>x.id===t)?t:''};
 function aplicarTema(id){
   const t=TEMAS.find(x=>x.id===id)||TEMAS[0],el=document.documentElement;

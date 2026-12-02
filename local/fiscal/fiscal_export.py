@@ -156,7 +156,7 @@ def _relacoes(alvos: list) -> str:
 
 def to_xlsx(cliente: dict, rows: list, truncated_at=None) -> bytes:
     """Planilha do relatório. `truncated_at`: o relatório foi cortado nesse número de linhas."""
-    resumo = [(["CutFlow Fiscal — Relatório de auditoria"], _TITULO), ([cliente["name"], cliente["cnpj"]], 0)]
+    resumo = [(["Piu Core Fiscal — Relatório de auditoria"], _TITULO), ([cliente["name"], cliente["cnpj"]], 0)]
     if truncated_at:
         resumo.append((["ATENÇÃO: relatório incompleto. Só as %s linhas mais recentes foram exportadas; filtre por "
                         "período ou direção para ver o restante." % fiscal_num.fmt_number(truncated_at)], _ALERTA))

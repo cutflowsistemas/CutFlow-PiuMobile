@@ -14,7 +14,7 @@ export function useAdminSummary(enabled: boolean) {
   return useQuery({ queryKey: ['admin', 'summary'], queryFn: () => api<AdminClientSummaryDTO[]>('/api/admin/summary'), enabled });
 }
 
-/** Usuarios, nomes e senhas vem do CutFlow; no modulo so mudam o papel e o perfil. */
+/** Usuarios, nomes e senhas vem do Piu Core; no modulo so mudam o papel e o perfil. */
 export interface UserPatch { role?: 'ADMIN' | 'ANALISTA'; profileId?: string | null }
 export interface ProfileForm { name: string; permissions: string[] }
 

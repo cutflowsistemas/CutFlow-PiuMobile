@@ -1,6 +1,6 @@
 /**
  * Todo o CSS do módulo, num texto só para o Shadow DOM. A ORDEM É A CASCATA do app original: estilos
- * base, depois a identidade do CutFlow e por último verdict.css e painel.css (no original, carregados
+ * base, depois a identidade do Piu Core e por último verdict.css e painel.css (no original, carregados
  * sob demanda; por isso o tema usa o prefixo html:root). As fontes ficam fora, em pagina.css.
  */
 import antes from './sombra-antes.css?inline';

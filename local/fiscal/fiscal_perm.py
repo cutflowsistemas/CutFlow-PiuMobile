@@ -1,6 +1,6 @@
-"""Quem está pedindo e o que pode: o login do CutFlow no lugar do login do original.
+"""Quem está pedindo e o que pode: o login do Piu Core no lugar do login do original.
 
-O usuarios.json do CutFlow é só lido. O vínculo (UserBinding) guarda o papel e o perfil de um cadastro (login e id
+O usuarios.json do Piu Core é só lido. O vínculo (UserBinding) guarda o papel e o perfil de um cadastro (login e id
 aleatório gravado na criação): um login apagado e criado de novo não herda o anterior.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ ALL_PERMISSIONS = SCREENS + ACTIONS
 MACHINE_ID = "maquina"
 MACHINE_NAME = "Computador principal"
 OFFICE_ID = "cutflow"
-OFFICE_NAME = "CutFlow"
+OFFICE_NAME = "Piu Core"
 
 FORBIDDEN = "Seu perfil não tem acesso a esta área."
 ADMIN_ONLY = "Só administradores do escritório podem fazer isso."
@@ -30,7 +30,7 @@ def user_id(login: str, marca) -> str:
 
 
 def id_of(u: dict) -> str:
-    """O id no Fiscal de um usuário do CutFlow (registro do cadastro ou item da lista). A marca é o id aleatório gravado
+    """O id no Fiscal de um usuário do Piu Core (registro do cadastro ou item da lista). A marca é o id aleatório gravado
     na criação; cadastro antigo, sem ele, usa a data de criação. Trocar a senha ou o nome e entrar não mexem nelas."""
     marca = u.get("id")
     return user_id(u["login"], marca if isinstance(marca, str) and marca else u.get("criado"))
@@ -43,7 +43,7 @@ def _dto(uid: str, name: str, email: str, role: str, permissions) -> dict:
 
 def load_me(db, ctx: dict) -> tuple:
     """(UserDTO, vinculado). Sem vínculo, só a rota "me" responde. Aparelho do chão de fábrica e papel desconhecido: 403.
-    Computador principal e administrador do CutFlow têm tudo (papel OWNER: não são rebaixados)."""
+    Computador principal e administrador do Piu Core têm tudo (papel OWNER: não são rebaixados)."""
     papel = ctx.get("papel")
     if papel == "maquina":
         return _dto(MACHINE_ID, MACHINE_NAME, "", "OWNER", ALL_PERMISSIONS), True
@@ -91,7 +91,7 @@ def own_client(db, client_id) -> dict:
 
 
 def cutflow_users(db) -> list:
-    """Os usuários do CutFlow (sem senha), cada um com o id no Fiscal e o vínculo (ou None). Vínculo de login
+    """Os usuários do Piu Core (sem senha), cada um com o id no Fiscal e o vínculo (ou None). Vínculo de login
     apagado ou recriado não aparece nem conta."""
     vinculos = {v["id"]: v for v in rows(db, "SELECT * FROM UserBinding")}
     out = []

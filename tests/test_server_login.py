@@ -334,6 +334,17 @@ class ArquivosEPorteiroHttp(unittest.TestCase):
         # só GET/HEAD: outro verbo cai no 401 como qualquer rota
         self.assertEqual(self.cab(self.remoto("POST", "/login.js", extra="Content-Length: 0\r\n"))[0].split(" ")[1], "401")
 
+    def test_montserrat_do_tema_piu_core_sai_sem_sessao(self):
+        resp = self.remoto("GET", "/piu-montserrat.woff")
+        st, h = self.cab(resp)
+        self.assertEqual((resp.count(b"HTTP/1."), st.split(" ")[1]), (1, "200"))
+        self.assertEqual(h["content-type"], "font/woff")
+        self.assertEqual(self.corpo(resp), (server.ROOT / "piu-montserrat.woff").read_bytes())
+        self.assertEqual(self.corpo(resp)[:4], b"wOFF")
+        self.assertEqual(self.corpo(self.remoto("HEAD", "/piu-montserrat.woff")), b"")
+        with tempfile.TemporaryDirectory() as vazio, mock.patch.object(server, "ROOT", Path(vazio)):
+            self.assertEqual(self.cab(self.remoto("GET", "/piu-montserrat.woff"))[0].split(" ")[1], "404")
+
     def test_fonte_ausente_e_404_uma_vez_so(self):
         with tempfile.TemporaryDirectory() as vazio, mock.patch.object(server, "ROOT", Path(vazio)):
             resp = self.remoto("GET", "/login-fonte.woff2")

@@ -42,7 +42,7 @@ export function Shell() {
       if (!bellRef.current?.contains(alvo)) setBellOpen(false);
     };
     const key = (e: KeyboardEvent) => {
-      if (!moduloAtivo()) return; // nas outras telas do CutFlow o atalho nao e do Fiscal
+      if (!moduloAtivo()) return; // nas outras telas do Piu Core o atalho nao e do Fiscal
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdOpen(true); }
       if (e.key === 'Escape') setBellOpen(false);
     };
@@ -59,7 +59,7 @@ export function Shell() {
     <div className="app">
       <a className="skip" href="#conteudo" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }}>Pular para o conteúdo</a>
       <nav className={'side' + (sideOpen ? ' open' : '')} aria-label="Menu principal">
-        <div className="brand"><div className="brand-mark"><MarcaCutflow /></div><b>Cut<em>Flow</em> Fiscal</b></div>
+        <div className="brand"><div className="brand-mark"><MarcaCutflow /></div><b>Piu <em>Core</em> Fiscal</b></div>
         {screens.filter((s) => s.group === 'main').map((s) => (
           <NavLink key={s.key} to={s.path} end={s.path === '/'} className="nav-btn">
             <i className={'ti ti-' + s.icon} />{s.label}

@@ -285,9 +285,9 @@
     ]
    },
    "description": "Ainda não há tratamento de IBS/CBS cadastrado para este CFOP, então o item não é conferido.",
-   "what": "o CFOP {cfop} não tem regra de IBS/CBS cadastrada no CutFlow Fiscal.",
+   "what": "o CFOP {cfop} não tem regra de IBS/CBS cadastrada no Piu Core Fiscal.",
    "why": "sem regra, esse ponto da nota não é conferido.",
-   "how": "confira o item manualmente e peça à equipe do CutFlow Fiscal para incluir o CFOP {cfop} nas regras.",
+   "how": "confira o item manualmente e peça à equipe do Piu Core Fiscal para incluir o CFOP {cfop} nas regras.",
    "fixTag": null,
    "legalBasis": "Matriz interna CFOP × CST × cClassTrib"
   },

@@ -7,7 +7,7 @@ import { elementoFocado } from '../src/host/dom';
 import { criarRota, hashDe, lerHash } from '../src/host/rota';
 import type { TelaModulo } from '../src/host/cutflow';
 
-// O fiscal.js dentro de uma pagina que imita a do CutFlow: barra, <main data-view>, api(), showView() e aplicarTema().
+// O fiscal.js dentro de uma pagina que imita a do Piu Core: barra, <main data-view>, api(), showView() e aplicarTema().
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 
 const PAGINA = `
@@ -82,7 +82,7 @@ beforeEach(() => {
 });
 afterEach(() => { modulo?.remover(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-describe('registro na página do CutFlow', () => {
+describe('registro na página do Piu Core', () => {
   it('cria ícone, botão e tela e registra a tela na hora, sem montar o app', () => {
     modulo = instalar();
     expect((window as unknown as { NestLocal: { views: Record<string, unknown> } }).NestLocal.views.fiscal).toBe(modulo);
@@ -99,7 +99,7 @@ describe('registro na página do CutFlow', () => {
     expect(modulo!.rev()).toBeNull();
   });
 
-  it('fora do CutFlow ou já registrado, não faz nada', () => {
+  it('fora do Piu Core ou já registrado, não faz nada', () => {
     modulo = instalar();
     expect(instalar()).toBeNull();
     vi.stubGlobal('NestLocal', undefined);
@@ -107,7 +107,7 @@ describe('registro na página do CutFlow', () => {
     expect(document.querySelectorAll('#fiscalboard')).toHaveLength(1);
   });
 
-  it('link direto (#fiscal/...) pede ao CutFlow para abrir a tela, na rota do endereço', async () => {
+  it('link direto (#fiscal/...) pede ao Piu Core para abrir a tela, na rota do endereço', async () => {
     window.history.replaceState(null, '', '/#fiscal/notas');
     modulo = instalar();
     expect((window as unknown as { showView: unknown }).showView).toHaveBeenCalledWith('fiscal');
@@ -146,7 +146,7 @@ describe('tela aberta', () => {
     await waitFor(() => expect(tela().queryByRole('heading', { name: 'Notas' })).toBeNull());
   });
 
-  it('recolhe a barra do CutFlow e devolve ao sair; o endereço perde o #fiscal e a rota fica guardada', async () => {
+  it('recolhe a barra do Piu Core e devolve ao sair; o endereço perde o #fiscal e a rota fica guardada', async () => {
     expect(app()).toHaveClass('rail-min');
     expect(document.querySelector('#railToggle span')).toHaveTextContent('Expandir menu');
     fireEvent.click(within(sombra().querySelector('.side') as HTMLElement).getByRole('link', { name: 'Notas' }));
@@ -172,13 +172,13 @@ describe('tela aberta', () => {
     await waitFor(() => expect(window.location.hash).toBe('#fiscal/notas'));
     modulo!.open();
     expect(window.location.hash).toBe('#fiscal/');
-    principal().classList.add('nopanel'); // o CutFlow tira o destaque no segundo clique
+    principal().classList.add('nopanel'); // o Piu Core tira o destaque no segundo clique
     botao().classList.remove('on');
     await tick();
     await waitFor(() => expect(botao()).toHaveClass('on'));
   });
 
-  it('o tema segue o do CutFlow e o botão do módulo usa o aplicarTema do app', async () => {
+  it('o tema segue o do Piu Core e o botão do módulo usa o aplicarTema do app', async () => {
     fireEvent.click(tela().getByRole('button', { name: 'Alternar tema' }));
     expect((window as unknown as { aplicarTema: unknown }).aplicarTema).toHaveBeenLastCalledWith('claro');
     await waitFor(() => expect(raiz().dataset.theme).toBe('light'));
@@ -190,6 +190,12 @@ describe('tela aberta', () => {
     document.documentElement.dataset.tema = 'rubi'; // escolhido em Sistema > Tema
     await waitFor(() => expect(raiz().dataset.tema).toBe('rubi'));
     expect(raiz().dataset.theme).toBe('dark');
+    document.documentElement.dataset.tema = 'piucore'; // o Piu Core também é de fundo claro
+    await waitFor(() => expect(raiz().dataset.tema).toBe('piucore'));
+    expect(raiz().dataset.theme).toBe('light');
+    expect(sombra().querySelector('[aria-label="Alternar tema"] i')).toHaveClass('ti-moon');
+    fireEvent.click(tela().getByRole('button', { name: 'Alternar tema' })); // de um tema claro, o botão volta ao padrão escuro
+    expect((window as unknown as { aplicarTema: unknown }).aplicarTema).toHaveBeenLastCalledWith('');
   });
 
   it('Ctrl K abre a busca só com a tela do Fiscal aberta', async () => {
@@ -206,7 +212,7 @@ describe('tela aberta', () => {
     await waitFor(() => expect(elementoFocado()?.tagName).toBe('INPUT'));
   });
 
-  it('o que se digita no módulo não chega aos atalhos do CutFlow; Esc, Tab e Ctrl K passam', async () => {
+  it('o que se digita no módulo não chega aos atalhos do Piu Core; Esc, Tab e Ctrl K passam', async () => {
     fireEvent.click(within(sombra().querySelector('.side') as HTMLElement).getByRole('link', { name: 'Notas' }));
     const campo = await waitFor(() => tela().getByRole('textbox', { name: 'Filtrar notas' }));
     const ouvidas: string[] = [];
@@ -314,7 +320,7 @@ describe('endereço do módulo', () => {
     expect(hashDe({ pathname: '/auditoria', search: '?regra=x' })).toBe('#fiscal/auditoria?regra=x');
   });
 
-  it('com a tela fechada, navegar não mexe no endereço nem no histórico do CutFlow', () => {
+  it('com a tela fechada, navegar não mexe no endereço nem no histórico do Piu Core', () => {
     const rota = criarRota(() => false);
     const ir = vi.spyOn(window.history, 'go');
     rota.navegador.push('/notas');

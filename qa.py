@@ -1,4 +1,4 @@
-"""Comandos de qualidade do CutFlow (regra em docs/QUALIDADE.md). Só biblioteca padrão + requirements-dev.txt.
+"""Comandos de qualidade do Piu Core (regra em docs/QUALIDADE.md). Só biblioteca padrão + requirements-dev.txt.
 
     py -3 qa.py unit | js | lint | cover | all [-j N]
     py -3 qa.py mutate                       o que mudou desde o último commit, no escopo crítico

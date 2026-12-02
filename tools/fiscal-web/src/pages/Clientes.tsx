@@ -53,7 +53,7 @@ export function Clientes() {
           <EmptyState
             icon="ti-building-store"
             title="Cadastre seu primeiro cliente"
-            text="Cadastre pelo CNPJ ou importe os XMLs: o CutFlow reconhece a empresa nas notas e cria o cliente sozinho."
+            text="Cadastre pelo CNPJ ou importe os XMLs: o Piu Core reconhece a empresa nas notas e cria o cliente sozinho."
             action={<div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
               {canEdit && <button className="btn primary" onClick={() => setForm({ open: true, client: null })}><i className="ti ti-plus" />Novo cliente</button>}
               <button className="btn" onClick={() => nav('/importar')}><i className="ti ti-cloud-upload" />Importar notas</button>

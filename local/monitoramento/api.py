@@ -1,4 +1,4 @@
-"""Monitoramento: painel sobre esta máquina e o CutFlow, em tempo real. Só grava o próprio histórico e as regras.
+"""Monitoramento: painel sobre esta máquina e o Piu Core, em tempo real. Só grava o próprio histórico e as regras.
 
 GET  /api/local/monitoramento/ao-vivo/<seq>       as amostras depois de <seq> e o estado atual, direto da memória
 GET  /api/local/monitoramento/historico/<periodo> 15min, 1h, 24h ou 7d, a partir dos registros gravados
@@ -18,7 +18,7 @@ from monitoramento_coletor import Coletor
 from monitoramento_dados import Dados
 from monitoramento_gancho import Medidor
 
-INFO = {"nome": "Monitoramento", "descricao": "Saúde da máquina e do CutFlow em tempo real", "icone": "i-monitoramento"}
+INFO = {"nome": "Monitoramento", "descricao": "Saúde da máquina e do Piu Core em tempo real", "icone": "i-monitoramento"}
 STATIC = ("monitoramento.js", "monitoramento.css", "monitoramento-bricolage.woff2")
 PAGE = ("monitoramento.css", "monitoramento.js")
 # Sem REV_FILE: a tela busca sozinha a cada segundo.

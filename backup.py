@@ -49,7 +49,7 @@ SCRYPT_N = 2 ** 15
 SCRYPT_R = 8
 SCRYPT_P = 1
 SCRYPT_MAXMEM = 64 * 1024 * 1024
-MAX_BYTES = 512 * 1024 * 1024  # teto da soma descompactada dos arquivos do CutFlow, sem o banco (zip-bomb)
+MAX_BYTES = 512 * 1024 * 1024  # teto da soma descompactada dos arquivos do Piu Core, sem o banco (zip-bomb)
 # Teto do fiscal.db. Backup e restauração são feitos inteiros na memória, com mais algumas cópias do zip comprimido
 # (zip, cifra). Medido num banco de 164 MB que comprime muito bem: criar ~1,3x o banco, restaurar ~2,1x; um banco de
 # 1 GB pede de 1,5 a mais de 2 GB livres. Somado a MAX_BYTES (1,5 GB) fica abaixo do máximo que o AES-GCM cifra de uma
@@ -93,7 +93,7 @@ def _encrypt(data: bytes, senha: str) -> bytes:
 def _decrypt(blob: bytes, senha: str) -> bytes:
     _check_senha(senha)
     if len(blob) <= HEADER_LEN or blob[:len(MAGIC)] != MAGIC:
-        raise ValueError("Não é um arquivo de backup do CutFlow.")
+        raise ValueError("Não é um arquivo de backup do Piu Core.")
     header = blob[:HEADER_LEN]
     salt, nonce = header[len(MAGIC):len(MAGIC) + SALT_LEN], header[len(MAGIC) + SALT_LEN:]
     try:
