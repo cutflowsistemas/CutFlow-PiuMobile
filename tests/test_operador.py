@@ -158,7 +158,7 @@ class SessaoOperador(Base):
         self.assertEqual(self.req("GET", "/piu-montserrat.woff2", headers=self.h)[0], 403)   # só o arquivo da lista
 
     def test_alcanca_so_o_apontamento(self):
-        for path in ("/", "/index.html", "/app.js", "/local/producao/producao.js", "/local/demandas/demandas.js", "/?x=1"):
+        for path in ("/", "/index.html", "/app.js", "/tema.js", "/local/producao/producao.js", "/local/demandas/demandas.js", "/?x=1"):
             st, _, raw = self.req("GET", path, headers=self.h)
             self.assertEqual(st, 200, path)
         self.assertNotIn(b'id="user"', self.req("GET", "/", headers=self.h)[2])   # o app, não a página de login

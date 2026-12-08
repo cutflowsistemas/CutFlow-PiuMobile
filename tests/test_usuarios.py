@@ -445,6 +445,7 @@ class HostedUsuariosTests(unittest.TestCase):
         self.assertIn(b"/api/login", js)
         self.assertEqual(self.req("GET", "/login-fonte.woff2")[0], 200)
         self.assertEqual(self.req("GET", "/app.js")[0], 401)         # o resto continua fechado
+        self.assertEqual(self.req("GET", "/tema.js")[0], 401)
 
     def test_login_certo_e_errado(self):
         st, h, body = self.entrar()
@@ -474,7 +475,7 @@ class HostedUsuariosTests(unittest.TestCase):
         eu = json.loads(self.req("GET", "/api/eu", ck)[2])
         self.assertEqual((eu["papel"], eu["usuario"], eu["modulos"]), ("completo", "gustavo", ["demandas"]))
         self.assertEqual(self.req("GET", "/", ck)[0], 200)
-        for estatico in ("/app.js", "/geomopt.js", "/geomopt.worker.js", "/piu-montserrat.woff"):   # o que a página precisa (ROTAS_BASE)
+        for estatico in ("/app.js", "/tema.js", "/geomopt.js", "/geomopt.worker.js", "/piu-montserrat.woff"):   # o que a página precisa (ROTAS_BASE)
             self.assertEqual(self.req("GET", estatico, ck)[0], 200, estatico)
         for path in ("/api/store", "/api/project/x", "/api/product/x", "/api/plan/x"):
             self.assertEqual(self.req("GET", path, ck)[0], 403, path)

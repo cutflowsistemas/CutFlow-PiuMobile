@@ -16,6 +16,7 @@ import marca_piu
 
 PAGINA = (RAIZ / "index.html").read_text(encoding="utf-8")
 APP = (RAIZ / "app.js").read_text(encoding="utf-8")
+TEMA = RAIZ / "tema.js"   # aplica o tema salvo antes do 1º desenho (a CSP barra script inline)
 
 
 class DesenhoTests(unittest.TestCase):
@@ -114,11 +115,13 @@ class TemaPiuCoreTests(unittest.TestCase):
     def test_id_esta_nos_tres_lugares(self):
         ids = [i for i in self.ids_do_app() if i]
         self.assertIn("piucore", ids)
-        regex = re.search(r"\^\(([^)]*)\)\$/\.test\(t\)", PAGINA).group(1).split("|")
-        self.assertEqual(sorted(regex), sorted(ids))     # a regex do <head> aceita todos os temas do app, e só eles
-        barra = re.search(r"\{lima:[^}]*\}\[t\]", PAGINA).group(0)
+        tema = TEMA.read_text(encoding="utf-8")
+        regex = re.search(r"\^\(([^)]*)\)\$/\.test\(t\)", tema).group(1).split("|")
+        self.assertEqual(sorted(regex), sorted(ids))     # a regex do tema.js aceita todos os temas do app, e só eles
+        barra = re.search(r"\{lima:[^}]*\}\[t\]", tema).group(0)
         for i in ids:
             self.assertIn(i + ":'#", barra, i)           # cada tema tem a cor da barra do navegador
+        self.assertLess(PAGINA.index('<script src="/tema.js"></script>'), PAGINA.index("<style"))   # síncrono, antes do 1º desenho
         for i in ids:
             self.assertRegex(PAGINA, r'html\[data-tema="%s"\]\{' % i)
 

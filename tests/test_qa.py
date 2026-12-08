@@ -327,8 +327,11 @@ class Execucao(unittest.TestCase):
         with mock.patch.object(qa.shutil, "which", return_value=None):
             self.assertEqual(qa._js(), (1, ["js: node não encontrado"]))
 
+        checados = []
+
         def run(cmd, **kw):
             if cmd[1] == "--check":
+                checados.append(cmd[2])
                 return mock.Mock(returncode=1 if cmd[2].endswith("app.js") else 0, stderr=" erro de sintaxe ")
             if cmd[1] == "tests/e2e_jsdom.js":
                 raise qa.subprocess.TimeoutExpired(cmd, 1)
@@ -351,6 +354,13 @@ class Execucao(unittest.TestCase):
         rodados = [ln.split(":")[0] for ln in linhas if ln.startswith("tests/")]
         self.assertEqual(rodados, ["tests/%s.js" % c for c in telas])   # nenhum check de tela fica de fora
         self.assertTrue(all((qa.ROOT / f).is_file() for f in rodados), rodados)
+        # tema.js (aplica o tema salvo antes do 1º paint) entra no lint junto com app.js e o geomopt:
+        # sem isto, um erro de sintaxe nele passaria batido pelo "js: sintaxe" do qa.py.
+        for nome in ("app.js", "tema.js", "geomopt.js", "geomopt.worker.js"):
+            self.assertTrue(any(str(c).endswith(nome) for c in checados), nome)
+        sintaxe = {Path(c).relative_to(qa.ROOT).as_posix() for c in checados}   # e os .js de desktop/, editor/ e dos módulos
+        for nome in ("desktop/main.js", "editor/editor.js", "local/demandas/demandas.js"):
+            self.assertIn(nome, sintaxe)
         with mock.patch.object(qa.shutil, "which", return_value="node"), \
                 mock.patch.object(qa.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")), \
                 mock.patch.object(qa.subprocess, "call", return_value=1):                       # sem jsdom

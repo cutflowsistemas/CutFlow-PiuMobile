@@ -1,0 +1,1 @@
+try{var t=localStorage.getItem('cf-tema');if(/^(lima|ambar|rubi|violeta|esmeralda|claro|piucore)$/.test(t)){document.documentElement.dataset.tema=t;document.querySelector('meta[name=theme-color]').content={lima:'#0c0c0d',ambar:'#231a11',rubi:'#200c13',violeta:'#15102c',esmeralda:'#091c16',claro:'#ffffff',piucore:'#ebebeb'}[t]}}catch(e){}
