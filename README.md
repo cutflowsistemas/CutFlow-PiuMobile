@@ -101,7 +101,7 @@ Presets: chapas, materiais e espessuras padrão. Sistema: acesso por outros apar
 
 ## 🧩 Módulos
 
-Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o Piu Core tem seis módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (os cinco primeiros também no programa instalado, com uma licença válida que os libere; o Monitoramento não vai em instalador). O núcleo funciona inteiro sem nenhum deles.
+Além do núcleo (Produtos, Planejamento, Encaixar, Exportar), o Piu Core tem sete módulos de fábrica, que entram neste repositório e nos testes, mas só aparecem na tela com `NEST_LOCAL=1` (os cinco primeiros também no programa instalado, com uma licença válida que os libere; o Monitoramento e o Inventário não vão em instalador). O núcleo funciona inteiro sem nenhum deles.
 
 Para criar um módulo novo, siga o padrão em [docs/MODULOS.md](docs/MODULOS.md).
 
@@ -186,6 +186,21 @@ A saúde desta máquina e do Piu Core ao vivo, a cada segundo. Só o computador 
 - O que não tem fonte confiável aparece como indisponível, com o motivo; nenhum número é estimado sem base.
 - Grava só o próprio histórico (`data/monitoramento/`, no máximo 20 MB, fora do backup) e as regras de aviso. Os avisos aparecem apenas com a tela aberta.
 - Medido para Windows; no Linux faltam disco, energia e alguns detalhes. Custo medido com `py -3 local/monitoramento/bench_monitoramento.py`. Guia completo, com imagens, de como ler cada bloco e achar erros e gargalos: [docs/guia-monitoramento.pdf](docs/guia-monitoramento.pdf). Detalhes técnicos em [CONTRATO.md](local/monitoramento/CONTRATO.md).
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**Inventário**<br>
+Cadastro dos aparelhos e máquinas da fábrica, novos ou usados: o que é, onde está e quanto custou. Abas: Itens e Locais.
+
+- Código próprio (`PM-0001`, editável), nome, categoria, marca, modelo, nº de série, descrição, fotos, setor, posição e responsável.
+- Dados da compra (data, valor pago na época, fornecedor, nota fiscal anexada, garantia), situação e histórico de mudanças e manutenções.
+- Busca e filtros por local, categoria, situação e faixa de valor; totais da lista e exportação para planilha.
+- Etiqueta com QR code do código para colar na máquina.
+- Quem tem o módulo cadastra e move; dar baixa, reativar e excluir ficam com o computador principal ou um administrador.
+- Grava `data/inventario.json` e os anexos em `data/inventario-anexos/` (até 150 MB), os dois dentro do backup.
 
 </td>
 </tr>
@@ -385,7 +400,7 @@ flowchart LR
 | `backup.py` | Backup `.cfbak` criptografado e restauração |
 | `licenca.py`, `assinatura.py` | Licença da máquina e conferência das assinaturas Ed25519 |
 | `modpack.py` | Empacota e confere os módulos `.cfmod` |
-| `local/` | Módulos locais (Produção, Demandas, Custos, Indicadores, Fiscal e os seus) |
+| `local/` | Módulos locais (Produção, Demandas, Custos, Indicadores, Fiscal, Monitoramento, Inventário e os seus) |
 | `qa.py` | Autoteste: lint, testes, cobertura e mutação |
 | `editor/`, `esboco/` | Editor de Peças e o solver paramétrico (Rust → WASM) |
 | `tools/dwgconv/` | Conversor DWG próprio |

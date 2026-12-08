@@ -72,6 +72,9 @@ CRITICO = {
     "local/monitoramento/monitoramento_coleta.py": (["local/monitoramento/test_monitoramento_coleta.py", "local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_exato_pequenos.py"], None),
     "local/monitoramento/monitoramento_coleta_linux.py": (["local/monitoramento/test_monitoramento_coleta.py", "local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_exato_pequenos.py"], None),
     "local/monitoramento/monitoramento_coleta_win.py": (["local/monitoramento/test_monitoramento_coleta.py", "local/monitoramento/test_monitoramento_maquina.py", "local/monitoramento/test_monitoramento_coleta_win_exato.py"], None),
+    "local/inventario/api.py": (["local/inventario/test_inventario_api.py", "local/inventario/test_inventario_gate.py"], None),
+    "local/inventario/inventario_calc.py": (["local/inventario/test_inventario_calc.py"], None),
+    "local/inventario/inventario_anexos.py": (["local/inventario/test_inventario_api.py"], None),
     "local/demandas/demandas_store.py": (["local/demandas/test_demandas_store.py"], None),
     "local/demandas/demandas_calc.py": (["local/demandas/test_demandas_calc.py"], None),
     "local/demandas/demandas_agenda.py": (["local/demandas/test_demandas_agenda.py"], None),
@@ -223,7 +226,7 @@ def _js() -> tuple:
     checks = ["tests/geomopt_check.js", "tests/sketch_check.js"] + (["tests/backup_ui_check.js", "tests/e2e_jsdom.js", "tests/editor_ui_check.js",
                                            "tests/editor_e2e.js", "tests/producao_check.js",
                                            "tests/modulos_locais_check.js",
-                                           "tests/demandas_check.js", "tests/fiscal_check.js", "tests/monitoramento_check.js"] if tem_jsdom else [])
+                                           "tests/demandas_check.js", "tests/fiscal_check.js", "tests/monitoramento_check.js", "tests/inventario_check.js"] if tem_jsdom else [])
     if not tem_jsdom:
         linhas.append("js: jsdom não encontrado (NODE_PATH); checks de tela pulados")
 

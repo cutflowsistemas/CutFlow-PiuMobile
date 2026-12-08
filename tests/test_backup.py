@@ -192,6 +192,111 @@ PDF = b"%PDF-1.7\n" + b"d" * 30
 A1, A2, A3 = "a0123456789abcdef", "afedcba9876543210", "a00000000000000ff"
 
 
+class AnexosInventarioBackupTests(unittest.TestCase):
+    """Fotos e documentos do Inventário (data/inventario-anexos/) vão no mesmo .cfbak, junto com os das Demandas."""
+
+    def setUp(self):
+        self.d = fresh()
+        self.dest = Path(tempfile.mkdtemp(prefix="nest-bak-"))
+        self.inv = self.d / "inventario-anexos"
+        self.dem = self.d / "demandas-anexos"
+        self.inv.mkdir()
+        self.dem.mkdir()
+        (self.inv / (A1 + ".jpg")).write_bytes(JPG)
+        (self.inv / (A2 + ".pdf")).write_bytes(PDF)
+        (self.dem / (A3 + ".png")).write_bytes(PNG)
+        (self.d / "inventario.json").write_text('{"rev": 3}', encoding="utf-8")
+
+    def snap(self):
+        return {p.relative_to(self.d).as_posix(): p.read_bytes() for p in self.d.rglob("*")
+                if p.is_file() and not p.relative_to(self.d).as_posix().startswith("backups/")}
+
+    def test_ida_e_volta(self):
+        (self.inv / "lixo.txt").write_bytes(b"fora do padrao")
+        f = backup.criar(self.dest, SENHA)
+        raw = backup._read_backup(f, SENHA)
+        self.assertEqual({k for k in raw if "/" in k},
+                         {"inventario-anexos/%s.jpg" % A1, "inventario-anexos/%s.pdf" % A2,
+                          "demandas-anexos/%s.png" % A3})
+        for p in self.inv.iterdir():
+            p.unlink()
+        (self.inv / "a1111111111111111.jpg").write_bytes(JPG)
+        antes = backup.restaurar(f, SENHA)
+        self.assertEqual({p.name: p.read_bytes() for p in self.inv.iterdir()}, {A1 + ".jpg": JPG, A2 + ".pdf": PDF})
+        self.assertEqual([p.name for p in self.dem.iterdir()], [A3 + ".png"])
+        self.assertEqual([p.name for p in (antes / "inventario-anexos").iterdir()], ["a1111111111111111.jpg"])
+
+    def test_backup_antigo_guarda_as_fotos_atuais(self):
+        f = self.dest / "antigo.cfbak"
+        f.write_bytes(evil({"store.json": "{}"}))
+        antes = backup.restaurar(f, SENHA)
+        self.assertFalse(self.inv.exists())
+        self.assertEqual({p.name for p in (antes / "inventario-anexos").iterdir()}, {A1 + ".jpg", A2 + ".pdf"})
+
+    def test_recusa_nome_tipo_e_tamanho(self):
+        for name, data in (("inventario-anexos/../x.jpg", JPG), ("inventario-anexos/x.jpg", JPG),
+                           ("inventario-anexos/sub/%s.jpg" % A1, JPG), ("inventario-anexos/%s.jpg" % A1, PNG),
+                           ("inventario-anexos/%s.exe" % A1, JPG), ("outra-anexos/%s.jpg" % A1, JPG)):
+            f = self.dest / "evil.cfbak"
+            f.write_bytes(evil({"store.json": "{}", name: data}))
+            before = self.snap()
+            with self.assertRaises(ValueError, msg=name):
+                backup.restaurar(f, SENHA)
+            self.assertEqual(self.snap(), before, name)
+
+    def test_conta_no_teto(self):
+        (self.inv / (A1 + ".jpg")).write_bytes(JPG + b"\0" * 2000)
+        old = backup.MAX_BYTES
+        backup.MAX_BYTES = 1000
+        try:
+            with self.assertRaises(ValueError):
+                backup.criar(self.dest, SENHA)
+        finally:
+            backup.MAX_BYTES = old
+
+    def test_pasta_presa_devolve_a_que_ja_tinha_saido(self):
+        f = backup.criar(self.dest, SENHA)
+        (self.inv / "a2222222222222222.png").write_bytes(PNG)
+        before = self.snap()
+        real, presos = store._replace, []
+
+        def preso(src, dst, temporario=False):
+            if Path(src).name == "inventario-anexos" and not presos:
+                presos.append(src)
+                raise PermissionError("em uso")
+            real(src, dst, temporario)
+
+        store._replace = preso
+        try:
+            with self.assertRaises(PermissionError):
+                backup.restaurar(f, SENHA)
+        finally:
+            store._replace = real
+        self.assertEqual(self.snap(), before)
+
+    def test_falha_na_ultima_escrita_devolve_as_duas_pastas(self):
+        f = backup.criar(self.dest, SENHA)
+        (self.inv / "a2222222222222222.png").write_bytes(PNG)
+        (self.dem / "a3333333333333333.png").write_bytes(PNG)
+        before = self.snap()
+        real, calls = store._write_file, []
+
+        def boom(path, data):
+            calls.append(path)
+            if len(calls) == 3:   # os três anexos: as duas pastas já foram recriadas
+                raise OSError("disco cheio")
+            real(path, data)
+
+        store._write_file = boom
+        try:
+            with self.assertRaises(OSError):
+                backup.restaurar(f, SENHA)
+        finally:
+            store._write_file = real
+        self.assertEqual({p.parent.name for p in calls}, {"demandas-anexos", "inventario-anexos"})
+        self.assertEqual(self.snap(), before)
+
+
 class AnexosBackupTests(unittest.TestCase):
     """Anexos das Demandas (data/demandas-anexos/) no .cfbak: ida e volta, nomes e tipos recusados, backup antigo."""
 

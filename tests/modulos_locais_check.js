@@ -6,7 +6,7 @@ const REPO=path.resolve(__dirname,'..');
 const tmp=n=>fs.mkdtempSync(path.join(os.tmpdir(),n));
 const apaga=p=>fs.rmSync(p,{recursive:true,force:true,maxRetries:20,retryDelay:250});   // o Windows demora a soltar a pasta
 const PY=process.env.PYTHON||(process.platform==='win32'?'py':'python3');
-const MODS=['producao','custos','indicadores','demandas','fiscal','monitoramento'];
+const MODS=['producao','custos','indicadores','demandas','fiscal','monitoramento','inventario'];
 // fila de conexões 64 (padrão 5): com a máquina ocupada a página pede vários arquivos de uma vez e o Windows recusava
 function startServer(data,modulos){return new Promise((res,rej)=>{
   const code=`import sys;sys.path.insert(0,${JSON.stringify(REPO)});import server;from http.server import ThreadingHTTPServer;ThreadingHTTPServer.request_queue_size=64;s=ThreadingHTTPServer(('127.0.0.1',0),server.Handler);print(s.server_address[1],flush=True);s.serve_forever()`;

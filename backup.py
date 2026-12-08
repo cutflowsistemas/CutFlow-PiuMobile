@@ -6,6 +6,7 @@ O zip leva os `*.json` e `*.jsonl` do topo de `data/` (o mesmo conjunto de `stor
 menos `backup.json`: a senha guardada ali só abre nesta máquina e restaurar não deve mudar o destino.
 Leva também os anexos das Demandas (`data/demandas-anexos/<id>.jpg|png|pdf`) sob `demandas-anexos/`;
 backup antigo, sem eles, restaura igual (e deixa a pasta de anexos vazia, como faz com os .json que não tem).
+As fotos e documentos do Inventário (`data/inventario-anexos/`) vão do mesmo jeito, sob `inventario-anexos/`.
 O banco do módulo Fiscal (`data/fiscal.db`, SQLite em WAL) vai como `fiscal.db`: uma cópia consistente feita pela API
 de backup do SQLite (o arquivo vivo nunca é copiado), conferida (cabeçalho e integrity_check) ao gravar e ao
 restaurar. Ele tem teto de tamanho próprio (MAX_BANCO_BYTES), separado do dos demais arquivos (MAX_BYTES).
@@ -58,8 +59,8 @@ MAX_BANCO_BYTES = 1024 * 1024 * 1024
 MAX_ENTRIES = 10000
 CONFIG = "backup.json"
 NAME_RE = re.compile(r"^(?!(?:CON|PRN|AUX|NUL|COM\d|LPT\d)\.)[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}\.(json|jsonl)$", re.I)  # CON.json etc. são dispositivos no Windows
-ANEXOS = "demandas-anexos"
-ANEXO_RE = re.compile(r"^a[0-9a-f]{16}\.(jpg|png|pdf)$")   # o mesmo nome fechado de local/demandas/demandas_store.py
+PASTAS_ANEXOS = ("demandas-anexos", "inventario-anexos")   # Demandas e Inventário
+ANEXO_RE = re.compile(r"^a[0-9a-f]{16}\.(jpg|png|pdf)$")   # o mesmo nome fechado dos dois módulos
 MAGICO = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n", "pdf": b"%PDF-"}
 BANCO = "fiscal.db"
 BANCO_ARQUIVOS = tuple(BANCO + sufixo for sufixo in ("", "-wal", "-shm", "-journal"))   # andam sempre juntos
@@ -108,16 +109,15 @@ def _data_files() -> list:
 
 
 def _anexo_files() -> list:
-    pasta = store.data_dir() / ANEXOS
-    if not pasta.is_dir():
-        return []
-    return sorted(p for p in pasta.iterdir() if p.is_file() and ANEXO_RE.fullmatch(p.name))
+    pastas = (store.data_dir() / nome for nome in PASTAS_ANEXOS)
+    return sorted(p for pasta in pastas if pasta.is_dir() for p in pasta.iterdir()
+                  if p.is_file() and ANEXO_RE.fullmatch(p.name))
 
 
 def _anexo_ok(name: str, data: bytes) -> bool:
-    """Nome `demandas-anexos/<id>.<ext>` (sem subpasta nem ..) e bytes iniciais do tipo da extensão."""
+    """Nome `<pasta de anexos>/<id>.<ext>` (sem subpasta nem ..) e bytes iniciais do tipo da extensão."""
     pasta, _, arq = name.partition("/")
-    m = ANEXO_RE.fullmatch(arq) if pasta == ANEXOS else None
+    m = ANEXO_RE.fullmatch(arq) if pasta in PASTAS_ANEXOS else None
     return m is not None and data.startswith(MAGICO[m.group(1)])
 
 
@@ -181,7 +181,7 @@ def criar(destino: Path, senha: str, avisos: list | None = None) -> Path:
     with store.LOCK:  # cópia consistente: nenhuma gravação no meio da leitura
         files = {p.name: p.read_bytes() for p in _data_files()}
         # anexo nunca é reescrito (nome inédito a cada envio): ler sem o LOCK das Demandas não pega meio arquivo
-        files.update({"%s/%s" % (ANEXOS, p.name): p.read_bytes() for p in _anexo_files()})
+        files.update({"%s/%s" % (p.parent.name, p.name): p.read_bytes() for p in _anexo_files()})
         try:
             banco = _banco_copia()
         except BancoDeFora as exc:
@@ -237,7 +237,7 @@ def podar(destino: Path, manter: int) -> list:
 
 
 def _read_backup(arquivo: Path, senha: str) -> dict:
-    """Descriptografa e valida tudo; devolve {nome: texto}; anexo ("demandas-anexos/<arq>") e "fiscal.db" em bytes.
+    """Descriptografa e valida tudo; devolve {nome: texto}; anexo ("<pasta>/<arq>") e "fiscal.db" em bytes.
     Nada em data/ é tocado aqui."""
     arquivo = Path(arquivo)
     if arquivo.stat().st_size > MAX_BYTES + MAX_BANCO_BYTES + HEADER_LEN + 16:
@@ -257,7 +257,7 @@ def _read_backup(arquivo: Path, senha: str) -> dict:
             out = {}
             for info in infos:
                 name = info.filename
-                if name.startswith(ANEXOS + "/") and name not in out:
+                if name.startswith(tuple(p + "/" for p in PASTAS_ANEXOS)) and name not in out:
                     data = zf.read(info)   # o tamanho lido é limitado por file_size
                     if not _anexo_ok(name, data):
                         raise ValueError("Backup com anexo inválido: %r" % name[:80])
@@ -309,14 +309,14 @@ def restaurar(arquivo: Path, senha: str) -> Path:
             n += 1
             antes = root / "backups" / ("%s-%d" % (stamp, n))
         antes.mkdir(parents=True)
-        anexos = root / ANEXOS
         try:
-            # o banco, a pasta de anexos inteira e os .json, nesta ordem: se o Windows segurar algo, tudo volta
+            # o banco, as pastas de anexos inteiras e os .json, nesta ordem: se o Windows segurar algo, tudo volta
             for nome in do_banco:
                 if (root / nome).exists():
                     store._replace(root / nome, antes / nome)
-            if anexos.exists():
-                store._replace(anexos, antes / ANEXOS)
+            for nome in PASTAS_ANEXOS:
+                if (root / nome).exists():
+                    store._replace(root / nome, antes / nome)
             for p in _data_files():
                 for f in (p, p.with_name(p.name + ".bak")):
                     if f.exists():
@@ -329,12 +329,13 @@ def restaurar(arquivo: Path, senha: str) -> Path:
                 if name == BANCO:
                     store._write_file(root / name, text)
                 elif isinstance(text, bytes):   # anexo
-                    anexos.mkdir(exist_ok=True)
+                    (root / name).parent.mkdir(exist_ok=True)
                     store._write_file(root / name, text)
                 else:
                     store.atomic_write(root / name, text)
         except BaseException:   # falhou no meio: tira o que entrou e devolve o que estava em `antes`
-            shutil.rmtree(anexos, ignore_errors=True)
+            for nome in PASTAS_ANEXOS:
+                shutil.rmtree(root / nome, ignore_errors=True)
             for nome in do_banco:   # o que não saiu do lugar não pode ser apagado
                 with suppress(OSError):   # banco preso não pode impedir a volta dos .json
                     (root / nome).unlink(missing_ok=True)

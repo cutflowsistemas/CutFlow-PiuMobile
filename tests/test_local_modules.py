@@ -246,7 +246,7 @@ class LocalModuleTests(unittest.TestCase):
     def test_gitignore_e_instalador(self):
         gi = (ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertRegex(gi, r"(?m)^local/\*$")   # tudo fora; só os independentes entram por exceção
-        self.assertEqual(sorted(re.findall(r"(?m)^!local/([a-z0-9_-]+)/$", gi)), ["custos", "demandas", "fiscal", "indicadores", "monitoramento", "producao"])
+        self.assertEqual(sorted(re.findall(r"(?m)^!local/([a-z0-9_-]+)/$", gi)), ["custos", "demandas", "fiscal", "indicadores", "inventario", "monitoramento", "producao"])
         build = (ROOT / "installer" / "build.ps1").read_text(encoding="utf-8")
         listed = build.split("foreach ($f in ", 1)[1].split(")", 1)[0]
         self.assertNotIn("local", listed)
