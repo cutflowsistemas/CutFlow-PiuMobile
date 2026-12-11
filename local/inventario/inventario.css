@@ -46,6 +46,20 @@ main[data-view="inventario"] .viewbar,main[data-view="inventario"] .runbar,main[
 #inventarioboard .inventario-sit-parado{color:var(--mu)}
 #inventarioboard .inventario-sit-manut{color:var(--warn)}
 #inventarioboard .inventario-sit-baixado{color:var(--bad)}
+#inventarioboard .inventario-sit-novo{color:color-mix(in srgb,#2b7fd0 80%,var(--tx))}
+#inventarioboard .inventario-sit-usado{color:color-mix(in srgb,#8b5cc7 80%,var(--tx))}
+#inventarioboard .inventario-sit-aguarda{color:color-mix(in srgb,#d9731a 80%,var(--tx))}
+#inventarioboard .inventario-sit-venda{color:color-mix(in srgb,#14948a 80%,var(--tx))}
+#inventarioboard .inventario-sit-vendido{color:var(--mu);border-style:dashed}
+#inventarioboard .inventario-sit-lixo{color:var(--bg2);background:var(--bad);border-color:var(--bad)}
+#inventarioboard .inventario-barra .inventario-sit-lixo{color:var(--bad)}
+#inventarioboard .inventario-n{font-size:var(--t-xs);color:var(--mu);border:1px solid var(--ln2);border-radius:var(--r1);padding:0 6px;margin-left:6px}
+#inventarioboard .inventario-pecas{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3)}
+#inventarioboard .inventario-peca-linha{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:var(--s2);align-items:center;padding:var(--s2) var(--s3);border-bottom:1px solid var(--ln)}
+#inventarioboard .inventario-peca-linha:last-child{border-bottom:0}
+#inventarioboard .inventario-peca-linha small{display:block;color:var(--mu);font-size:var(--t-sm)}
+#inventarioboard .inventario-peca-linha span{overflow-wrap:anywhere}
+#inventarioboard .inventario-acoes select{width:auto}
 #inventarioboard .inventario-cond{font-size:var(--t-xs);color:var(--mu);border:1px solid var(--ln2);border-radius:var(--r1);padding:1px 6px;margin-left:6px;text-transform:uppercase}
 #inventarioboard .inventario-cards{display:none}
 #inventarioboard .inventario-vazio{display:flex;flex-direction:column;align-items:center;gap:var(--s3);text-align:center;padding:48px var(--s4);color:var(--mu)}
@@ -95,25 +109,37 @@ main[data-view="inventario"] .viewbar,main[data-view="inventario"] .runbar,main[
 #inventarioboard .inventario-hist b{display:block;font-weight:600}
 #inventarioboard .inventario-hist small{color:var(--mu);font-size:var(--t-sm)}
 
-/* etiqueta: sempre preta no branco, na tela e no papel */
-#inventarioboard .inventario-etq,#inventarioprint .inventario-etq{display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;background:#fff;color:#000;border:1px solid #999;padding:8px 12px}
-#inventarioboard .inventario-etq svg,#inventarioprint .inventario-etq svg{width:96px;height:96px;flex:none;fill:#000}
-#inventarioboard .inventario-etq div,#inventarioprint .inventario-etq div{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:200px}
-#inventarioboard .inventario-etq small,#inventarioprint .inventario-etq small{font-size:9px;letter-spacing:.14em;text-transform:uppercase}
-#inventarioboard .inventario-etq b,#inventarioprint .inventario-etq b{font:700 18px/1.1 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
-#inventarioboard .inventario-etq span,#inventarioprint .inventario-etq span{font-size:11px;overflow-wrap:anywhere}
+/* etiqueta: medidas em mm (o que sai na impressora), sempre preta no branco */
+#inventarioboard .inventario-etq,#inventarioprint .inventario-etq{display:flex;align-items:center;gap:calc(2mm * var(--k));width:var(--w);height:var(--h);flex:none;overflow:hidden;box-sizing:border-box;padding:calc(1.5mm * var(--k)) 2mm;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;line-height:1.15;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#inventarioboard .inventario-etq{box-shadow:0 0 0 1px #999}
+#inventarioboard .inventario-etq svg,#inventarioprint .inventario-etq svg{width:var(--qr);height:var(--qr);flex:none;fill:#000}
+#inventarioboard .inventario-etq-tx,#inventarioprint .inventario-etq-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:calc(.4mm * var(--k));font-size:calc(2.5mm * var(--k))}
+#inventarioboard .inventario-etq-tx>*,#inventarioprint .inventario-etq-tx>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#inventarioboard .inventario-etq-topo,#inventarioprint .inventario-etq-topo{display:flex;justify-content:space-between;align-items:center;gap:1mm}
+#inventarioboard .inventario-etq-marca,#inventarioprint .inventario-etq-marca{font-size:calc(1.9mm * var(--k));letter-spacing:.12em;text-transform:uppercase;overflow:hidden;white-space:nowrap}
+#inventarioboard .inventario-etq-st,#inventarioprint .inventario-etq-st{flex:none;align-self:flex-start;background:#000;color:#fff;font-weight:700;text-transform:uppercase;font-size:calc(2.3mm * var(--k));padding:.2mm 1mm}
+#inventarioboard .inventario-etq-cod,#inventarioprint .inventario-etq-cod{font:700 calc(4.4mm * var(--k))/1.05 Consolas,ui-monospace,monospace}
+#inventarioboard .inventario-etq-nome,#inventarioprint .inventario-etq-nome{font-weight:700;font-size:calc(3mm * var(--k))}
+#inventarioboard .inventario-etq-p .inventario-etq-cod,#inventarioboard .inventario-etq-pp .inventario-etq-cod,#inventarioprint .inventario-etq-p .inventario-etq-cod,#inventarioprint .inventario-etq-pp .inventario-etq-cod{font-size:calc(3.9mm * var(--k))}
+#inventarioboard .inventario-previa{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s3);background:var(--sf3);padding:var(--s4);overflow:auto;max-height:260px;flex:none}
+#inventarioboard .inventario-rolar{overflow:auto;padding:1px}
 #inventarioprint{display:none}
 @media print{
-  body.inventario-imprimindo{height:auto;overflow:visible;background:#fff;padding:0}
+  body.inventario-imprimindo{height:auto;overflow:visible;background:#fff;padding:0;margin:0}
   body.inventario-imprimindo>*{display:none!important}
-  body.inventario-imprimindo>#inventarioprint{display:flex!important;flex-wrap:wrap;gap:4mm}
-  #inventarioprint .inventario-etq{break-inside:avoid}
+  body.inventario-imprimindo>#inventarioprint{display:block!important}
+  #inventarioprint .inventario-etq{break-after:page}
+  #inventarioprint .inventario-etq:last-child{break-after:auto}
 }
 
 /* diálogos */
 #inventarioboard .inventario-dlg{margin:auto;padding:0;width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);color:var(--tx);background:var(--bg2);border:1px solid var(--ln);border-radius:var(--r3);box-shadow:var(--sh)}
 #inventarioboard .inventario-dlg::backdrop{background:var(--scrim)}
-#inventarioboard .inventario-mover,#inventarioboard .inventario-pergunta{width:min(520px,calc(100% - 24px))}
+#inventarioboard .inventario-mover,#inventarioboard .inventario-pergunta,#inventarioboard .inventario-peca,#inventarioboard .inventario-separar{width:min(560px,calc(100% - 24px))}
+#inventarioboard .inventario-etiquetas{width:min(620px,calc(100% - 24px))}
+#inventarioboard .inventario-pilha,#inventarioboard .inventario-proprios{display:flex;flex-direction:column;gap:var(--s4)}
+#inventarioboard .inventario-proprios:empty{display:none}
+#inventarioboard .inventario-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
 #inventarioboard .inventario-dlg[open]{overflow:hidden}
 #inventarioboard .inventario-dlg form{display:flex;flex-direction:column;max-height:calc(100vh - 26px)}
 #inventarioboard .inventario-dlg header{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:var(--s4);border-bottom:1px solid var(--ln)}
@@ -135,21 +161,164 @@ main[data-view="inventario"] .viewbar,main[data-view="inventario"] .runbar,main[
   #inventarioboard .inventario-busca{grid-column:1/-1}
   #inventarioboard .inventario-valor{grid-column:span 2}
 }
+
+/* ---------- visual moderno e animações ---------- */
+@keyframes inv-in{from{opacity:0;transform:translateY(10px)}}
+@keyframes inv-pop{from{opacity:0;transform:translateY(8px) scale(.97)}}
+@keyframes inv-slide{from{opacity:.4;transform:translateX(36px)}}
+@keyframes inv-up{from{opacity:.4;transform:translateY(48px)}}
+@keyframes inv-fade{from{opacity:0}}
+@keyframes inv-grow{from{transform:scaleX(0)}}
+@keyframes inv-pulse{50%{opacity:.3}}
+@keyframes inv-float{50%{transform:translateY(-5px)}}
+#inventarioboard .inventario-mais-btn,#inventarioboard .inventario-filtrar{display:none}
+#inventarioboard .inventario-menu{display:contents}
+#inventarioboard button{transition:background-color .15s,border-color .15s,color .15s,transform .15s var(--ease),box-shadow .2s}
+#inventarioboard button:active:not(:disabled){transform:scale(.97)}
+#inventarioboard input:focus,#inventarioboard select:focus,#inventarioboard textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 22%,transparent);outline:0}
+#inventarioboard .inventario-topo h2{letter-spacing:-.02em}
+/* abas: sublinhado que cresce do centro */
+#inventarioboard .inventario-abas button{position:relative;border-bottom-color:transparent;transition:color .2s,background-color .2s}
+#inventarioboard .inventario-abas button::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--ac);transform:scaleX(0);transition:transform .28s var(--ease)}
+#inventarioboard .inventario-abas button[aria-pressed="true"]{border-color:transparent}
+#inventarioboard .inventario-abas button[aria-pressed="true"]::after{transform:scaleX(1)}
+#inventarioboard .inventario-abas button:hover:not([aria-pressed="true"]){background:color-mix(in srgb,var(--ac) 6%,transparent);color:var(--tx)}
+/* indicadores com faixa de cor e leve elevação */
+#inventarioboard .inventario-kpi{position:relative;overflow:hidden;transition:transform .22s var(--ease),box-shadow .22s,border-color .22s}
+#inventarioboard .inventario-kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ac);opacity:.75}
+#inventarioboard .inventario-warn::before{background:var(--warn)}
+#inventarioboard .inventario-bad::before{background:var(--bad)}
+#inventarioboard .inventario-kpi:hover{transform:translateY(-2px);box-shadow:var(--sh);border-color:var(--ln2)}
+#inventarioboard .inventario-tab{box-shadow:0 1px 0 color-mix(in srgb,var(--tx) 4%,transparent)}
+#inventarioboard tbody td{transition:background-color .15s,box-shadow .15s}
+#inventarioboard tbody tr:hover td:first-child{box-shadow:inset 3px 0 var(--ac)}
+#inventarioboard .inventario-sit{transition:background-color .2s,color .2s}
+#inventarioboard .inventario-sit-manut::before,#inventarioboard .inventario-sit-aguarda::before{animation:inv-pulse 1.8s ease-in-out infinite}
+#inventarioboard .inventario-local{transition:transform .22s var(--ease),box-shadow .22s,border-color .22s}
+#inventarioboard .inventario-local:hover{transform:translateY(-3px);box-shadow:var(--sh);border-color:var(--ln2)}
+#inventarioboard .inventario-barra i{transform-origin:left}
+#inventarioboard .inventario-vazio .ic{animation:inv-float 3.2s ease-in-out infinite}
+/* entrada escalonada: só ao abrir a tela ou trocar de aba (a classe sai sozinha) */
+#inventarioboard.inventario-anima .inventario-kpi,#inventarioboard.inventario-anima tbody tr,#inventarioboard.inventario-anima .inventario-card,#inventarioboard.inventario-anima .inventario-local{animation:inv-in .45s var(--ease) both}
+#inventarioboard.inventario-anima .inventario-barra i{animation:inv-grow .7s var(--ease) .2s both}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(1){animation-delay:0ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(2){animation-delay:40ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(3){animation-delay:80ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(4){animation-delay:120ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(5){animation-delay:160ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(6){animation-delay:200ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(7){animation-delay:240ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(8){animation-delay:280ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(9){animation-delay:320ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(10){animation-delay:360ms}
+#inventarioboard.inventario-anima .inventario-kpi:nth-child(n+11){animation-delay:400ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(1){animation-delay:0ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(2){animation-delay:40ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(3){animation-delay:80ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(4){animation-delay:120ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(5){animation-delay:160ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(6){animation-delay:200ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(7){animation-delay:240ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(8){animation-delay:280ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(9){animation-delay:320ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(10){animation-delay:360ms}
+#inventarioboard.inventario-anima tbody tr:nth-child(n+11){animation-delay:400ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(1){animation-delay:0ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(2){animation-delay:40ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(3){animation-delay:80ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(4){animation-delay:120ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(5){animation-delay:160ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(6){animation-delay:200ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(7){animation-delay:240ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(8){animation-delay:280ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(9){animation-delay:320ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(10){animation-delay:360ms}
+#inventarioboard.inventario-anima .inventario-card:nth-child(n+11){animation-delay:400ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(1){animation-delay:0ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(2){animation-delay:40ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(3){animation-delay:80ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(4){animation-delay:120ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(5){animation-delay:160ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(6){animation-delay:200ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(7){animation-delay:240ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(8){animation-delay:280ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(9){animation-delay:320ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(10){animation-delay:360ms}
+#inventarioboard.inventario-anima .inventario-local:nth-child(n+11){animation-delay:400ms}
+/* ficha, fundo e diálogos */
+#inventarioboard .inventario-scrim:not([hidden]){animation:inv-fade .2s ease}
+#inventarioboard .inventario-ficha:not([hidden]){animation:inv-slide .32s var(--ease)}
+#inventarioboard .inventario-ficha>header{background:linear-gradient(180deg,color-mix(in srgb,var(--ac) 7%,var(--bg2)),var(--bg2))}
+#inventarioboard .inventario-dlg[open]{animation:inv-pop .24s var(--ease)}
+#inventarioboard .inventario-dlg[open]::backdrop{animation:inv-fade .2s ease}
+#inventarioboard .inventario-fotos img{transition:transform .35s var(--ease)}
+#inventarioboard .inventario-fotos figure>button:first-child:hover img{transform:scale(1.07)}
+#inventarioboard .inventario-hist li{position:relative}
+#inventarioboard .inventario-hist li::before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 3px var(--bg2)}
+/* envio de arquivo: botão de verdade e área de toque grande */
+#inventarioboard .inventario-arquivo{transition:border-color .2s,background-color .2s}
+#inventarioboard .inventario-arquivo:hover,#inventarioboard .inventario-arquivo:focus-within{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 5%,transparent)}
+#inventarioboard .inventario-arquivo input[type=file]{width:100%;border:0;background:transparent;padding:0;color:var(--mu);font-size:var(--t-sm)}
+#inventarioboard input[type=file]::file-selector-button{margin-right:var(--s3);min-height:40px;padding:0 16px;border:1px solid var(--ac);border-radius:var(--r2);background:var(--ac);color:var(--on);font:inherit;font-weight:650;cursor:pointer}
+
+/* ---------- celular ---------- */
 @media(max-width:760px){
   #inventarioboard{overflow:visible}
-  #inventarioboard .inventario-kpi b{font-size:var(--t-lg)}
-  #inventarioboard .inventario-filtros>:nth-child(4){grid-column:1/-1}
-  #inventarioboard .inventario-filtros{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #inventarioboard .inventario-valor,#inventarioboard .inventario-filtros>button{grid-column:1/-1}
+  #inventarioboard .inventario{gap:var(--s3)}
+  /* topo: título, Cadastrar em destaque e ⋯ com Exportar / Etiquetas */
+  #inventarioboard .inventario-topo{align-items:stretch;flex-direction:column}
+  #inventarioboard .inventario-topo>.inventario-btns{width:100%;flex-wrap:wrap}
+  #inventarioboard .inventario-btns>.pri{flex:1;min-height:48px}
+  #inventarioboard .inventario-mais-btn{display:inline-flex;flex:none;width:48px;min-height:48px}
+  #inventarioboard .inventario-mais-btn[aria-expanded="true"]{background:var(--sf3)}
+  #inventarioboard .inventario-menu{display:none;flex:1 0 100%;order:3;gap:var(--s2)}
+  #inventarioboard .inventario-btns.aberto .inventario-menu{display:flex;animation:inv-in .2s var(--ease)}
+  #inventarioboard .inventario-menu>button{flex:1}
+  /* abas viram chips que rolam de lado */
+  #inventarioboard .inventario-abas{overflow-x:auto;gap:var(--s2);border-bottom:0;margin:0 calc(var(--s3) * -1);padding:0 var(--s3);scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding-inline:var(--s3)}
+  #inventarioboard .inventario-abas::-webkit-scrollbar,#inventarioboard .inventario-kpis::-webkit-scrollbar,#inventarioboard .inventario-acoes::-webkit-scrollbar{display:none}
+  #inventarioboard .inventario-abas button{flex:none;min-height:40px;scroll-snap-align:start;padding:0 14px;background:var(--sf);border:1px solid var(--ln);border-radius:var(--pill)}
+  #inventarioboard .inventario-abas button::after{display:none}
+  #inventarioboard .inventario-abas button[aria-pressed="true"]{background:var(--ac);border-color:var(--ac);color:var(--on)}
+  #inventarioboard .inventario-abas button[aria-pressed="true"] .inventario-n{border-color:currentColor;color:inherit}
+  /* indicadores em carrossel */
+  #inventarioboard .inventario-kpis{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:var(--s2);margin:0 calc(var(--s3) * -1);padding:0 var(--s3);scrollbar-width:none;scroll-padding-inline:var(--s3)}
+  #inventarioboard .inventario-kpi{flex:0 0 150px;scroll-snap-align:start}
+  #inventarioboard .inventario-kpi b{font-size:var(--t-xl)}
+  /* busca sempre à vista; o resto atrás do botão de filtros */
+  #inventarioboard .inventario-filtros{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+  #inventarioboard .inventario-busca{grid-column:1}
+  #inventarioboard .inventario-filtrar{display:inline-flex;grid-column:2;width:48px;min-height:48px}
+  #inventarioboard .inventario-filtrar[aria-expanded="true"]{background:var(--ac);border-color:var(--ac);color:var(--on)}
+  #inventarioboard .inventario-filtros>:not(.inventario-busca):not(.inventario-filtrar){display:none;grid-column:1/-1}
+  #inventarioboard .inventario-filtros.aberto>:not(.inventario-busca):not(.inventario-filtrar){display:flex;animation:inv-in .22s var(--ease) both}
+  /* lista em cartões */
+  #inventarioboard .inventario-tab{background:transparent;border:0;overflow:visible;box-shadow:none}
   #inventarioboard table{display:none}
-  #inventarioboard .inventario-cards{display:flex;flex-direction:column}
-  #inventarioboard .inventario-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px var(--s3);text-align:left;white-space:normal;background:transparent;border-width:0 0 1px;border-radius:0;padding:var(--s3)}
-  #inventarioboard .inventario-card:last-child{border-bottom:0}
+  #inventarioboard .inventario-cards{display:flex;flex-direction:column;gap:var(--s2)}
+  #inventarioboard .inventario-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px var(--s3);text-align:left;white-space:normal;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:14px;min-height:64px}
+  #inventarioboard .inventario-card:active{transform:scale(.985)}
   #inventarioboard .inventario-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);color:var(--mu);font-size:var(--t-sm)}
-  #inventarioboard .inventario-g3,#inventarioboard .inventario-dados{grid-template-columns:minmax(0,1fr)}
+  #inventarioboard .inventario-g3,#inventarioboard .inventario-g2,#inventarioboard .inventario-dados{grid-template-columns:minmax(0,1fr)}
+  #inventarioboard .inventario-previa .inventario-etq{zoom:.8}
+  #inventarioboard .inventario-peca-linha{grid-template-columns:minmax(0,1fr)}
   #inventarioboard .inventario-span2{grid-column:auto}
+  /* ficha em tela cheia; ações numa fileira que rola de lado (Dar baixa e Excluir no fim) */
+  #inventarioboard .inventario-ficha:not([hidden]){width:100%;height:100dvh;border-left:0;animation-name:inv-up}
+  #inventarioboard .inventario-ficha>header{padding:var(--s3)}
+  #inventarioboard .inventario-ficha>header>button{min-width:48px;min-height:48px}
+  #inventarioboard .inventario-acoes{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;padding:10px var(--s3);scrollbar-width:none;scroll-padding-inline:var(--s3)}
+  #inventarioboard .inventario-acoes>*{flex:none;scroll-snap-align:start}
+  #inventarioboard .inventario-acoes select{min-width:150px}
+  #inventarioboard .inventario-ficha>.inventario-corpo{padding:var(--s3) var(--s3) calc(var(--s5) + env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
+  #inventarioboard .inventario-fotos{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #inventarioboard .inventario-dados div{display:flex;justify-content:space-between;gap:var(--s3)}
+  #inventarioboard .inventario-dados dd{text-align:right}
+  /* diálogos: formulários longos em tela cheia, perguntas curtas como folha de baixo */
   #inventarioboard .inventario-dlg{width:100%;max-width:100%;max-height:100%;height:100%;margin:0;border-radius:0}
-  #inventarioboard .inventario-dlg form{height:100%;max-height:100vh}
+  #inventarioboard .inventario-dlg form{height:100%;max-height:100dvh}
   #inventarioboard .inventario-dlg .inventario-corpo{flex:1}
+  #inventarioboard .inventario-pergunta[open],#inventarioboard .inventario-mover[open],#inventarioboard .inventario-separar[open]{height:auto;max-height:92dvh;margin:auto 0 0;border-radius:var(--r3) var(--r3) 0 0;animation-name:inv-up}
+  #inventarioboard .inventario-pergunta form,#inventarioboard .inventario-mover form,#inventarioboard .inventario-separar form{height:auto;max-height:92dvh;padding-bottom:env(safe-area-inset-bottom,0px)}
   #inventarioboard .inventario-zoom{height:auto;margin:auto}
 }

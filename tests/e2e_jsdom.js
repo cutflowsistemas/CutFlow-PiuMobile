@@ -318,6 +318,20 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      w.fetch=(u,o)=>u==='/api/cdr'?Promise.resolve(new Response('Não foi possível ler este CDR (x).',{status:400})):real(u,o);
      const bad=await w.analyze(new w.File(['x'],'Ruim.cdr'));
      ok(/Não foi possível ler este CDR/.test(bad.err)&&!bad.parts.length,'CDR ilegível mostra o erro do servidor na revisão');
+     // leitor rápido: a revisão avisa e deixa reler pelo CorelDRAW, mantendo o que foi escolhido na linha
+     {const pedidos=[];let falha=false;
+      w.fetch=(u,o)=>{if(u!=='/api/cdr')return real(u,o);const corel=o.headers['X-Cdr-Corel']==='1';pedidos.push(corel);
+        return Promise.resolve(corel&&falha?new Response('Corel fora.',{status:400}):new Response(cdrDxf,{headers:{'X-Cdr-Leitor':corel?'corel':'tracedraw'}}))};
+      const q=s=>w.document.querySelector(s),r0=await w.analyze(new w.File(['CDR'],'Rapido_6mm.cdr'));
+      w.reviewImport([r0]);const sv=q('#sepNo');if(sv&&!q('#sepModal').hidden)sv.click();
+      ok(r0.rapido&&/leitor rápido: confira as peças/.test(q('#impBody').textContent)&&!!q('#impBody [data-corel]'),'revisão avisa que o CDR veio do leitor rápido');
+      const th=q('#impBody [data-k="th"]');th.value='15';th.dispatchEvent(new w.Event('input',{bubbles:true}));
+      falha=true;q('#impBody [data-corel]').click();await sleep(300);
+      ok(!!q('#impBody [data-corel]')&&!q('#impBody [data-corel]').disabled&&!q('#impOk').disabled,'releitura que falha mantém a linha e libera importar');
+      falha=false;q('#impBody [data-corel]').click();ok(q('#impBody [data-corel]').disabled&&q('#impOk').disabled,'durante a releitura não dá para importar nem pedir de novo');
+      await sleep(300);
+      ok(!q('#impBody [data-corel]')&&q('#impBody [data-k="th"]').value==='15'&&pedidos.join()==='false,true,true','relido pelo Corel: sem o aviso e com a espessura escolhida: '+pedidos.join());
+      q('#impNo').click()}
      w.fetch=real}
     // redesenho de Exportar, Presets e Sistema: grades que usam a largura, ids de sempre nos blocos novos
     {const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'),sec=v=>w.document.querySelector('.sec[data-view="'+v+'"]'),inn=(v,id)=>!!sec(v).querySelector('#'+id);
@@ -328,6 +342,18 @@ const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1};
      ok(!html.includes('class="g4 subbody"')&&html.includes('.pin-grid{display:grid')&&!!sec('sistema').querySelector('#netPins .pin-grid .pin-card #netPinV')&&html.includes('grid-template-rows:auto auto auto')&&html.includes('main[data-view="sistema"] .sec .body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3);align-items:stretch}'),'sem classe subbody forçando coluna, PINs em mini-cartões e linhas da grade automáticas');
      ok(['presetList','presetName','presetSave','unit','defMat'].every(i=>inn('presets',i))&&!!sec('presets').querySelector('.pr-grid .pr-list #presetList')&&!!sec('presets').querySelector('.pr-grid .pr-form #presetSave'),'Presets: lista e formulário lado a lado, ids mantidos');
      ok(['temaGrid','net','bk','mods','lic','bkPw','bkInt'].every(i=>inn('sistema',i))&&!!sec('sistema').querySelector('#bk .g3 #bkPw'),'Sistema: blocos e ids mantidos, backup com 3 campos na linha')}
+    // celular: barra de baixo com 3 atalhos + "Mais"; a folha lista as telas visíveis e abre a escolhida
+    {const D=w.document,vis=[...D.querySelectorAll('.rail .nav[data-view]')].filter(b=>!b.hidden),fav=()=>[...D.querySelectorAll('.rail .nav[data-view].m-fav')].filter(b=>!b.hidden).map(b=>b.dataset.view),sh=D.getElementById('maisSheet'),mais=D.getElementById('navMais');
+     const antes=fav();
+     ok(!!mais&&!!sh&&sh.hidden&&antes.includes('produtos')&&antes.includes('planejamento')&&antes.length===3,'barra de baixo: Produtos, Planejamento e uma terceira tela');
+     mais.click();const itens=[...sh.querySelectorAll('.ms-it')];
+     ok(!sh.hidden&&mais.getAttribute('aria-expanded')==='true'&&itens.length===vis.length&&itens.every(i=>vis.some(b=>b.dataset.view===i.dataset.view)),'"Mais" lista exatamente as telas do menu que estão visíveis');
+     ok(!itens.some(i=>i.dataset.view==='usuarios')||!D.querySelector('.rail .nav[data-view="usuarios"]').hidden,'tela escondida do menu não aparece no "Mais"');
+     D.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+     ok(sh.hidden&&mais.getAttribute('aria-expanded')==='false','Esc fecha o "Mais"');
+     mais.click();[...sh.querySelectorAll('.ms-it')].find(i=>i.dataset.view==='export').click();
+     ok(sh.hidden&&D.querySelector('main').dataset.view==='export'&&fav().includes('export')&&fav().length===3,'escolher no "Mais" abre a tela e ela vira o 3º atalho');
+     mais.click();sh.querySelector('[data-fechar]').click();ok(sh.hidden,'toque no fundo fecha o "Mais"')}
     // Piques: linhas abertas dentro da peça (no perímetro e soltas no meio) vão com ela até a exportação
     {const W=s=>w.eval(s),L=(a,b)=>`0\nLINE\n8\n0\n10\n${a[0]}\n20\n${a[1]}\n11\n${b[0]}\n21\n${b[1]}\n`,J=JSON.stringify,R=v=>J(v,(k,x)=>typeof x==='number'?+x.toFixed(6):x);
      const openPoly=p=>'0\nLWPOLYLINE\n8\n0\n90\n'+p.length+'\n70\n0\n'+p.map(([x,y])=>'10\n'+x+'\n20\n'+y+'\n').join('');

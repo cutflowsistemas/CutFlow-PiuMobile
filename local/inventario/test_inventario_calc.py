@@ -94,7 +94,7 @@ class CamposTests(Base):
         self.assertEqual(c.campos(linha(), LOCAIS), {
             "nome": "Serra", "cat": "Máquina", "marca": "", "modelo": "", "serie": "", "desc": "", "local": "corte",
             "pos": "", "resp": "", "cond": "novo", "data": "", "valor": 150000, "forn": "", "nf": "", "gar": "",
-            "sit": "uso"})
+            "sit": "uso", "qtd": 1})
 
     def test_completo(self):
         out = c.campos(linha(marca="M", modelo="Mo", serie="S1", desc="a\nb", pos="P", resp="R", cond="usado",
@@ -119,6 +119,7 @@ class CamposTests(Base):
         self.recusa(c.campos, linha(local=["corte"]), LOCAIS, trecho="ocal")
         self.recusa(c.campos, linha(cond="semi"), LOCAIS)
         self.recusa(c.campos, linha(sit="vendido"), LOCAIS, trecho="itua")
+        self.recusa(c.campos, linha(sit="venda"), LOCAIS, trecho="itua")
 
     def test_baixa_nao_entra_pelo_cadastro(self):
         self.recusa(c.campos, linha(sit="baixado"), LOCAIS, trecho="itua")
@@ -128,6 +129,114 @@ class CamposTests(Base):
                      ("resp", 60), ("forn", 80), ("nf", 20)):
             self.assertEqual(c.campos(linha(**{k: "a" * n}), LOCAIS)[k], "a" * n, k)
             self.recusa(c.campos, linha(**{k: "a" * (n + 1)}), LOCAIS)
+
+
+class QuantidadeTests(Base):
+    def test_faixa(self):
+        self.assertEqual((c.quantidade(None), c.quantidade(1), c.quantidade(9999)), (1, 1, 9999))
+        for ruim in (0, -1, 10000, 1.5, 2.0, True, "3", ""):
+            self.recusa(c.quantidade, ruim, trecho="Quantidade")
+
+    def test_vale_para_itens_e_ti_e_nao_para_computador(self):
+        self.assertEqual(c.campos(linha(qtd=6), LOCAIS)["qtd"], 6)
+        self.assertEqual(c.campos(linha(cat="Fonte", qtd=3), LOCAIS, "ti")["qtd"], 3)
+        self.assertEqual(c.campos(linha(cat="Desktop", qtd=3), LOCAIS, "pc")["qtd"], 1)
+
+
+class AreaTests(Base):
+    TODOS = ("tela", "conexao", "tecnologia", "portas", "potencia", "cap", "comp", "espec", "imei", "so", "disco",
+             "programas", "host", "ip", "mac", "remoto")
+
+    def cheio(self, **mais):
+        return linha(**{k: "v" for k in self.TODOS}, **mais)
+
+    def preenchidos(self, out):
+        return {k for k in self.TODOS if out[k]}
+
+    def test_item_da_fabrica_nao_ganha_campos_de_ti(self):
+        out = c.campos(self.cheio(), LOCAIS)
+        self.assertEqual([k for k in self.TODOS if k in out], [])
+
+    def test_cada_tipo_de_ti_guarda_so_o_que_e_dele(self):
+        rede = {"host", "ip", "mac"}
+        esperado = {
+            "Monitor": {"tela", "conexao"}, "Impressora": {"tecnologia", "conexao"} | rede,
+            "Rede": {"portas", "espec"} | rede, "Nobreak": {"potencia"}, "HD / SSD": {"tecnologia", "cap"},
+            "Processador": {"espec"}, "Placa-mãe": {"espec"}, "Memória RAM": {"espec"}, "Placa de vídeo": {"espec"},
+            "Fonte": {"espec"}, "Outra peça": {"espec"}, "Cabo / Adaptador": {"conexao", "comp"},
+            "Periférico": {"conexao", "espec"}, "Celular / Tablet": {"so", "disco", "imei"}, "Outro": {"espec"}}
+        self.assertEqual(set(c.TIPOS_TI), set(esperado))
+        for tipo, campos in esperado.items():
+            self.assertEqual(self.preenchidos(c.campos(self.cheio(cat=tipo), LOCAIS, "ti")), campos, tipo)
+
+    def test_computador(self):
+        for tipo in ("Desktop", "Notebook", "Servidor", "All-in-one"):
+            out = c.campos(self.cheio(cat=tipo), LOCAIS, "pc")
+            self.assertEqual(self.preenchidos(out), {"so", "programas", "host", "ip", "mac", "remoto"})
+
+    def test_tipo_de_uma_area_nao_vale_na_outra(self):
+        self.recusa(c.campos, linha(cat="Desktop"), LOCAIS, "ti", trecho="tipo")
+        self.recusa(c.campos, linha(cat="Monitor"), LOCAIS, "pc", trecho="tipo")
+        self.recusa(c.campos, linha(cat="Monitor"), LOCAIS, trecho="categoria")
+
+    def test_limite_dos_campos_proprios(self):
+        casos = (("Monitor", "tela", 40), ("Monitor", "conexao", 60), ("HD / SSD", "tecnologia", 60),
+                 ("Rede", "portas", 20), ("Nobreak", "potencia", 40), ("HD / SSD", "cap", 40),
+                 ("Cabo / Adaptador", "comp", 40), ("Fonte", "espec", 80), ("Celular / Tablet", "imei", 20),
+                 ("Celular / Tablet", "so", 60), ("Celular / Tablet", "disco", 60), ("Rede", "host", 63),
+                 ("Rede", "ip", 45), ("Rede", "mac", 17))
+        for tipo, k, n in casos:
+            self.assertEqual(c.campos(linha(cat=tipo, **{k: "a" * n}), LOCAIS, "ti")[k], "a" * n, k)
+            self.recusa(c.campos, linha(cat=tipo, **{k: "a" * (n + 1)}), LOCAIS, "ti")
+        for k, n in (("programas", 200), ("remoto", 40)):
+            self.assertEqual(c.campos(linha(cat="Desktop", **{k: "a" * n}), LOCAIS, "pc")[k], "a" * n, k)
+            self.recusa(c.campos, linha(cat="Desktop", **{k: "a" * (n + 1)}), LOCAIS, "pc")
+
+    def test_sequencia_de_cada_area(self):
+        itens = [{"cod": "PM-0007"}, {"cod": "TI-0002"}, {"cod": "PC-0030"}]
+        self.assertEqual([c.proximo_codigo(itens, a) for a in ("geral", "ti", "pc")],
+                         ["PM-0008", "TI-0003", "PC-0031"])
+
+
+class VendaTests(Base):
+    def test_completa_e_minima(self):
+        self.assertEqual(c.venda({"valor": 120000}), ({"valor": 120000, "comprador": "", "data": ""}, False))
+        self.assertEqual(c.venda({"valor": 0, "comprador": " Rui ", "data": "2026-11-05", "vendida": True}),
+                         ({"valor": 0, "comprador": "Rui", "data": "2026-11-05"}, True))
+
+    def test_recusa(self):
+        for ruim in (None, [], "x"):
+            self.recusa(c.venda, ruim, trecho="dados da venda")
+        for ruim in ({}, {"valor": -1}, {"valor": "10"}):
+            self.recusa(c.venda, ruim, trecho="Valor de venda")
+        self.recusa(c.venda, {"valor": 1, "vendida": "sim"}, trecho="venda")
+        self.recusa(c.venda, {"valor": 1, "comprador": "a" * 61}, trecho="Comprador")
+        self.recusa(c.venda, {"valor": 1, "data": "ontem"}, trecho="Data da venda")
+
+
+class TabelasTests(unittest.TestCase):
+    """A tela e os dados gravados dependem destes nomes: mudar um é mudar o contrato."""
+
+    def test_posicoes(self):
+        self.assertEqual(c.SLOTS, {
+            "cpu": ("Processador", "Processador"), "placa": ("Placa-mãe", "Placa-mãe"),
+            "ram1": ("Memória 1", "Memória RAM"), "ram2": ("Memória 2", "Memória RAM"),
+            "video": ("Placa de vídeo", "Placa de vídeo"), "fonte": ("Fonte", "Fonte"),
+            "disco1": ("Disco principal", "HD / SSD"), "disco2": ("Segundo disco", "HD / SSD")})
+
+    def test_atributos(self):
+        self.assertEqual(c.ATRIBUTOS, {
+            "tela": ("Tamanho da tela", 40), "conexao": ("Conexão", 60), "tecnologia": ("Tecnologia", 60),
+            "portas": ("Portas", 20), "potencia": ("Potência", 40), "cap": ("Capacidade", 40),
+            "comp": ("Comprimento", 40), "espec": ("Especificação", 80), "imei": ("IMEI", 20),
+            "so": ("Sistema operacional", 60), "disco": ("Armazenamento", 60),
+            "programas": ("Programas principais", 200), "host": ("Nome na rede", 63), "ip": ("IP", 45),
+            "mac": ("MAC", 17), "remoto": ("Código de acesso remoto", 40)})
+
+    def test_estoque_e_destinos(self):
+        self.assertEqual(c.ESTOQUE, ("novo", "usado"))
+        self.assertEqual(c.DESTINOS, {"estoque": "Estoque do TI", "aguarda": "Aguardando manutenção",
+                                      "venda": "Venda", "lixo": "Lixo / descarte"})
 
 
 class CategoriasTests(unittest.TestCase):
@@ -172,10 +281,12 @@ class MensagensTests(Base):
             self.frase(esperado, c.campos, linha(**mais), LOCAIS)
 
     def test_situacoes_aceitas_e_seus_nomes(self):
-        for sit in ("uso", "parado", "manut"):
+        for sit in ("novo", "uso", "usado", "aguarda", "manut", "parado", "lixo"):
             self.assertEqual(c.campos(linha(sit=sit), LOCAIS)["sit"], sit)
-        self.assertEqual(c.SITUACOES, {"uso": "Em uso", "parado": "Parado", "manut": "Em manutenção",
-                                       "baixado": "Baixado"})
+        self.assertEqual(c.SITUACOES, {
+            "novo": "Novo", "uso": "Em uso", "usado": "Usado (em estoque)", "aguarda": "Aguardando manutenção",
+            "manut": "Em manutenção", "parado": "Parado", "venda": "À venda", "vendido": "Vendido",
+            "lixo": "Lixo / descarte", "baixado": "Baixado"})
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
-/* QR code do código do item, para a etiqueta. Só o que a etiqueta precisa: versão 2 (25x25), correção M, modo byte
-   (até 26 bytes), conforme a ISO/IEC 18004. window.InventarioQR(texto) devolve a matriz 25x25 (true = escuro). */
+/* QR code da etiqueta (código do cadastro ou o link que o abre). Só o que a etiqueta precisa: versão 3 (29x29),
+   correção M, modo byte (até 42 bytes), conforme a ISO/IEC 18004. window.InventarioQR(texto) devolve a matriz
+   29x29 (true = escuro). */
 (function(){
-  const N = 25, DADOS = 28, CORRECAO = 16;
+  const N = 29, DADOS = 44, CORRECAO = 26;
   const EXP = [], LOG = [];
   for(let i = 0, v = 1; i < 255; i++){EXP[i] = v; LOG[v] = i; v <<= 1; if(v & 256) v ^= 0x11d}
   const mul = (a, b) => a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0;
@@ -64,7 +65,7 @@
         const x = cx + dx, y = cy + dy, r = Math.max(Math.abs(dx), Math.abs(dy));
         if(x >= 0 && x < N && y >= 0 && y < N) por(x, y, r !== 2 && r !== 4);
       }
-    for(let dy = -2; dy <= 2; dy++) for(let dx = -2; dx <= 2; dx++) por(18 + dx, 18 + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    for(let dy = -2; dy <= 2; dy++) for(let dx = -2; dx <= 2; dx++) por(22 + dx, 22 + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
 
     function formato(m, mascara){
       const dado = mascara;   // nível M = 00

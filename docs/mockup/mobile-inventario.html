@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piu Core · Mobile (mockup para aprovação)</title>
+<style>
+/* Tokens copiados do index.html (padrão escuro; botão alterna Piu Core). */
+:root{--bg:#0b0f14;--bg2:#101720;--sf:#151d27;--sf2:#1b2633;--sf3:#243244;--ln:#283444;--ln2:#3a4a60;--fld:#0d131b;
+--tx:#f1f5f9;--mu:#9aa9ba;--ac:#38bdf8;--on:#04121c;--ok:#34d399;--warn:#fbbf24;--bad:#fb7185;
+--r:8px;--r2:6px;--r3:12px;--pill:999px;--t-xs:11px;--t-sm:12px;--t-md:13px;--t-base:14px;--t-lg:16px;--t-xl:20px;--t-2xl:24px;
+--s2:8px;--s3:12px;--s4:16px;--scrim:rgba(4,8,12,.72);--sans:"Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color-scheme:dark}
+html[data-tema="piucore"]{--bg:#ebebeb;--bg2:#fff;--sf:#fff;--sf2:#ebebeb;--sf3:#dad9d9;--ln:#dad9d9;--ln2:#a5a099;--fld:#fff;--tx:#000;--mu:#58585b;--ac:#000;--on:#fff;--ok:#2f6b4f;--warn:#9a6a12;--bad:#a33a2f;--r:0;--r2:0;--r3:0;--pill:0;--scrim:rgba(0,0,0,.45);--sans:"Montserrat","Segoe UI",system-ui,sans-serif;color-scheme:light}
+*{box-sizing:border-box;margin:0}
+body{background:#05080c;color:var(--tx);font:var(--t-base)/1.45 var(--sans);padding:24px 16px 48px}
+html[data-tema="piucore"] body{background:#c9c9c9}
+h1{font-size:20px;text-align:center}
+.lead{max-width:760px;margin:6px auto 20px;text-align:center;color:var(--mu);font-size:13px}
+.tools{display:flex;justify-content:center;gap:8px;margin-bottom:24px}
+.stage{display:flex;flex-wrap:wrap;gap:28px;justify-content:center}
+.col{display:flex;flex-direction:column;align-items:center;gap:10px}
+.cap{max-width:390px;text-align:center;font-size:12px;color:var(--mu)}.cap b{display:block;color:var(--tx);font-size:13px}
+.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;color:inherit;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--sf2);border:1px solid var(--ln);border-radius:var(--r2);padding:0 14px;min-height:44px;cursor:pointer;font-weight:500;white-space:nowrap}
+button.pri{background:var(--ac);border-color:var(--ac);color:var(--on);font-weight:650}
+button.danger{background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 45%,transparent);color:var(--bad)}
+button.ghost{background:transparent;border-color:transparent}
+button.sq{width:44px;padding:0}
+/* ---------- moldura do celular ---------- */
+.phone{position:relative;width:390px;height:844px;background:var(--bg);border:10px solid #222;border-radius:38px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.status{flex:none;height:28px;display:flex;justify-content:space-between;padding:6px 20px 0;font-size:12px;color:var(--mu)}
+.scroll{flex:1;min-height:0;overflow:auto;padding:12px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.scroll::-webkit-scrollbar{display:none}
+/* ---------- barra superior do app ---------- */
+.apptop{flex:none;display:flex;align-items:center;gap:10px;height:52px;padding:0 12px 0 16px;background:var(--bg2);border-bottom:1px solid var(--ln)}
+.apptop b{flex:1;font-size:15px}
+/* ---------- NAV A: barra rolável ---------- */
+.bar{flex:none;display:flex;background:var(--bg2);border-top:1px solid var(--ln);padding:6px 0 calc(6px + 14px);position:relative}
+.bar.rol{overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none}
+.bar.rol::-webkit-scrollbar{display:none}
+.bar.rol .it{flex:0 0 76px;scroll-snap-align:center}
+.it{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:52px;background:transparent;border:0;border-radius:var(--r2);padding:0 2px;color:var(--mu);font-size:11px;font-weight:500}
+.it span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it.on{color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,transparent)}
+.fade{pointer-events:none;position:absolute;top:0;bottom:0;width:28px;z-index:2}
+.fade.r{right:0;background:linear-gradient(90deg,transparent,var(--bg2))}
+.fade.l{left:0;background:linear-gradient(270deg,transparent,var(--bg2))}
+.bar.fixa .it{flex:1 1 0}
+.homebar{position:absolute;left:50%;bottom:6px;width:120px;height:4px;border-radius:2px;background:var(--mu);opacity:.5;transform:translateX(-50%);z-index:5}
+/* ---------- tela do Inventário ---------- */
+.topo h2{font-size:var(--t-2xl)}.topo p{color:var(--mu);font-size:var(--t-md);margin-top:2px}
+.rowbtn{display:flex;gap:8px}.rowbtn .pri{flex:1}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:40px;border-radius:var(--pill);background:var(--sf);border:1px solid var(--ln);color:var(--mu);padding:0 14px;font-size:var(--t-md)}
+.chip em{font-style:normal;font-size:var(--t-xs);border:1px solid var(--ln2);border-radius:var(--pill);padding:0 6px}
+.chip.on{background:var(--ac);border-color:var(--ac);color:var(--on);font-weight:650}.chip.on em{border-color:currentColor}
+.kpis{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.kpis::-webkit-scrollbar{display:none}
+.kpi{flex:0 0 150px;scroll-snap-align:start;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:12px 14px}
+.kpi small{display:block;color:var(--mu);font-size:var(--t-sm)}.kpi b{display:block;font-size:var(--t-2xl);margin:2px 0}.kpi span{color:var(--mu);font-size:var(--t-xs)}
+.warn b{color:var(--warn)}.bad b{color:var(--bad)}
+.busca{display:flex;gap:8px}
+.busca input{flex:1;min-width:0;min-height:44px;background:var(--fld);color:var(--tx);border:1px solid var(--ln);border-radius:var(--r2);padding:0 12px;font:inherit;font-size:var(--t-lg)}
+.card{display:grid;grid-template-columns:1fr auto;gap:4px 10px;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:14px;text-align:left}
+.card .cod{font-family:ui-monospace,Consolas,monospace;font-size:var(--t-sm);color:var(--mu);font-weight:600}
+.card b{font-size:var(--t-lg);display:block}.card small{color:var(--mu);font-size:var(--t-sm)}
+.card .meta{grid-column:1/-1;display:flex;justify-content:space-between;color:var(--mu);font-size:var(--t-sm)}
+.sit{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-sm);font-weight:600;padding:2px 9px;border:1px solid currentColor;border-radius:var(--pill);height:fit-content}
+.sit::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.sit.novo{color:#5aa2ee}.sit.uso{color:var(--ok)}
+.fab{position:absolute;right:16px;bottom:96px;z-index:4;min-height:52px;border-radius:var(--pill);box-shadow:0 8px 24px rgba(0,0,0,.4)}
+/* ---------- folha inferior (Mais) ---------- */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:10}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:11;background:var(--bg2);border-top:1px solid var(--ln2);border-radius:var(--r3) var(--r3) 0 0;padding:8px 16px 28px;max-height:78%;overflow:auto}
+.grip{width:40px;height:4px;border-radius:2px;background:var(--ln2);margin:0 auto 12px}
+.sheet h4{font-size:var(--t-sm);color:var(--mu);text-transform:uppercase;letter-spacing:.1em;margin:12px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grid .it{min-height:76px;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:8px 2px;font-size:11px}
+.grid .it span{white-space:normal;text-align:center;line-height:1.2;overflow:visible}
+/* ---------- ficha ---------- */
+.fhd{flex:none;display:flex;gap:12px;align-items:flex-start;padding:12px 16px;background:var(--bg2);border-bottom:1px solid var(--ln)}
+.fhd>div{flex:1;min-width:0}.fhd .cod{font-family:ui-monospace,Consolas,monospace;font-size:var(--t-sm);color:var(--mu)}
+.fhd h2{font-size:var(--t-xl);line-height:1.2;margin:4px 0 2px}.fhd p{color:var(--mu);font-size:var(--t-md)}
+.fact{display:grid;grid-template-columns:1fr auto auto;gap:8px}
+.fact select{min-height:44px;background:var(--fld);color:var(--tx);border:1px solid var(--ln);border-radius:var(--r2);padding:0 10px;font:inherit;font-size:var(--t-lg);min-width:0}
+.bloco h3{font-size:var(--t-sm);color:var(--mu);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+.foto{display:flex;align-items:center;gap:12px;border:1px dashed var(--ln2);border-radius:var(--r3);padding:14px}
+.foto .ph{flex:none;width:56px;height:56px;border-radius:var(--r2);background:var(--sf3);display:grid;place-items:center;color:var(--mu)}
+.foto div{flex:1;font-size:var(--t-sm);color:var(--mu)}.foto b{display:block;color:var(--tx);font-size:var(--t-md)}
+dl.dados{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);overflow:hidden}
+dl.dados div{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid var(--ln)}
+dl.dados div:last-child{border-bottom:0}dl.dados dt{color:var(--mu);font-size:var(--t-md)}dl.dados dd{margin:0;font-weight:600;text-align:right;overflow-wrap:anywhere}
+.fbar{flex:none;display:flex;gap:8px;padding:10px 16px 26px;background:var(--bg2);border-top:1px solid var(--ln)}
+.fbar button{flex:1}
+.menu{display:flex;flex-direction:column;gap:2px}
+.menu button{justify-content:flex-start;min-height:52px;background:transparent;border:0;font-size:var(--t-lg);padding:0 8px}
+.menu hr{border:0;border-top:1px solid var(--ln);margin:6px 0}
+.menu .danger{background:transparent;border:0}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+ <symbol id="plan" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+ <symbol id="nest" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="5"/><rect x="3" y="13" width="5" height="8"/><rect x="10" y="10" width="11" height="11"/></symbol>
+ <symbol id="exp" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+ <symbol id="dem" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
+ <symbol id="fis" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></symbol>
+ <symbol id="cus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9h-4a2 2 0 000 4h2a2 2 0 010 4H9M12 6v2M12 16v2"/></symbol>
+ <symbol id="pro" viewBox="0 0 24 24"><path d="M3 21V10l6 4v-4l6 4V6h6v15zM3 21h18"/></symbol>
+ <symbol id="ind" viewBox="0 0 24 24"><path d="M4 21V4M10 21V9M16 21V13M22 21H2"/></symbol>
+ <symbol id="inv" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></symbol>
+ <symbol id="mon" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+ <symbol id="pre" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+ <symbol id="usu" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 8M22 21c0-3-2-5-4-5.5"/></symbol>
+ <symbol id="sis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></symbol>
+ <symbol id="mais" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+ <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+ <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+ <symbol id="filt" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></symbol>
+ <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+</svg>
+
+<h1>Piu Core no celular — navegação e Inventário</h1>
+<p class="lead">Mockup estático (390 × 844). Escolha a navegação <b>A</b> (barra rolável) ou <b>B</b> (4 atalhos + “Mais”). A lista e a ficha valem para as duas.</p>
+<div class="tools"><button id="tema" type="button">Alternar tema Piu Core</button></div>
+
+<div class="stage">
+
+<!-- 1. NAV A -->
+<div class="col">
+ <div class="phone">
+  <div class="status"><span>15:29</span><span>67%</span></div>
+  <div class="apptop"><svg class="ic"><use href="#menu"/></svg><b>Piu Core</b></div>
+  <div class="scroll">
+   <div class="topo"><h2>Inventário</h2><p>Tudo de TI: impressoras, monitores, HDs, peças avulsas, cabos e periféricos.</p></div>
+   <div class="rowbtn"><button class="pri" type="button"><svg class="ic"><use href="#plus"/></svg>Cadastrar TI</button><button class="sq" type="button" aria-label="Mais opções"><svg class="ic"><use href="#mais"/></svg></button></div>
+   <div class="chips"><button class="chip" type="button">Itens <em>0</em></button><button class="chip on" type="button">TI <em>2</em></button><button class="chip" type="button">Computadores <em>0</em></button><button class="chip" type="button">Locais</button></div>
+   <div class="kpis">
+    <div class="kpi"><small>Cadastros ativos</small><b>2</b><span>3 unidades</span></div>
+    <div class="kpi"><small>Valor pago</small><b>R$ 5.350</b><span>soma do preço</span></div>
+    <div class="kpi warn"><small>Manutenção</small><b>0</b><span>0 aguardando</span></div>
+    <div class="kpi bad"><small>Lixo / descarte</small><b>0</b><span>0 à venda</span></div>
+   </div>
+   <div class="busca"><input placeholder="Nome, tipo, usuário, IP ou série"><button class="sq" type="button" aria-label="Filtros"><svg class="ic"><use href="#filt"/></svg></button></div>
+   <button class="card" type="button"><span class="cod">TI-0002</span><span class="sit novo">Novo</span><span><b>RTX 4060</b><small>Placa de vídeo · Escritório</small></span><span class="meta"><span>NVIDIA</span><span>R$ 2.350,00</span></span></button>
+   <button class="card" type="button"><span class="cod">TI-0001</span><span class="sit uso">Em uso</span><span><b>Monitor 24"</b><small>Monitor · Sala 2</small></span><span class="meta"><span>Dell</span><span>R$ 3.000,00</span></span></button>
+  </div>
+  <div class="bar rol">
+   <button class="it" type="button"><svg class="ic"><use href="#box"/></svg><span>Produtos</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#plan"/></svg><span>Planejar</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#nest"/></svg><span>Encaixar</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#exp"/></svg><span>Exportar</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#dem"/></svg><span>Demandas</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#fis"/></svg><span>Fiscal</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#cus"/></svg><span>Custos</span></button>
+   <button class="it on" type="button"><svg class="ic"><use href="#inv"/></svg><span>Inventário</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#mon"/></svg><span>Monitor</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#sis"/></svg><span>Sistema</span></button>
+   <i class="fade l"></i><i class="fade r"></i>
+  </div>
+  <i class="homebar"></i>
+ </div>
+ <div class="cap"><b>A · Barra rolável</b>Rótulo completo, 76px por item, desliza com o dedo; as bordas esmaecem para mostrar que há mais. Sem toque novo a aprender, mas os módulos do fim ficam “escondidos”.</div>
+</div>
+
+<!-- 2. NAV B -->
+<div class="col">
+ <div class="phone">
+  <div class="status"><span>15:29</span><span>67%</span></div>
+  <div class="apptop"><svg class="ic"><use href="#menu"/></svg><b>Piu Core</b></div>
+  <div class="scroll">
+   <div class="topo"><h2>Inventário</h2><p>Tudo de TI: impressoras, monitores, HDs, peças avulsas, cabos e periféricos.</p></div>
+   <div class="rowbtn"><button class="pri" type="button"><svg class="ic"><use href="#plus"/></svg>Cadastrar TI</button><button class="sq" type="button" aria-label="Mais opções"><svg class="ic"><use href="#mais"/></svg></button></div>
+   <div class="chips"><button class="chip" type="button">Itens <em>0</em></button><button class="chip on" type="button">TI <em>2</em></button><button class="chip" type="button">Computadores <em>0</em></button><button class="chip" type="button">Locais</button></div>
+   <div class="kpis">
+    <div class="kpi"><small>Cadastros ativos</small><b>2</b><span>3 unidades</span></div>
+    <div class="kpi"><small>Valor pago</small><b>R$ 5.350</b><span>soma do preço</span></div>
+    <div class="kpi warn"><small>Manutenção</small><b>0</b><span>0 aguardando</span></div>
+    <div class="kpi bad"><small>Lixo / descarte</small><b>0</b><span>0 à venda</span></div>
+   </div>
+   <div class="busca"><input placeholder="Nome, tipo, usuário, IP ou série"><button class="sq" type="button" aria-label="Filtros"><svg class="ic"><use href="#filt"/></svg></button></div>
+   <button class="card" type="button"><span class="cod">TI-0002</span><span class="sit novo">Novo</span><span><b>RTX 4060</b><small>Placa de vídeo · Escritório</small></span><span class="meta"><span>NVIDIA</span><span>R$ 2.350,00</span></span></button>
+   <button class="card" type="button"><span class="cod">TI-0001</span><span class="sit uso">Em uso</span><span><b>Monitor 24"</b><small>Monitor · Sala 2</small></span><span class="meta"><span>Dell</span><span>R$ 3.000,00</span></span></button>
+  </div>
+  <div class="bar fixa">
+   <button class="it" type="button"><svg class="ic"><use href="#box"/></svg><span>Produtos</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#plan"/></svg><span>Planejar</span></button>
+   <button class="it on" type="button"><svg class="ic"><use href="#inv"/></svg><span>Inventário</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#menu"/></svg><span>Mais</span></button>
+  </div>
+  <i class="homebar"></i>
+ </div>
+ <div class="cap"><b>B · 4 atalhos + “Mais” (recomendada)</b>Itens grandes (≥ 52px), rótulo inteiro. O 3º atalho mostra a tela atual quando ela vem de “Mais”. Escala para qualquer número de módulos.</div>
+</div>
+
+<!-- 3. NAV B aberta -->
+<div class="col">
+ <div class="phone">
+  <div class="status"><span>15:29</span><span>67%</span></div>
+  <div class="apptop"><svg class="ic"><use href="#menu"/></svg><b>Piu Core</b></div>
+  <div class="scroll"><div class="topo"><h2>Inventário</h2><p>Tudo de TI…</p></div></div>
+  <div class="bar fixa">
+   <button class="it" type="button"><svg class="ic"><use href="#box"/></svg><span>Produtos</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#plan"/></svg><span>Planejar</span></button>
+   <button class="it on" type="button"><svg class="ic"><use href="#inv"/></svg><span>Inventário</span></button>
+   <button class="it" type="button"><svg class="ic"><use href="#menu"/></svg><span>Mais</span></button>
+  </div>
+  <div class="scrim"></div>
+  <div class="sheet">
+   <div class="grip"></div>
+   <h4>Produção</h4>
+   <div class="grid">
+    <button class="it" type="button"><svg class="ic"><use href="#nest"/></svg><span>Encaixar</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#exp"/></svg><span>Exportar</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#dem"/></svg><span>Demandas</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#pro"/></svg><span>Produção</span></button>
+   </div>
+   <h4>Gestão</h4>
+   <div class="grid">
+    <button class="it" type="button"><svg class="ic"><use href="#fis"/></svg><span>Fiscal</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#cus"/></svg><span>Custos</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#ind"/></svg><span>Indicadores</span></button>
+    <button class="it on" type="button"><svg class="ic"><use href="#inv"/></svg><span>Inventário</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#mon"/></svg><span>Monitoramento</span></button>
+   </div>
+   <h4>Configurações</h4>
+   <div class="grid">
+    <button class="it" type="button"><svg class="ic"><use href="#pre"/></svg><span>Presets</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#usu"/></svg><span>Usuários</span></button>
+    <button class="it" type="button"><svg class="ic"><use href="#sis"/></svg><span>Sistema</span></button>
+   </div>
+  </div>
+  <i class="homebar"></i>
+ </div>
+ <div class="cap"><b>B · “Mais” aberto</b>Folha inferior com grade 4×N, agrupada como o menu de PC. Gerada a partir dos botões de menu existentes, então módulos novos entram sozinhos.</div>
+</div>
+
+<!-- 4. FICHA -->
+<div class="col">
+ <div class="phone">
+  <div class="status"><span>15:29</span><span>67%</span></div>
+  <div class="fhd">
+   <div><span class="cod">TI-0002</span> <span class="sit novo">Novo</span><h2>RTX 4060</h2><p>Placa de vídeo · Escritório</p></div>
+   <button class="sq" type="button" aria-label="Fechar"><svg class="ic"><use href="#x"/></svg></button>
+  </div>
+  <div class="scroll">
+   <div class="fact"><select aria-label="Situação"><option>Novo</option></select><button type="button">Editar</button><button class="sq" type="button" aria-label="Mais ações"><svg class="ic"><use href="#mais"/></svg></button></div>
+   <div class="bloco"><h3>Fotos</h3><div class="foto"><div class="ph"><svg class="ic"><use href="#cam"/></svg></div><div><b>Adicionar foto</b>Tirar agora ou escolher da galeria</div><button type="button">Adicionar</button></div></div>
+   <div class="bloco"><h3>Identificação</h3>
+    <dl class="dados">
+     <div><dt>Marca</dt><dd>NVIDIA</dd></div>
+     <div><dt>Modelo</dt><dd>RTX 4060</dd></div>
+     <div><dt>Nº de série</dt><dd>65461316</dd></div>
+     <div><dt>Tipo</dt><dd>Placa de vídeo</dd></div>
+     <div><dt>Quantidade</dt><dd>1</dd></div>
+    </dl></div>
+  </div>
+  <div class="fbar"><button type="button">Mover</button><button type="button">Etiqueta</button><button class="pri" type="button">Editar</button></div>
+  <i class="homebar"></i>
+ </div>
+ <div class="cap"><b>Ficha em tela cheia</b>Cabeçalho fixo com ✕ grande, situação e Editar na primeira linha, foto com botão claro, dados em lista de uma coluna e ações frequentes fixas no rodapé.</div>
+</div>
+
+<!-- 5. Ficha: Mais ações -->
+<div class="col">
+ <div class="phone">
+  <div class="status"><span>15:29</span><span>67%</span></div>
+  <div class="fhd">
+   <div><span class="cod">TI-0002</span> <span class="sit novo">Novo</span><h2>RTX 4060</h2><p>Placa de vídeo · Escritório</p></div>
+   <button class="sq" type="button" aria-label="Fechar"><svg class="ic"><use href="#x"/></svg></button>
+  </div>
+  <div class="scroll"><div class="bloco"><h3>Identificação</h3><dl class="dados"><div><dt>Marca</dt><dd>NVIDIA</dd></div><div><dt>Modelo</dt><dd>RTX 4060</dd></div></dl></div></div>
+  <div class="scrim"></div>
+  <div class="sheet">
+   <div class="grip"></div>
+   <div class="menu">
+    <button type="button">Mover de local</button>
+    <button type="button">Imprimir etiqueta</button>
+    <button type="button">Separar unidades</button>
+    <hr>
+    <button class="danger" type="button">Dar baixa</button>
+    <button class="danger" type="button">Excluir</button>
+   </div>
+  </div>
+  <i class="homebar"></i>
+ </div>
+ <div class="cap"><b>Ficha · Mais ações</b>Ações raras e destrutivas ficam numa folha, com “Dar baixa” e “Excluir” separadas em vermelho para evitar toque errado.</div>
+</div>
+
+</div>
+<script>
+document.getElementById('tema').addEventListener('click',function(){
+  var h=document.documentElement;
+  if(h.getAttribute('data-tema')==='piucore')h.removeAttribute('data-tema');else h.setAttribute('data-tema','piucore');
+});
+</script>
+</body>
+</html>

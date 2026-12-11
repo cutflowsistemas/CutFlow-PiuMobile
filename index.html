@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Piu Core</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%201000%201000%22%20role=%22img%22%20aria-label=%22PI%C3%9A%20CORE%22%3E%3Crect%20width=%221000%22%20height=%221000%22%20fill=%22%23000000%22/%3E%3Cpath%20fill=%22%23FFFFFF%22%20transform=%22translate(180%20316.5)%20scale(0.6207)%20translate(-243%20-137)%22%20d=%22M919.0%20256.0%20919.0%20560.5%20920.0%20561.0%20920.0%20572.5%20921.0%20573.0%20922.0%20585.5%20926.0%20601.5%20935.0%20625.5%20944.0%20642.5%20963.0%20668.5%20986.0%20690.5%201010.0%20706.5%201026.0%20714.5%201045.0%20721.5%201061.0%20725.5%201081.5%20727.5%201082.0%20728.5%201119.5%20727.5%201140.5%20723.5%201156.5%20718.5%201184.5%20705.5%201212.5%20685.5%201230.5%20667.5%201230.5%20666.0%201241.5%20653.5%201249.5%20639.0%201251.5%20637.5%201261.5%20616.5%201267.5%20598.5%201271.5%20580.5%201272.5%20563.0%201273.5%20562.5%201273.5%20256.0%201168.0%20256.0%201168.0%20540.5%201167.0%20541.0%201167.0%20551.5%201164.0%20563.5%201159.0%20574.5%201153.0%20583.5%201141.5%20595.0%201122.5%20606.0%201106.5%20610.0%201083.0%20609.0%201070.0%20605.0%201059.0%20599.0%201049.5%20590.0%201048.0%20590.0%201047.5%20588.0%201041.5%20582.5%201032.5%20566.5%201028.5%20553.5%201028.5%20547.0%201027.5%20546.5%201027.5%20256.0ZM243.0%20256.0%20243.0%20363.5%20557.5%20363.5%20573.5%20367.5%20592.5%20378.5%20603.0%20389.0%20610.0%20399.0%20615.0%20410.0%20618.0%20422.0%20618.0%20444.5%20616.0%20453.5%20610.0%20467.5%20604.0%20476.5%20592.5%20488.0%20578.5%20497.0%20563.5%20502.0%20558.0%20502.0%20557.5%20503.0%20243.0%20503.0%20243.0%20723.5%20244.0%20724.5%20259.5%20724.5%20260.0%20609.5%20564.5%20609.5%20565.0%20608.5%20579.5%20607.5%20600.5%20602.5%20619.5%20595.5%20635.5%20587.5%20652.5%20576.5%20667.0%20563.5%20668.5%20563.5%20679.5%20552.5%20700.5%20524.5%20715.5%20493.5%20723.5%20463.5%20724.5%20449.0%20725.5%20448.5%20725.5%20417.0%20724.5%20416.5%20724.5%20408.0%20720.5%20388.0%20711.5%20362.0%20703.5%20346.0%20686.5%20321.0%20660.5%20295.0%20635.5%20278.0%20612.5%20267.0%20597.5%20262.0%20565.5%20256.0ZM826.5%20255.0%20825.5%20256.0%20809.0%20256.0%20809.0%20724.5%20830.5%20724.5%20830.5%20256.0ZM1085.0%20137.0%201085.0%20254.5%201106.5%20254.5%201107.5%20137.0Z%22/%3E%3C/svg%3E">
 <meta name="theme-color" content="#101720">
@@ -582,13 +582,34 @@ body:has(.actbar.on) .toast{bottom:96px}
 .app:not(.rail-max) .brand .ic{display:block}.app:not(.rail-max) .logo,.app:not(.rail-max) .navlbl,.app:not(.rail-max) .nav span{display:none}.app:not(.rail-max) .nav{justify-content:center;padding:0}
 .app:not(.rail-max) .nav[data-tip]:hover::after,.app:not(.rail-max) .nav[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);background:var(--sf2);border:1px solid var(--ln2);border-radius:var(--r2);padding:5px 10px;color:var(--tx);font-size:var(--t-md);font-weight:500;white-space:nowrap;box-shadow:var(--sh);pointer-events:none;animation:fade var(--motion-fast)}}
 @media(max-width:1100px){:root{--panel:320px}.crumb{display:none}.stage{padding:var(--s3) var(--s4) var(--s4)}}
+/* Celular: "Mais" (folha inferior com todas as telas); some no computador */
+.nav-mais{display:none}.ms{display:none}
 /* Celular: uma coluna só, navegação fixa embaixo e alvos de toque maiores. */
 @media(max-width:760px){
-html,body{height:auto}body{overflow:visible;padding-bottom:64px}
+:root{--bar:68px;--safe:env(safe-area-inset-bottom,0px)}
+html,body{height:auto}body{overflow:visible;padding-bottom:calc(var(--bar) + var(--safe))}
 .app{display:block}
-.app .rail,.app:not(.rail-max) .rail{position:fixed;inset:auto 0 0 0;width:auto;height:64px;flex-direction:row;align-items:stretch;gap:0;padding:6px;border-right:0;border-top:1px solid var(--ln);z-index:30}
+.app .rail,.app:not(.rail-max) .rail{position:fixed;inset:auto 0 0 0;width:auto;height:calc(var(--bar) + var(--safe));flex-direction:row;align-items:stretch;gap:4px;padding:6px 6px calc(6px + var(--safe));border-right:0;border-top:1px solid var(--ln);z-index:30}
 .brand,.navgrp.railend,.app .navlbl,.app:not(.rail-max) .navlbl{display:none}.navgrp{display:contents}
-.app .nav,.app:not(.rail-max) .nav{flex:1 1 0;min-width:0;height:auto;flex-direction:column;justify-content:center;gap:3px;padding:0 2px;font-size:var(--t-sm)}
+/* barra: 3 atalhos (Produtos, Planejamento e a última tela aberta) + Mais; as outras telas ficam na folha */
+.app .rail .nav[data-view]:not(.m-fav){display:none}
+.app .rail .nav-mais{display:flex}
+.app .nav,.app:not(.rail-max) .nav{flex:1 1 0;min-width:0;height:auto;min-height:52px;flex-direction:column;justify-content:center;align-items:center;gap:3px;padding:0 2px;font-size:var(--t-xs);border-radius:var(--r2);transition:background-color var(--motion-fast),color var(--motion-fast),transform var(--motion-fast) var(--ease)}
+.app .nav:active{transform:scale(.94)}
+html[data-tema="piucore"] .app .rail .nav{letter-spacing:.05em;font-size:var(--t-xs)}
+.app .nav span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.nav.on .ic{transform:translateY(-1px) scale(1.12)}.nav .ic{transition:transform var(--motion-base) var(--ease)}
+/* folha "Mais" */
+.ms:not([hidden]){display:block;position:fixed;inset:0;z-index:50}
+.ms-scrim{position:absolute;inset:0;background:var(--scrim);animation:fade var(--motion-base) var(--ease)}
+.ms-box{position:absolute;left:0;right:0;bottom:0;max-height:82dvh;overflow:auto;overscroll-behavior:contain;background:var(--bg2);border-top:1px solid var(--ln2);border-radius:var(--r3) var(--r3) 0 0;padding:8px var(--s4) calc(20px + var(--safe));box-shadow:var(--sh);animation:ms-up var(--motion-slow) var(--ease)}
+.ms-grip{width:40px;height:4px;border-radius:2px;background:var(--ln2);margin:0 auto 8px}
+.ms-body h4{margin:14px 0 8px;font-size:var(--t-sm);font-weight:600;color:var(--mu);letter-spacing:.1em;text-transform:uppercase}
+.ms-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ms-it{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;min-height:76px;padding:10px 0;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);color:var(--mu);font-size:10.5px;line-height:1.2;text-align:center;white-space:normal;overflow-wrap:normal;hyphens:auto;animation:in var(--motion-base) var(--ease) both;animation-delay:calc(var(--i,0)*28ms)}
+.ms-it .ic{width:22px;height:22px}
+.ms-it.on{color:var(--ac);border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,transparent)}
+@keyframes ms-up{from{transform:translateY(40px);opacity:0}}
 .app .nav span,.app:not(.rail-max) .nav span{display:block;max-width:100%}
 /* GLB-007: rótulo curto na barra inferior; o nome completo fica no aria-label */
 .nav [data-short]{font-size:0}.nav [data-short]::after{content:attr(data-short);font-size:var(--t-sm)}.nav::before{display:none}
@@ -603,9 +624,9 @@ button,select,input:not([type=checkbox]):not([type=color]){min-height:40px}butto
 input[type=checkbox]{width:20px;height:20px}input[type=color]{width:40px;height:40px}
 /* alvo de toque de 40 px no celular: linha do checkbox, summary e textarea */
 .f.chk,summary{min-height:40px}textarea{min-height:40px}
-.setcard .flags{grid-template-columns:1fr}.board{padding:var(--s3)}.tiles{grid-template-columns:1fr}.actbar{bottom:76px;max-width:100%}.actbar select{flex:1 1 100%}.board-tools input,.board-tools select,.board-tools .f{flex:1 1 100%;max-width:none}
+.setcard .flags{grid-template-columns:1fr}.board{padding:var(--s3)}.tiles{grid-template-columns:1fr}.actbar{bottom:calc(var(--bar) + var(--safe) + 12px);max-width:100%}.actbar select{flex:1 1 100%}.board-tools input,.board-tools select,.board-tools .f{flex:1 1 100%;max-width:none}
 .modal{padding:8px}.modal .box{padding:var(--s4);max-height:94vh;max-height:94dvh}
-.toast{left:8px;right:8px;bottom:72px;transform:none;max-width:none;animation-name:fade}
+.toast{left:8px;right:8px;bottom:calc(var(--bar) + var(--safe) + 8px);transform:none;max-width:none;animation-name:fade}
 .imp-fields{grid-template-columns:1fr}.imp-hd{flex-wrap:wrap}.imp-st{max-width:none;justify-content:flex-start}}
 /* Troca de tela: painel e área central. Chapas só com .sheets-in. Vazio só nessa troca. */
 main.view-in .sec:not([hidden]),main.view-in .stage,main.view-in .viewbar{animation:in var(--motion-base) var(--ease)}
@@ -645,7 +666,8 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
   <symbol id="i-zoomsel" viewBox="0 0 24 24"><path d="M3 7V4a1 1 0 0 1 1-1h3M3 13v-2M13 3h-2"/><circle cx="14" cy="14" r="5"/><path d="m21 21-3.5-3.5M12 14h4M14 12v4"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.8c1.9.7 3.1 2.3 3.5 5.2"/></symbol>
-  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-logout"viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
 </defs></svg>
 <div class="app" id="app">
 <nav class="rail" aria-label="Etapas do trabalho">
@@ -667,7 +689,12 @@ main.view-in .empty,main.view-in .board-empty{animation:fade var(--motion-base) 
     <div class="who" id="who" hidden><span class="av" id="whoAv" aria-hidden="true"></span><div class="who-t"><b id="whoNome"></b><small id="whoSub"></small></div><button type="button" id="logout" class="who-out" title="Sair" aria-label="Sair"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg></button></div>
     <button type="button" class="nav" id="railToggle" data-tip="Recolher ou expandir o menu" aria-label="Recolher ou expandir o menu"><svg class="ic" aria-hidden="true"><use href="#i-rail"/></svg><span>Recolher menu</span></button>
   </div>
+  <button type="button" class="nav nav-mais" id="navMais" aria-haspopup="dialog" aria-expanded="false" aria-controls="maisSheet"><svg class="ic" aria-hidden="true"><use href="#i-mais"/></svg><span>Mais</span></button>
 </nav>
+<div class="ms" id="maisSheet" hidden>
+  <div class="ms-scrim" data-fechar></div>
+  <div class="ms-box" role="dialog" aria-modal="true" aria-label="Todas as telas"><div class="ms-grip" aria-hidden="true"></div><div class="ms-body"></div></div>
+</div>
 <header class="top">
   <span class="tag inf" id="linkTag" hidden></span>
   <div class="robar" id="roBar" role="status" hidden><span id="roWho"></span><button type="button" id="roTake">Assumir edição</button></div>

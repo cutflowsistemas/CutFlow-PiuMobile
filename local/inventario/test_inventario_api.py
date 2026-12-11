@@ -85,6 +85,36 @@ class VistaTests(Base):
         self.assertEqual(v["categorias"][0], "Máquina")
         self.assertFalse(self.arquivo().exists())
 
+    def test_rede_para_o_link_da_etiqueta(self):
+        self.addCleanup(api._NUCLEO.clear)
+        api._NUCLEO.clear()
+        self.assertEqual(self.get()["rede"], {"on": False, "porta": 0, "enderecos": [], "dominio": ""})   # sem o núcleo
+        api.iniciar({"rede": lambda: {"on": True, "porta": 8080, "enderecos": ["192.168.0.10", "10.0.0.4"], "dominio": True}})
+        self.assertEqual(self.get()["rede"], {"on": True, "porta": 8080, "enderecos": ["192.168.0.10", "10.0.0.4"], "dominio": ""})
+        self.assertEqual(self.get(COMUM)["rede"]["porta"], 8080)
+        api.iniciar({"rede": lambda: {"on": 0, "porta": "9000", "enderecos": []}})
+        self.assertEqual(self.get()["rede"], {"on": False, "porta": 9000, "enderecos": [], "dominio": ""})
+
+    def test_dominio_proprio_e_o_primeiro_de_nest_hosts(self):
+        self.addCleanup(api._NUCLEO.clear)
+        api._NUCLEO.clear()
+        for env, esperado in (("core.cutflowgm.com.br,demandas.cutflowgm.com.br", "https://core.cutflowgm.com.br"),
+                              (" Demandas.Exemplo.com.br ; outro.com ", "https://demandas.exemplo.com.br"),
+                              ("-ruim, x_y ,ok.com", "https://ok.com"), ("", ""), ("   ", ""), ("@@,,;;", "")):
+            with mock.patch.dict(os.environ, {"NEST_HOSTS": env}):
+                self.assertEqual(self.get()["rede"]["dominio"], esperado, env)
+        with mock.patch.dict(os.environ):
+            os.environ.pop("NEST_HOSTS", None)
+            self.assertEqual(self.get()["rede"]["dominio"], "")
+
+    def test_rede_com_defeito_nao_derruba_a_vista(self):
+        self.addCleanup(api._NUCLEO.clear)
+        for ruim in (lambda: 1 / 0, lambda: {"on": True}, lambda: {"on": True, "porta": "x", "enderecos": []}):
+            api.iniciar({"rede": ruim})
+            self.assertEqual(self.get()["rede"], {"on": False, "porta": 0, "enderecos": [], "dominio": ""})
+        api.iniciar(None)   # recarregar o módulo limpa o que havia
+        self.assertEqual(api._NUCLEO, {})
+
     def test_quem_pode_apagar(self):
         self.assertTrue(self.get(MAQUINA)["pode_apagar"])
         self.assertTrue(self.get(ADMIN)["pode_apagar"])
@@ -135,7 +165,7 @@ class SalvarTests(Base):
         _, it = self.novo()
         self.post("salvar", {"rev": 1, "item": dict(it, local=self.local("Pintura"), sit="parado")}, COMUM)
         textos = [h["texto"] for h in self.item(it["id"])["hist"]]
-        self.assertEqual(textos, ["Cadastrado", "Movido de Corte para Pintura", "Situação: Parado"])
+        self.assertEqual(textos, ["Cadastrado", "Movido de Corte para Pintura", "Status: Parado"])
 
     def test_conflito_so_quando_o_item_mudou_depois(self):
         _, a = self.novo()
@@ -572,6 +602,400 @@ class ArquivoLimitesTests(Base):
         for aid, tipo in (("../x", "pdf"), ("a" + "0" * 16, "exe"), (None, "pdf")):
             self.frase(404, "Arquivo não encontrado.", anexos.ler, aid, tipo)
         self.frase(404, "Arquivo não encontrado.", anexos.ler, "a" + "0" * 16, "pdf")
+
+
+class AreasBase(Base):
+    def cadastrar(self, area, cat, ctx=MAQUINA, corpo=None, **mais):
+        row = {"area": area, "nome": cat, "cat": cat, "local": self.local("Escritório"), "cond": "novo",
+               "valor": 1000, **mais}
+        out = self.post("salvar", {"item": row, **(corpo or {})}, ctx)
+        return self.item(out["id"])
+
+    def comp(self, **mais):
+        return self.cadastrar("pc", "Desktop", resp="Ana", **mais)
+
+    def peca(self, tipo="Placa de vídeo", sit="novo", **mais):
+        return self.cadastrar("ti", tipo, sit=sit, **mais)
+
+    def rev(self):
+        return self.get()["rev"]
+
+    def mexer(self, comp, slot, ctx=MAQUINA, **corpo):
+        return self.post("peca", {"rev": self.rev(), "id": comp["id"], "slot": slot, **corpo}, ctx)
+
+    def recusa_peca(self, trecho, comp, slot, status=400, **corpo):
+        antes = self.arquivo().read_text(encoding="utf-8")
+        self.falha(status, "peca", {"rev": self.rev(), "id": comp["id"], "slot": slot, **corpo}, trecho=trecho)
+        self.assertEqual(self.arquivo().read_text(encoding="utf-8"), antes)   # recusa não grava nada
+
+    def montado(self):
+        comp, peca = self.comp(), self.peca()
+        self.mexer(comp, "video", nova=peca["id"])
+        return self.item(comp["id"]), self.item(peca["id"])
+
+    def textos(self, item):
+        return [h["texto"] for h in self.item(item["id"])["hist"]]
+
+
+class AreasTests(AreasBase):
+    def test_vista_traz_o_que_a_tela_precisa(self):
+        v = self.get()
+        self.assertEqual(v["proximos"], {"geral": "PM-0001", "ti": "TI-0001", "pc": "PC-0001"})
+        self.assertEqual(v["categorias_pc"], ["Desktop", "Notebook", "Servidor", "All-in-one"])
+        self.assertEqual(v["tipos_ti"]["Impressora"], {"campos": ["tecnologia", "conexao"], "rede": True})
+        self.assertEqual(v["rotulos"]["espec"], "Especificação")
+        self.assertEqual(v["slots"][4], {"id": "video", "nome": "Placa de vídeo", "tipo": "Placa de vídeo"})
+        self.assertEqual([s["id"] for s in v["slots"]],
+                         ["cpu", "placa", "ram1", "ram2", "video", "fonte", "disco1", "disco2"])
+
+    def test_cada_area_tem_a_sua_sequencia(self):
+        _, geral = self.novo()
+        codigos = [geral["cod"], self.peca()["cod"], self.comp()["cod"], self.peca()["cod"]]
+        self.assertEqual(codigos, ["PM-0001", "TI-0001", "PC-0001", "TI-0002"])
+        self.assertEqual((geral["area"], geral["qtd"]), ("geral", 1))
+
+    def test_area_nao_muda_depois_do_cadastro(self):
+        peca = self.peca("Monitor", tela="24")
+        self.post("salvar", {"rev": self.rev(), "item": dict(peca, area="pc", tela="27")})
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["area"], novo["tela"]), ("ti", "27"))
+
+    def test_area_invalida(self):
+        for area in ("outra", "", 3, ["ti"], None):
+            self.falha(400, "salvar", {"item": {"area": area, "nome": "x"}}, trecho="Área")
+
+    def test_cadastro_antigo_sem_area_e_item_da_fabrica(self):
+        _, it = self.novo()
+        doc = json.loads(self.arquivo().read_text(encoding="utf-8"))
+        del doc["itens"][0]["area"]
+        del doc["itens"][0]["qtd"]
+        self.arquivo().write_text(json.dumps(doc), encoding="utf-8")
+        self.post("salvar", {"rev": self.rev(), "item": dict(it, nome="Antigo", qtd=None, area="ti")})
+        novo = self.item(it["id"])
+        self.assertEqual((novo["nome"], novo.get("area", "geral"), novo["qtd"]), ("Antigo", "geral", 1))
+
+
+class MontagemTests(AreasBase):
+    def test_instalar_liga_a_peca_ao_computador(self):
+        comp, peca = self.comp(), self.peca(pos="Prateleira")
+        out = self.mexer(comp, "video", COMUM, nova=peca["id"])
+        novo = self.item(peca["id"])
+        self.assertEqual(out["id"], comp["id"])
+        self.assertEqual((novo["pc"], novo["slot"], novo["sit"], novo["resp"], novo["pos"], novo["local"]),
+                         (comp["id"], "video", "uso", "Ana", "", comp["local"]))
+        self.assertEqual((novo["_rv"], self.item(comp["id"])["_rv"]), (out["rev"], out["rev"]))
+        self.assertEqual(self.textos(peca)[-1], "Instalada no PC-0001")
+        self.assertEqual(self.textos(comp)[-1], "Placa de vídeo instalada: TI-0001 Placa de vídeo")
+
+    def test_do_lote_sai_uma_unidade_sem_perder_centavo(self):
+        comp = self.comp()
+        lote = self.peca("Memória RAM", qtd=3, valor=1000, espec="8 GB")
+        self.mexer(comp, "ram1", nova=lote["id"])
+        resto = self.item(lote["id"])
+        unidade = next(i for i in self.get()["itens"] if i.get("pc") == comp["id"])
+        self.assertEqual((resto["qtd"], resto["valor"], resto.get("pc"), resto["sit"]), (2, 667, None, "novo"))
+        self.assertEqual((unidade["qtd"], unidade["valor"], unidade["cod"], unidade["espec"], unidade["area"]),
+                         (1, 333, "TI-0002", "8 GB", "ti"))
+        self.assertEqual(self.textos(unidade), ["Cadastrado", "Instalada no PC-0001"])
+        self.assertEqual(self.textos(lote)[-1], "Saiu uma unidade do lote: TI-0002")
+
+    def test_lote_no_limite_de_itens_nao_grava(self):
+        comp = self.comp()
+        lote = self.peca("Memória RAM", qtd=2)
+        with mock.patch.object(api, "MAX_ITENS", 2):
+            self.recusa_peca("Limite", comp, "ram1", nova=lote["id"])
+
+    def test_so_entra_peca_certa_e_do_estoque(self):
+        comp = self.comp()
+        monitor = self.cadastrar("ti", "Monitor", sit="novo")
+        _, item = self.novo()
+        self.recusa_peca("tipo Placa de vídeo", comp, "video", nova=monitor["id"])
+        self.recusa_peca("tipo Placa de vídeo", comp, "video", nova=item["id"])
+        for sit in ("uso", "aguarda", "manut", "parado", "lixo"):
+            self.recusa_peca("não está no estoque", comp, "video", nova=self.peca(sit=sit)["id"])
+        usada = self.peca(sit="usado")
+        self.mexer(comp, "video", nova=usada["id"])
+        self.recusa_peca("não está no estoque", self.comp(), "video", nova=usada["id"])
+
+    def test_pedidos_invalidos(self):
+        comp, peca = self.comp(), self.peca()
+        for slot in ("x", None, 3, ["video"]):
+            self.recusa_peca("Posição de peça", comp, slot, nova=peca["id"])
+        self.recusa_peca("Escolha a peça", comp, "video")
+        self.recusa_peca("Escolha um computador", peca, "video", nova=peca["id"])
+        self.recusa_peca("Computador não encontrado", {"id": "nao"}, "video", 404, nova=peca["id"])
+        self.recusa_peca("Peça não encontrado", comp, "video", 404, nova="nao")
+
+    def test_conflito_com_outro_aparelho(self):
+        comp, peca = self.comp(), self.peca()
+        antes = self.rev()
+        self.post("salvar", {"rev": antes, "item": dict(peca, nome="Mexida")})
+        self.falha(409, "peca", {"rev": antes, "id": comp["id"], "slot": "video", "nova": peca["id"]})
+        comp, velha = self.montado()
+        antes = self.rev()
+        self.post("salvar", {"rev": antes, "item": dict(velha, nome="Mexida")})
+        self.falha(409, "peca", {"rev": antes, "id": comp["id"], "slot": "video", "destino": "estoque"})
+
+    def test_computador_novo_ja_com_pecas_do_mesmo_lote(self):
+        lote = self.peca("Memória RAM", qtd=2)
+        comp = self.cadastrar("pc", "Desktop", corpo={"rev": self.rev(), "pecas": {"ram1": lote["id"],
+                                                                                    "ram2": lote["id"]}})
+        pecas = {i["slot"]: i for i in self.get()["itens"] if i.get("pc") == comp["id"]}
+        self.assertEqual(set(pecas), {"ram1", "ram2"})
+        self.assertEqual(pecas["ram2"]["id"], lote["id"])   # a última unidade é o próprio cadastro
+
+    def test_computador_novo_com_peca_ruim_nao_e_gravado(self):
+        unica = self.peca("Memória RAM")
+        base = {"area": "pc", "nome": "PC", "cat": "Desktop", "local": self.local(), "cond": "novo", "valor": 0}
+        antes = self.arquivo().read_text(encoding="utf-8")
+        for corpo in ({"rev": self.rev(), "pecas": {"ram1": unica["id"], "ram2": unica["id"]}},
+                      {"rev": self.rev(), "pecas": {"nada": unica["id"]}},
+                      {"rev": self.rev(), "pecas": ["x"]}):
+            self.falha(400, "salvar", {"item": base, **corpo})
+        self.falha(409, "salvar", {"item": base, "rev": 0, "pecas": {"ram1": unica["id"]}})
+        self.falha(400, "salvar", {"item": {**base, "area": "ti", "cat": "Fonte"}, "rev": self.rev(),
+                                   "pecas": {"ram1": unica["id"]}})
+        self.assertEqual(self.arquivo().read_text(encoding="utf-8"), antes)
+
+    def test_peca_cadastrada_ja_instalada(self):
+        comp = self.comp()
+        peca = self.cadastrar("ti", "HD / SSD", sit="lixo",
+                              corpo={"rev": self.rev(), "instalar": {"id": comp["id"], "slot": "disco1"}})
+        self.assertEqual((peca["pc"], peca["slot"], peca["sit"]), (comp["id"], "disco1", "uso"))
+        self.falha(400, "salvar", {"item": {"area": "ti", "nome": "x", "cat": "HD / SSD", "local": self.local(),
+                                            "cond": "novo", "valor": 0}, "rev": self.rev(),
+                                   "instalar": {"id": comp["id"], "slot": "disco1"}}, trecho="já tem uma peça")
+        self.falha(400, "salvar", {"item": {"area": "ti", "nome": "x", "cat": "Fonte", "local": self.local(),
+                                            "cond": "novo", "valor": 0}, "instalar": "x"}, trecho="Computador")
+
+
+class RetiradaTests(AreasBase):
+    def test_cada_destino(self):
+        for destino, sit, onde in (("estoque", "usado", "Estoque do TI"),
+                                   ("aguarda", "aguarda", "Aguardando manutenção"),
+                                   ("lixo", "lixo", "Lixo / descarte")):
+            comp, peca = self.montado()
+            self.mexer(comp, "video", destino=destino, motivo="upgrade")
+            novo = self.item(peca["id"])
+            self.assertEqual((novo["sit"], novo["pc"], novo["slot"], novo["resp"], novo["local"]),
+                             (sit, "", "", "", self.local("Almoxarifado")), destino)
+            self.assertNotIn("venda", novo)
+            self.assertEqual(self.item(peca["id"])["hist"][-1]["texto"],
+                             "Retirada do %s: %s" % (comp["cod"], onde))
+            ultima = self.item(comp["id"])["hist"][-1]
+            self.assertEqual((ultima["texto"], ultima["detalhe"]),
+                             ("Placa de vídeo retirada: %s, %s" % (peca["cod"], onde), "upgrade"))
+
+    def test_para_venda(self):
+        comp, peca = self.montado()
+        self.mexer(comp, "video", destino="venda", venda={"valor": 123456, "comprador": "Rui"})
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["sit"], novo["venda"]),
+                         ("venda", {"valor": 123456, "comprador": "Rui", "data": ""}))
+        self.assertEqual(self.textos(peca)[-1], "Retirada do PC-0001: À venda por R$ 1.234,56")
+        comp, peca = self.montado()
+        self.mexer(comp, "video", destino="venda", venda={"valor": 5, "vendida": True})
+        self.assertEqual(self.item(peca["id"])["sit"], "vendido")
+        self.assertTrue(self.textos(peca)[-1].endswith("Vendido por R$ 0,05"))
+
+    def test_destino_e_valor_obrigatorios(self):
+        comp, _ = self.montado()
+        for destino in (None, "", "outro", ["lixo"]):
+            self.recusa_peca("destino", comp, "video", destino=destino)
+        self.recusa_peca("dados da venda", comp, "video", destino="venda")
+        self.recusa_peca("Valor de venda", comp, "video", destino="venda", venda={"valor": -1})
+        self.recusa_peca("Motivo", comp, "video", destino="lixo", motivo="m" * 121)
+
+    def test_retirar_marca_os_dois_e_usa_o_nome_da_posicao(self):
+        comp, pente = self.comp(), self.peca("Memória RAM")
+        self.mexer(comp, "ram1", nova=pente["id"])
+        out = self.mexer(comp, "ram1", destino="estoque")
+        self.assertEqual((self.item(comp["id"])["_rv"], self.item(pente["id"])["_rv"]), (out["rev"], out["rev"]))
+        self.assertEqual(self.textos(comp)[-1], "Memória 1 retirada: TI-0001, Estoque do TI")
+
+    def test_substituir(self):
+        comp, velha = self.montado()
+        nova = self.peca()
+        self.mexer(comp, "video", nova=nova["id"], destino="lixo")
+        self.assertEqual((self.item(velha["id"])["sit"], self.item(nova["id"])["slot"]), ("lixo", "video"))
+        self.assertEqual(self.item(velha["id"])["pc"], "")
+        self.recusa_peca("destino", comp, "video", nova=self.peca()["id"])
+        self.recusa_peca("já está nessa posição", comp, "video", nova=nova["id"], destino="estoque")
+
+    def test_substituir_por_peca_ruim_nao_retira_a_antiga(self):
+        comp, _ = self.montado()
+        self.recusa_peca("não está no estoque", comp, "video", nova=self.peca(sit="lixo")["id"], destino="estoque")
+
+    def test_sem_almoxarifado_a_peca_fica_onde_o_computador_esta(self):
+        comp, peca = self.montado()
+        doc = json.loads(self.arquivo().read_text(encoding="utf-8"))
+        doc["locais"] = [x for x in doc["locais"] if x["nome"] != "Almoxarifado"]
+        self.arquivo().write_text(json.dumps(doc), encoding="utf-8")
+        self.mexer(comp, "video", destino="estoque")
+        self.assertEqual(self.item(peca["id"])["local"], comp["local"])
+
+
+class PecaInstaladaTests(AreasBase):
+    def test_nao_se_move_baixa_exclui_nem_vende_sozinha(self):
+        _, peca = self.montado()
+        base = {"rev": self.rev(), "id": peca["id"]}
+        for rota, mais in (("mover", {"local": self.local("Pintura")}), ("manutencao", {"em": True}),
+                           ("baixa", {"motivo": "x"}), ("excluir", {}), ("venda", {"venda": {"valor": 1}})):
+            self.falha(400, rota, {**base, **mais}, trecho="retire do computador")
+
+    def test_computador_com_pecas_nao_sai(self):
+        comp, _ = self.montado()
+        base = {"rev": self.rev(), "id": comp["id"]}
+        for rota, mais in (("baixa", {"motivo": "x"}), ("excluir", {}),
+                           ("venda", {"venda": {"valor": 1, "vendida": True}})):
+            self.falha(400, rota, {**base, **mais}, trecho="peças instaladas")
+        self.post("venda", {**base, "venda": {"valor": 1}})   # anunciar pode
+        self.assertEqual(self.item(comp["id"])["sit"], "venda")
+
+    def test_edicao_mantem_ligacao_lugar_e_situacao(self):
+        comp, peca = self.montado()
+        self.post("salvar", {"rev": self.rev(), "item": dict(peca, nome="GPU", sit="lixo", resp="Zé", qtd=5, pos="Gaveta",
+                                                            local=self.local("Pintura"), pc="", slot="")})
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["nome"], novo["sit"], novo["resp"], novo["qtd"], novo["local"], novo["pc"]),
+                         ("GPU", "uso", "Ana", 1, comp["local"], comp["id"]))
+        self.assertEqual(novo["pos"], "")
+        self.falha(400, "salvar", {"rev": self.rev(), "item": dict(peca, cat="Fonte")}, trecho="mudar o tipo")
+
+    def test_computador_editado_sem_mudar_de_lugar_nao_toca_nas_pecas(self):
+        comp, peca = self.montado()
+        self.post("salvar", {"rev": self.rev(), "item": dict(comp, nome="Outro nome")})
+        self.assertEqual(self.item(peca["id"])["_rv"], peca["_rv"])
+
+    def test_acompanha_o_computador(self):
+        comp, peca = self.montado()
+        pintura = self.local("Pintura")
+        self.post("mover", {"rev": self.rev(), "id": comp["id"], "local": pintura, "resp": "Rui"})
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["local"], novo["resp"], novo["_rv"]), (pintura, "Rui", self.rev()))
+        self.post("salvar", {"rev": self.rev(), "item": dict(self.item(comp["id"]), resp="Bia")})
+        self.assertEqual(self.item(peca["id"])["resp"], "Bia")
+
+
+class SepararTests(AreasBase):
+    def separar(self, item, ctx=MAQUINA, **corpo):
+        out = self.post("separar", {"rev": self.rev(), "id": item["id"], **corpo}, ctx)
+        return out, self.item(out["id"])
+
+    def lote(self, **mais):
+        return self.cadastrar("ti", "Cabo / Adaptador", sit="novo", qtd=15, valor=1000, conexao="HDMI", **mais)
+
+    def test_unidades_viram_outro_cadastro(self):
+        lote = self.lote()
+        out, parte = self.separar(lote, COMUM, qtd=4, sit="lixo", motivo="rompidos")
+        resto = self.item(lote["id"])
+        self.assertEqual((parte["cod"], parte["area"], parte["qtd"], parte["valor"], parte["sit"], parte["conexao"]),
+                         ("TI-0002", "ti", 4, 266, "lixo", "HDMI"))
+        self.assertEqual((resto["qtd"], resto["valor"], resto["sit"]), (11, 734, "novo"))
+        self.assertEqual((parte["_rv"], resto["_rv"]), (out["rev"], out["rev"]))
+        self.assertEqual(self.textos(parte), ["Cadastrado", "Separado de TI-0001: Lixo / descarte"])
+        self.assertEqual((resto["hist"][-1]["texto"], resto["hist"][-1]["detalhe"]),
+                         ("Separada(s) 4 unidade(s): TI-0002, Lixo / descarte", "rompidos"))
+
+    def test_vale_para_itens_da_fabrica_ate_deixar_uma(self):
+        _, item = self.novo(qtd=3, valor=300)
+        _, parte = self.separar(item, qtd=2, sit="aguarda")
+        self.assertEqual((parte["cod"], parte["area"], parte["qtd"], parte["valor"]), ("PM-0002", "geral", 2, 200))
+        self.assertEqual((self.item(item["id"])["qtd"], self.item(item["id"])["valor"]), (1, 100))
+
+    def test_lote_de_duas_se_separa(self):
+        _, item = self.novo(qtd=2)
+        _, parte = self.separar(item, qtd=1, sit="parado")
+        self.assertEqual((parte["qtd"], self.item(item["id"])["qtd"]), (1, 1))
+
+    def test_anuncio_do_lote_nao_vai_junto(self):
+        lote = self.lote()
+        self.post("venda", {"rev": self.rev(), "id": lote["id"], "venda": {"valor": 5}})
+        _, parte = self.separar(lote, qtd=1, sit="usado")
+        self.assertNotIn("venda", parte)
+        self.assertEqual(self.item(lote["id"])["venda"]["valor"], 5)
+
+    def test_recusas_nao_gravam(self):
+        lote, uma = self.lote(), self.peca()
+        antes = self.arquivo().read_text(encoding="utf-8")
+        base = {"rev": self.rev(), "id": lote["id"], "qtd": 1, "sit": "lixo"}
+        for qtd in (0, 15, -1, "2", 1.0, True, None):
+            self.falha(400, "separar", {**base, "qtd": qtd}, trecho="de 1 a 14")
+        for sit in ("venda", "vendido", "baixado", "x", None):
+            self.falha(400, "separar", {**base, "sit": sit}, trecho="status")
+        self.falha(400, "separar", {**base, "motivo": "m" * 121}, trecho="Motivo")
+        self.falha(400, "separar", {**base, "id": uma["id"]}, trecho="uma unidade")
+        self.falha(409, "separar", {**base, "rev": 0})
+        self.falha(404, "separar", {**base, "id": "nao"})
+        with mock.patch.object(api, "MAX_ITENS", 2):
+            self.falha(400, "separar", base, trecho="Limite")
+        self.assertEqual(self.arquivo().read_text(encoding="utf-8"), antes)
+
+    def test_baixado_nao_se_separa(self):
+        lote = self.lote()
+        self.post("baixa", {"rev": self.rev(), "id": lote["id"], "motivo": "x"})
+        self.falha(400, "separar", {"rev": self.rev(), "id": lote["id"], "qtd": 1, "sit": "lixo"}, trecho="baixado")
+
+
+class VendaRotaTests(AreasBase):
+    def vender(self, item, ctx=MAQUINA, **venda):
+        return self.post("venda", {"rev": self.rev(), "id": item["id"], "venda": venda}, ctx)
+
+    def test_anuncia_vende_e_desfaz(self):
+        peca = self.peca()
+        self.vender(peca, COMUM, valor=35000)
+        self.assertEqual(self.item(peca["id"])["sit"], "venda")
+        self.vender(peca, COMUM, valor=30000, comprador="Rui", data="2026-11-05", vendida=True)
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["sit"], novo["venda"]["valor"], novo["hist"][-1]["texto"], novo["hist"][-1]["detalhe"]),
+                         ("vendido", 30000, "Vendido por R$ 300,00", "Rui"))
+        for rota, mais in (("mover", {"local": self.local("Pintura")}), ("manutencao", {"em": True}),
+                           ("baixa", {"motivo": "x"})):
+            self.falha(400, rota, {"rev": self.rev(), "id": peca["id"], **mais}, trecho="vendido")
+        self.falha(403, "venda", {"rev": self.rev(), "id": peca["id"], "venda": {"valor": 1}}, COMUM)
+        self.falha(403, "salvar", {"rev": self.rev(), "item": dict(novo, sit="usado")}, COMUM)
+        self.post("salvar", {"rev": self.rev(), "item": dict(novo, sit="usado")}, ADMIN)
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["sit"], "venda" in novo), ("usado", False))
+
+    def test_editar_vendido_sem_mudar_a_situacao_mantem_a_venda(self):
+        peca = self.peca()
+        self.vender(peca, valor=1, vendida=True)
+        item = self.item(peca["id"])
+        self.post("salvar", {"rev": self.rev(), "item": dict(item, nome="Outra")}, COMUM)
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["nome"], novo["sit"], novo["venda"]["valor"]), ("Outra", "vendido", 1))
+        sem_sit = {k: v for k, v in novo.items() if k != "sit"}
+        self.post("salvar", {"rev": self.rev(), "item": sem_sit}, COMUM)
+        self.assertEqual(self.item(peca["id"])["sit"], "vendido")
+
+    def test_editar_anuncio_ou_baixado_mantem_os_dados_da_venda(self):
+        peca = self.peca()
+        self.vender(peca, valor=700)
+        self.post("salvar", {"rev": self.rev(), "item": dict(self.item(peca["id"]), nome="Anunciada")}, COMUM)
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["sit"], novo["venda"]["valor"]), ("venda", 700))
+        self.post("baixa", {"rev": self.rev(), "id": peca["id"], "motivo": "x"})
+        self.post("salvar", {"rev": self.rev(), "item": dict(self.item(peca["id"]), nome="Baixada")})
+        novo = self.item(peca["id"])
+        self.assertEqual((novo["sit"], novo["venda"]["valor"]), ("baixado", 700))
+
+    def test_manutencao_e_reativar_apagam_o_anuncio(self):
+        peca = self.peca()
+        self.vender(peca, valor=1)
+        self.post("manutencao", {"rev": self.rev(), "id": peca["id"], "em": True})
+        self.assertNotIn("venda", self.item(peca["id"]))
+        self.vender(peca, valor=1)
+        self.post("baixa", {"rev": self.rev(), "id": peca["id"], "motivo": "x"})
+        self.falha(400, "venda", {"rev": self.rev(), "id": peca["id"], "venda": {"valor": 1}}, trecho="baixado")
+        self.post("reativar", {"rev": self.rev(), "id": peca["id"]})
+        self.assertNotIn("venda", self.item(peca["id"]))
+
+    def test_conflito_e_dados(self):
+        peca = self.peca()
+        self.falha(409, "venda", {"rev": 0, "id": peca["id"], "venda": {"valor": 1}})
+        self.falha(404, "venda", {"rev": self.rev(), "id": "nao", "venda": {"valor": 1}})
+        self.falha(400, "venda", {"rev": self.rev(), "id": peca["id"]}, trecho="venda")
 
 
 if __name__ == "__main__":

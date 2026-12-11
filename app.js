@@ -255,13 +255,13 @@ async function goApply(rows){for(const r of rows){if(!r.go)continue;const res=aw
   if(!res||res.err||!res.parts||res.parts.length!==r.parts.length)continue;
   res.parts.forEach((q,i)=>{if(res.report.parts[i].status==='otimizada')r.parts[i].rings=q.rings});
   const p=res.report;if(p.changed)hist('geomopt',{file:r.name,before:p.before,after:p.after,pct:p.pct,maxDev:p.maxDev,reverted:p.reverted.length,ms:p.ms})}}
-async function analyze(f){
+async function analyze(f,corel){
   const ext=f.name.split('.').pop().toLowerCase(),row={f,name:f.name,ext,size:f.size,include:true,warn:[],parts:[],err:'',model:'',dup:'',contours:0,unitKnown:true};
   try{
     const buf=await f.arrayBuffer();row.hash=await sha256(buf);let r;
     if(ext==='svg')r=parseSVG(new TextDecoder().decode(buf));
     else if(ext==='dxf'||ext==='dwg'||ext==='cdr'){let txt;   // DWG e CDR: o servidor converte em DXF
-      if(ext!=='dxf'){const res=await sfetch('/api/'+ext,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:buf});if(!res.ok)throw Error(await res.text());txt=await res.text()}else txt=new TextDecoder().decode(buf);
+      if(ext!=='dxf'){const res=await sfetch('/api/'+ext,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name),...(corel?{'X-Cdr-Corel':'1'}:{})},body:buf});if(!res.ok)throw Error(await res.text());row.rapido=res.headers.get('X-Cdr-Leitor')==='tracedraw';txt=await res.text()}else txt=new TextDecoder().decode(buf);
       r=parseDXF(txt,$('#unit').value)}
     else throw Error('formato não suportado');
     const c=chain(r.segs,+$('#tol').value||.05);
@@ -303,15 +303,17 @@ function impRender(){
       <div class="imp-hd"><input type="checkbox" data-k="include" ${r.include?'checked':''} ${r.err?'disabled':''} aria-label="Importar ${esc(r.name)}">
         <div class="imp-name"><b title="SHA-256 ${esc(r.hash||'')}">${esc(r.name)}</b><span class="imp-meta">${esc(r.ext)} · ${Math.max(1,Math.round(r.size/1024))} KB · ${r.contours} contorno(s) → ${r.parts.length} peça(s)${r.marks?` · ${r.marks} pique(s)`:''}</span></div>
         <div class="imp-st">${st}${w}${!st&&!w?'<span class="tag ok">pronto</span>':''}</div></div>
+      ${r.rapido?`<div class="imp-sep"><button type="button" data-corel="${i}"${r.relendo?' disabled':''}>${r.relendo?'Lendo pelo CorelDRAW…':'Reler pelo CorelDRAW'}</button><span class="imp-meta">Lido pelo leitor rápido: confira as peças. Se faltar ou sobrar alguma, releia.</span></div>`:''}
       ${r.err||r.parts.length<2?'':sepResumo(r,i)}
       <div class="imp-fields">
         <label class="f"><span class="imp-lb">Material ${src(r.matSrc)}</span><select data-k="mat">${matOptions(r.mat)}</select></label>
         <label class="f"><span class="imp-lb">Espessura ${src(r.thSrc)}</span>${thField(r.mat,r.th,'data-k="th"')}</label>
         <label class="f"><span class="imp-lb">Modelo${r.model?'':' <span class="tag pend">pendente</span>'}</span><select data-k="model"><option value="">Sem modelo</option>${mods.replace(`value="${esc(r.model)}"`,`value="${esc(r.model)}" selected`)}</select></label>
       </div></div>`}).join('');
+  const lendo=IMP.rows.some(r=>r.relendo);
   const n=IMP.rows.filter(r=>r.include).length,p=curProj(),dest=IMP_TARGET==='product'&&PR.doc?'produto '+PR.doc.name:'área de encaixe';
   $('#impModal').classList.toggle('prod',IMP_TARGET==='product');
-  $('#impHead').textContent=`Destino: ${dest}. ${n} de ${IMP.rows.length} arquivo(s) serão importados.`;$('#impOk').disabled=!n}
+  $('#impHead').textContent=`Destino: ${dest}. ${n} de ${IMP.rows.length} arquivo(s) serão importados.`;$('#impOk').disabled=!n||lendo}
 /* Linha da revisão: botão do visualizador e, se já separada, os grupos (material e espessura abaixo valem para o resto). */
 function sepResumo(r,i){const ps=loadPresets(),cont=new Map();let fora=0,sem=0;
   r.asg.forEach(a=>{if(a==='skip')fora++;else if(!a||!ps.some(p=>p.id===a))sem++;else cont.set(a,(cont.get(a)||0)+1)});
@@ -322,6 +324,16 @@ function sepResumo(r,i){const ps=loadPresets(),cont=new Map();let fora=0,sem=0;
 /* Espessura da barra em lote: dentro das do material escolhido. */
 function fitBulk(){const B=IMP.bulk,ts=presetThicknesses(B.mat);if(ts.length&&!ts.includes(+B.th))B.th=ts[0]}
 $('#impBody').addEventListener('click',e=>{const b=IMP&&e.target.closest('[data-sep]');if(b)sepOpen(+b.dataset.sep)});
+$('#impBody').addEventListener('click',e=>{const b=IMP&&e.target.closest('[data-corel]');if(b)relerCorel(+b.dataset.corel)});
+/* Relê pelo CorelDRAW um CDR lido pelo leitor rápido: mantém o que foi escolhido na linha; se falhar, a linha fica como estava. */
+async function relerCorel(i){const imp=IMP,old=imp.rows[i];if(old.relendo)return;old.relendo=true;impRender();
+  const row=await analyze(old.f,true);old.relendo=false;
+  if(IMP!==imp)return;
+  if(row.err){impRender();toast(row.err,'bad');return}
+  for(const k of['mat','matSrc','th','thSrc','model'])row[k]=old[k];
+  imp.rows[i]=row;
+  if(row.parts.length>1){const s=sugestao(row,sepPresets());if(s.n>=2)row.asg=s.asg}
+  impRender()}
 $('#impBody').addEventListener('click',e=>{if(!IMP||!e.target.closest('[data-bulk-apply]'))return;
   const B=IMP.bulk,use=IMP.rows.filter(r=>r.include&&!r.err);
   for(const r of use){r.mat=B.mat;r.matSrc='em lote';if(+B.th>0){r.th=+B.th;r.thSrc='em lote'}if(B.model!=='__keep')r.model=B.model}
@@ -2115,6 +2127,7 @@ function acesso(eu){
     if(v==='usuarios')b.hidden=!(eu&&(eu.papel==='maquina'||eu.admin));
     else if(rem&&!eu.admin&&v==='sistema')b.hidden=true;
     else if(mods&&CORE_VIEWS.includes(v)&&!mods.includes(v))b.hidden=true});
+  navMobile();
   if(rem){$('#who').hidden=false;$('#whoAv').textContent=(eu.nome||eu.usuario||'?').slice(0,1).toUpperCase();$('#whoNome').textContent=eu.nome||eu.usuario;
     $('#whoSub').textContent=eu.admin?'administrador':eu.papel==='operador'?'chão de fábrica':(mods&&mods.length?mods.length+' módulo(s)':'sem módulos');$('#logout').onclick=sair}}
 function operTabs(telas){
@@ -2196,7 +2209,36 @@ function showView(v,toggle){
   document.querySelectorAll('.sec[data-view]').forEach(el=>{el.hidden=el.dataset.view!==v});
   document.querySelectorAll('.nav[data-view]').forEach(b=>{const on=open&&b.dataset.view===v;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
   $('#panelToggle').setAttribute('aria-expanded',open);
+  navMobile();
   if(changed){kickView();roUI();beat()}}
+/* Celular: a barra de baixo mostra Produtos, Planejamento e a última tela aberta; o resto vai na folha "Mais".
+   A folha é montada a cada abertura a partir dos botões do menu (os módulos de local/ criam os deles), então tela nova entra sozinha. */
+const M_FAV=['produtos','planejamento'];let mUlt=null;
+function navMobile(){
+  const v=mainEl.dataset.view;if(v&&!M_FAV.includes(v))mUlt=v;
+  const navs=[...document.querySelectorAll('.rail .nav[data-view]')],livres=navs.filter(b=>!b.hidden);
+  const terc=livres.find(b=>b.dataset.view===mUlt)||livres.find(b=>!M_FAV.includes(b.dataset.view));
+  navs.forEach(b=>b.classList.toggle('m-fav',M_FAV.includes(b.dataset.view)||b===terc))}
+const M_GRUPOS=['Início','Produção','Módulos','Configurações'];
+function maisAbrir(){
+  const body=document.querySelector('#maisSheet .ms-body'),grupos=new Map(M_GRUPOS.map(g=>[g,[]]));
+  document.querySelectorAll('.rail .navgrp').forEach(g=>{const rot=(g.querySelector('.navlbl')||{}).textContent;
+    g.querySelectorAll('.nav[data-view]').forEach(b=>{if(!b.hidden)(grupos.get(b.dataset.local?'Módulos':rot)||grupos.get('Módulos')).push(b)})});
+  let i=0;body.replaceChildren();
+  for(const[nome,bs]of grupos){if(!bs.length)continue;
+    const h=document.createElement('h4');h.textContent=nome;const grid=document.createElement('div');grid.className='ms-grid';
+    for(const b of bs){const it=document.createElement('button');it.type='button';it.className='ms-it'+(b.classList.contains('on')?' on':'');it.dataset.view=b.dataset.view;it.style.setProperty('--i',i++);
+      const ic=b.querySelector('.ic');if(ic)it.append(ic.cloneNode(true));
+      const sp=document.createElement('span');sp.textContent=b.getAttribute('aria-label')||(b.querySelector('span')||b).textContent;it.append(sp);
+      it.onclick=()=>{maisFechar(false);b.click()};grid.append(it)}
+    body.append(h,grid)}
+  const sh=$('#maisSheet');sh.hidden=false;$('#navMais').setAttribute('aria-expanded','true');
+  const on=body.querySelector('.on')||body.querySelector('.ms-it');if(on)on.focus()}
+function maisFechar(volta=true){const sh=$('#maisSheet');if(sh.hidden)return;sh.hidden=true;$('#navMais').setAttribute('aria-expanded','false');if(volta)$('#navMais').focus()}
+$('#navMais').onclick=maisAbrir;
+$('#maisSheet').addEventListener('click',e=>{if(e.target.closest('[data-fechar]'))maisFechar()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#maisSheet').hidden){maisFechar();e.stopPropagation()}},true);
+navMobile();
 kickView();
 $('.rail').addEventListener('click',e=>{const b=e.target.closest('.nav[data-view]');if(!b)return;
   // menu Produtos / Planejamento: sempre volta para a lista (tela inicial da aba)
@@ -2555,7 +2597,7 @@ async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
   MODS=m;   // o editor de peças (~770 KB) só baixa ao abrir: ensureEditor
   if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
   const loc=new Set((m.local||[]).map(x=>x.name));   // módulos de local/: cada um cria o próprio botão (.nav[data-local]) e tela
-  document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});
+  document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});navMobile();
   if(NestLocal.views[mainEl.dataset.view]&&!loc.has(mainEl.dataset.view))showView('produtos');
   for(const x of m.local||[])for(const src of x.page||[]){if($('script[src="'+src+'"],link[href="'+src+'"]'))continue;
     if(src.endsWith('.css')){const ln=document.createElement('link');ln.rel='stylesheet';ln.href=src;document.head.appendChild(ln)}
