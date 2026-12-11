@@ -215,11 +215,11 @@ def _tk_novo(pid: str) -> str:
     return tk
 
 
-_FIXO: dict = {}   # pessoa -> tk do login do CutFlow ligado a ela; só em memória (se sumir, nasce outro)
+_FIXO: dict = {}   # pessoa -> tk do login do Piu Core ligado a ela; só em memória (se sumir, nasce outro)
 
 
 def _tk_fixo(pid: str) -> str:
-    """Token da pessoa a que um login do CutFlow está ligado. O servidor o põe em todo pedido desse login: a pessoa
+    """Token da pessoa a que um login do Piu Core está ligado. O servidor o põe em todo pedido desse login: a pessoa
     age como ela mesma, sem código e sem o modo Escritório. Reaproveita o de antes enquanto valer."""
     tk = _FIXO.get(pid)
     if tk is not None and _tk_pessoa(tk) == pid:
@@ -1032,7 +1032,7 @@ def tick(agora: int | None = None) -> bool:
 
 
 def _entrar_vinculado(pid: str, t: int) -> dict:
-    """Entrada direta do login do CutFlow ligado a uma pessoa: o servidor já provou quem é, então sem código."""
+    """Entrada direta do login do Piu Core ligado a uma pessoa: o servidor já provou quem é, então sem código."""
     with LOCK:
         doc = ds.load()
         p = _find(doc["pessoas"], pid)
@@ -1121,7 +1121,7 @@ def _handle(method: str, rest: str, body: dict, ctx: dict) -> dict:
     papel = ctx.get("papel")
     t = _agora()
     fixo = ctx.get("pessoa")
-    fixo = fixo if isinstance(fixo, str) and fixo else None   # login do CutFlow ligado a uma pessoa (vem do servidor)
+    fixo = fixo if isinstance(fixo, str) and fixo else None   # login do Piu Core ligado a uma pessoa (vem do servidor)
     if method == "POST" and rest == "entrar_vinculado":
         if fixo is None:
             raise ApiError(403, "Este login não está ligado a uma pessoa das Demandas.")

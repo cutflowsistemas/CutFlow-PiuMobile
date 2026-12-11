@@ -1,0 +1,4 @@
+/* Primeiro de todos: o Shadow DOM herda texto e cor da página do CutFlow; volta ao padrão do navegador
+   (especificidade zero, qualquer regra do app vence). */
+:where(fx-html){all:initial}
+:where(fx-html,fx-body){display:block}

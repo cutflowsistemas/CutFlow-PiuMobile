@@ -14,6 +14,7 @@ import threading
 import unittest
 import unittest.mock
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -230,14 +231,74 @@ class LocalModuleTests(unittest.TestCase):
         finally:
             engine.start = real
 
+    def test_api_modules_leva_o_info_valido(self):
+        os.environ["NEST_LOCAL"] = "1"
+        info = {"nome": "Demonstração", "descricao": "Módulo de teste", "icone": "i-demo"}
+        (self.mods / "demo" / "api.py").write_text(STUB + "\nINFO = %r\n" % info, encoding="utf-8")
+        mods = json.loads(self.req("GET", "/api/modules")[2])["local"]
+        self.assertEqual(mods, [{"name": "demo", "page": ["/local/demo/demo.css", "/local/demo/demo.js"], "info": info}])
+
+    def test_api_modules_sem_campo_valido_nao_leva_info(self):
+        os.environ["NEST_LOCAL"] = "1"
+        (self.mods / "demo" / "api.py").write_text(STUB + "\nINFO = {'nome': 7, 'icone': 'x'}\n", encoding="utf-8")
+        self.assertEqual(list(json.loads(self.req("GET", "/api/modules")[2])["local"][0]), ["name", "page"])
+
     def test_gitignore_e_instalador(self):
         gi = (ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertRegex(gi, r"(?m)^local/\*$")   # tudo fora; só os independentes entram por exceção
-        self.assertEqual(sorted(re.findall(r"(?m)^!local/([a-z0-9_-]+)/$", gi)), ["custos", "demandas", "indicadores", "producao"])
+        self.assertEqual(sorted(re.findall(r"(?m)^!local/([a-z0-9_-]+)/$", gi)), ["custos", "demandas", "fiscal", "indicadores", "inventario", "monitoramento", "producao"])
         build = (ROOT / "installer" / "build.ps1").read_text(encoding="utf-8")
         listed = build.split("foreach ($f in ", 1)[1].split(")", 1)[0]
         self.assertNotIn("local", listed)
         self.assertIn('<main data-view="produtos">', (ROOT / "index.html").read_text(encoding="utf-8"))
+
+
+class InfoDoModuloTests(unittest.TestCase):
+    """INFO do api.py (docs/MODULOS.md): só texto curto e imprimível e o id de um símbolo chegam à tela."""
+
+    def info(self, valor):
+        return server.local_info(SimpleNamespace(INFO=valor))
+
+    def test_os_tres_campos_e_nada_alem_deles(self):
+        ok = {"nome": "Estoque", "descricao": "Entradas e saídas de material", "icone": "i-estoque-2"}
+        self.assertEqual(self.info(dict(ok, html="<b>x</b>", name="custos")), ok)
+
+    def test_sem_info_ou_info_que_nao_e_dict(self):
+        self.assertEqual(server.local_info(SimpleNamespace()), {})
+        for valor in (None, "Estoque", ["nome"], ("nome", "x"), 3):
+            self.assertEqual(self.info(valor), {}, repr(valor))
+
+    def test_campo_de_tipo_errado_nao_derruba_os_outros(self):
+        for ruim in (None, 7, ["a"], {"a": 1}, b"abc", True):
+            self.assertEqual(self.info({"nome": ruim, "descricao": "ok", "icone": ruim}), {"descricao": "ok"}, repr(ruim))
+            self.assertEqual(self.info({"nome": "ok", "descricao": ruim}), {"nome": "ok"}, repr(ruim))
+
+    def test_limites_de_tamanho_dos_textos(self):
+        for campo, maximo in (("nome", 40), ("descricao", 80)):
+            for n in (1, maximo):
+                self.assertEqual(self.info({campo: "a" * n}), {campo: "a" * n}, (campo, n))
+            for n in (0, maximo + 1):
+                self.assertEqual(self.info({campo: "a" * n}), {}, (campo, n))
+
+    def test_espacos_das_pontas_saem_antes_de_medir(self):
+        self.assertEqual(self.info({"nome": "  " + "a" * 40 + " \n", "descricao": "\t b  c "}),
+                         {"nome": "a" * 40, "descricao": "b  c"})
+        self.assertEqual(self.info({"nome": "   ", "descricao": "\n\t"}), {})
+
+    def test_caractere_de_controle_ou_invisivel_recusa_o_campo(self):
+        for ruim in ("\x00", "\n", "\t", "\x1b", "\x7f", "\x85", " ", "‮", "\ud800"):
+            self.assertEqual(self.info({"nome": "a%sb" % ruim, "descricao": "ok"}), {"descricao": "ok"}, repr(ruim))
+
+    def test_html_fica_como_texto(self):
+        nome = '<img src=x> & "aspas"'   # quem escapa é a tela
+        self.assertEqual(self.info({"nome": nome}), {"nome": nome})
+
+    def test_icone_so_id_de_simbolo(self):
+        for bom in ("i-a", "i-box", "i-nota-fiscal-2", "i-" + "a" * 40):
+            self.assertEqual(self.info({"icone": bom}), {"icone": bom}, bom)
+        for ruim in ("i-", "i-" + "a" * 41, "box", "x-box", "I-box", "i-Box", "i-bo_x", "i-bóx", "i-box\n", " i-box",
+                     "i-box ", "#i-box", 'i-a"><img', "ai-box", ""):
+            self.assertEqual(self.info({"icone": ruim}), {}, repr(ruim))
 
 
 if __name__ == "__main__":

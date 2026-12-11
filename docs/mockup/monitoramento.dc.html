@@ -1,0 +1,863 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CutFlow · Monitoramento</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0b0f14} *{box-sizing:border-box} a{color:#38bdf8} a:hover{color:#7dd3fc}
+.card{background:#151d27;border:1px solid #283444;border-radius:12px;padding:18px 20px;min-width:0;animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
+.lbl{font:500 11px/1.3 "IBM Plex Mono",monospace;letter-spacing:.1em;text-transform:uppercase;color:#9aa9ba}
+.num{font:700 30px/1 "Bricolage Grotesque",sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.mono{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+.h3{margin:0;font:700 17px/1.2 "Bricolage Grotesque",sans-serif;letter-spacing:-.01em;color:#f1f5f9}
+.nav{display:flex;align-items:center;gap:12px;height:40px;padding:0 10px;border-radius:6px;color:#9aa9ba;text-decoration:none;font-weight:500;font-size:14px;position:relative}
+.nav:hover{background:#151d27;color:#f1f5f9}
+.pill{height:34px;padding:0 13px;border:0;border-radius:999px;background:transparent;color:#9aa9ba;font:600 13px Inter,sans-serif;cursor:pointer}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border-radius:6px;border:1px solid #3a4a60;background:#1b2633;color:#f1f5f9;font:600 13px Inter,sans-serif;cursor:pointer}
+.btn:hover{border-color:#38bdf8;color:#38bdf8}
+.flow{height:2px;flex:1;min-width:28px;background:repeating-linear-gradient(90deg,#38bdf8 0 8px,transparent 8px 16px);background-size:32px 2px;animation:dash .9s linear infinite}
+.flow.warn{background-image:repeating-linear-gradient(90deg,#fbbf24 0 8px,transparent 8px 16px);animation-duration:2.6s}
+.flow.bad{background-image:repeating-linear-gradient(90deg,#fb7185 0 4px,transparent 4px 16px);animation-duration:4.5s}
+.dot{width:8px;height:8px;border-radius:50%;position:relative;flex:none}.dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;animation:ping 1.8s ease-out infinite}
+.bar{transition:height .9s cubic-bezier(.2,.8,.2,1),width .9s cubic-bezier(.2,.8,.2,1),background-color .5s}
+.ln{transition:d 1.4s linear}.ring{transition:stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1),stroke .5s}
+.sweep{position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(56,189,248,.18),transparent);animation:sweep 2.4s linear infinite}
+.evt{animation:slidein .6s cubic-bezier(.2,.8,.2,1) both}.spin{animation:spin 8s linear infinite;transform-origin:50% 50%}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}} @keyframes dash{to{background-position:32px 0}}
+@keyframes ping{to{transform:scale(2.8);opacity:0}} @keyframes slidein{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:none}}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}} @keyframes spin{to{transform:rotate(360deg)}}
+.grow{animation:grow .7s cubic-bezier(.2,.8,.2,1) both;transform-origin:bottom} @keyframes grow{from{transform:scaleY(0);opacity:0}to{transform:none}} .sw{transition:background-color .25s} .knob{transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0b0f14; color: #f1f5f9; font: 14px/1.45 Inter, 'Segoe UI', system-ui, sans-serif; display: flex; flex-wrap: wrap; -webkit-font-smoothing: antialiased">
+
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+<defs>
+<symbol id="i-cf" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><path d="M32 16 40 24 32 32 24 24Z" fill="#38bdf8"></path><path d="M24 8 40 24 24 40 8 24ZM16 16 32 32M32 16 16 32" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path><g fill="#f1f5f9"><circle cx="16" cy="16" r="2.4"></circle><circle cx="32" cy="16" r="2.4"></circle><circle cx="16" cy="32" r="2.4"></circle><circle cx="32" cy="32" r="2.4"></circle><circle cx="24" cy="24" r="2.4"></circle></g></symbol>
+<symbol id="i-prod" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><rect x="18" y="24.5" width="12" height="5" rx="1.5" fill="#38bdf8"></rect><path d="M16 22v-5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v5M12 31v-6a3 3 0 0 1 6 0v4.5h12V25a3 3 0 0 1 6 0v6ZM15 31v3M33 31v3" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+<symbol id="i-plan" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><rect x="26.5" y="26.5" width="5" height="5" rx="1" fill="#38bdf8"></rect><path d="M15 14h18a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2ZM13 21h22M19 11v5M29 11v5M17.5 26h4M17.5 30.5h4" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+<symbol id="i-enc" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><path d="M29 23.5 34.5 29 29 34.5 23.5 29Z" fill="#38bdf8"></path><path d="M14 12h20a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2ZM17 17h7v6h-3v9h-4Z" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="30" cy="19" r="3.5" fill="none" stroke="#f1f5f9" stroke-width="2.5"></circle></symbol>
+<symbol id="i-exp" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><path d="M27 11v6.5h6.5Z" fill="#38bdf8"></path><path d="M27 11H17a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V17.5M24 22v9M20 27.5l4 4 4-4" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+<symbol id="i-dem" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><circle cx="31" cy="26" r="2.6" fill="#38bdf8"></circle><path d="M13 13h22a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H23l-6 5v-5h-4a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2ZM17 20h14M17 26h6" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+<symbol id="i-pro" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><rect x="26.5" y="26.5" width="5" height="5" rx="1" fill="#38bdf8"></rect><circle cx="24" cy="27" r="11" fill="none" stroke="#f1f5f9" stroke-width="2.5"></circle><path d="M21 10h6M24 10v6M24 27v-6M33 18l2-2" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round"></path></symbol>
+<symbol id="i-cus" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><rect x="18" y="37" width="12" height="4" rx="1.5" fill="#38bdf8"></rect><circle cx="24" cy="21" r="10" fill="none" stroke="#f1f5f9" stroke-width="2.5"></circle><path d="M27.5 17c-1-1.6-7-1.8-7 1.4s7 1.6 7 4.6-6 3-7.5 1M24 13.5v3.5M24 25.5v3" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round"></path></symbol>
+<symbol id="i-ind" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><rect x="29" y="13" width="6" height="23" rx="1" fill="#38bdf8"></rect><path d="M10 38h28M13 36V27h6v9M21 36V20h6v16" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+<symbol id="i-mon" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><circle cx="35" cy="17" r="3.2" fill="#38bdf8"></circle><path d="M10 27h6l3.5-8 5.5 14 3.5-9 2.5 3H38M12 37h24" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
+<symbol id="i-pre" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#1b2633"></rect><path d="M12 16h24M12 24h24M12 32h24" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-linecap="round"></path><circle cx="18" cy="16" r="3.4" fill="#1b2633" stroke="#f1f5f9" stroke-width="2.5"></circle><circle cx="30" cy="24" r="4.2" fill="#38bdf8"></circle><circle cx="22" cy="32" r="3.4" fill="#1b2633" stroke="#f1f5f9" stroke-width="2.5"></circle></symbol>
+</defs>
+</svg>
+
+<!-- MENU LATERAL -->
+<nav aria-label="Menu" style="flex: 1 1 216px; max-width: 100%; background: #101720; border-right: 1px solid #283444; padding: 16px 12px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 2px 4px 6px">
+<svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-cf"></use></svg>
+<span style="font: 800 21px/1 'Bricolage Grotesque', sans-serif; letter-spacing: -0.04em">Cut<span style="color: #38bdf8">Flow</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span class="lbl" style="padding: 0 10px 4px">Início</span>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-prod"></use></svg>Produtos</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span class="lbl" style="padding: 0 10px 4px">Produção</span>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-plan"></use></svg>Planejamento</a>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-enc"></use></svg>Encaixar</a>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-exp"></use></svg>Exportar</a>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-dem"></use></svg>Demandas</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span class="lbl" style="padding: 0 10px 4px">Configurações</span>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-pro"></use></svg>Produção</a>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-cus"></use></svg>Custos</a>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-ind"></use></svg>Indicadores</a>
+<a class="nav" href="#" aria-current="page" style="background: rgba(56,189,248,0.12); color: #38bdf8"><span style="position: absolute; left: -13px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: #38bdf8"></span><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-mon"></use></svg>Monitoramento<span class="mono" style="margin-left: auto; font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em; padding: 2px 6px; border-radius: 99px; background: rgba(99,102,241,0.28); color: #c7c9ff">NOVO</span></a>
+<a class="nav" href="#"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-pre"></use></svg>Presets</a>
+</div>
+<div style="margin-top: auto; border: 1px solid #283444; border-radius: 12px; background: #151d27; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+<span class="lbl">Módulo independente</span>
+<span style="font-size: 12.5px; color: #9aa9ba; line-height: 1.45">Só leitura. Liga por licença ou <span class="mono" style="color: #f1f5f9">NEST_LOCAL=1</span>. O núcleo roda inteiro sem ele.</span>
+</div>
+</nav>
+
+<!-- CONTEÚDO -->
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+
+<header style="min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 28px; border-bottom: 1px solid #283444; background: #101720">
+<div style="display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap">
+<h1 style="margin: 0; font: 800 26px/1 'Bricolage Grotesque', sans-serif; letter-spacing: -0.03em">Monitoramento</h1>
+<span style="display: inline-flex; align-items: center; gap: 8px; font: 500 12px 'IBM Plex Mono', monospace; color: #9aa9ba"><span class="dot" style="background: {{liveColor}}"></span>{{liveTxt}} · <span style="color: #f1f5f9">{{clock}}</span></span>
+</div>
+<div style="flex: 1"></div>
+<div role="group" aria-label="Período" style="display: flex; gap: 2px; padding: 3px; border: 1px solid #283444; border-radius: 999px; background: #0d131b">
+<sc-for list="{{periods}}" as="p" hint-placeholder-count="4">
+<button class="pill" style="{{p.style}}" onClick="{{p.pick}}" aria-pressed="{{p.on}}">{{p.label}}</button>
+</sc-for>
+</div>
+<a class="btn" href="#alertas" style="text-decoration: none"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>Alertas<span class="mono" style="min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; display: inline-grid; place-items: center; font-size: 11px; background: {{alertBg}}; color: #04121c">{{alertCount}}</span></a>
+<button class="btn" onClick="{{togglePause}}">{{pauseLabel}}</button>
+<button class="btn" style="background: #38bdf8; border-color: #38bdf8; color: #04121c">Exportar relatório</button>
+</header>
+
+<div style="padding: 24px 28px 64px; display: flex; flex-direction: column; gap: 16px; max-width: 1480px; width: 100%">
+
+<!-- SAÚDE DO SERVIDOR -->
+<section class="card" style="padding: 22px 24px; display: flex; flex-wrap: wrap; gap: 28px; align-items: center; position: relative; overflow: hidden">
+<div style="position: relative; width: 148px; height: 148px; flex: none">
+<svg width="148" height="148" viewBox="0 0 148 148" role="img" aria-label="Saúde do servidor {{score}} de 100">
+<circle cx="74" cy="74" r="62" fill="none" stroke="#1b2633" stroke-width="12"></circle>
+<circle class="ring" cx="74" cy="74" r="62" fill="none" stroke="{{scoreColor}}" stroke-width="12" stroke-linecap="round" stroke-dasharray="389.6" stroke-dashoffset="{{ringOffset}}" transform="rotate(-90 74 74)"></circle>
+<g class="spin"><circle cx="74" cy="74" r="50" fill="none" stroke="#283444" stroke-width="1" stroke-dasharray="2 6"></circle></g>
+</svg>
+<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">
+<span class="num" style="font-size: 42px">{{score}}</span>
+<span class="lbl" style="font-size: 10px">de 100</span>
+</div>
+</div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<span class="lbl" style="color: #38bdf8">Saúde do servidor</span>
+<h2 style="margin: 0; font: 700 30px/1.1 'Bricolage Grotesque', sans-serif; letter-spacing: -0.02em">{{scoreTitle}}</h2>
+<p style="margin: 0; color: #9aa9ba; max-width: 58ch">{{scoreBody}}</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px">
+<sc-for list="{{services}}" as="s" hint-placeholder-count="6">
+<span style="display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 11px; border: 1px solid #283444; border-radius: 999px; background: #101720; font: 500 12px 'IBM Plex Mono', monospace; color: #9aa9ba"><span class="dot" style="background: {{s.color}}"></span><span style="color: #f1f5f9">{{s.name}}</span>{{s.val}}</span>
+</sc-for>
+</div>
+</div>
+<dl style="flex: 1 1 340px; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; padding-left: 24px; border-left: 1px solid #283444">
+<div><dt class="lbl">Máquina</dt><dd class="mono" style="margin: 4px 0 0; color: #f1f5f9">CUTFLOW-SRV01</dd></div>
+<div><dt class="lbl">Endereço na rede</dt><dd class="mono" style="margin: 4px 0 0; color: #38bdf8">192.168.0.10:8080</dd></div>
+<div><dt class="lbl">Ligado há</dt><dd class="mono" style="margin: 4px 0 0; color: #f1f5f9">{{uptime}}</dd></div>
+<div><dt class="lbl">Versão</dt><dd class="mono" style="margin: 4px 0 0; color: #f1f5f9">CutFlow 2.4 · Python 3.12</dd></div>
+<div><dt class="lbl">Processador</dt><dd class="mono" style="margin: 4px 0 0; color: #f1f5f9">12 threads · {{tempC}} °C</dd></div>
+<div><dt class="lbl">Último backup</dt><dd class="mono" style="margin: 4px 0 0; color: #34d399">hoje 03:00 · 48 MB</dd></div>
+</dl>
+</section>
+
+<!-- KPIs -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px">
+<sc-for list="{{kpis}}" as="k" hint-placeholder-count="5">
+<article class="card" style="display: flex; flex-direction: column; gap: 10px; position: relative; overflow: hidden; animation-delay: {{k.delay}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><span class="lbl">{{k.label}}</span><span class="mono" style="font-size: 11px; padding: 2px 7px; border-radius: 99px; color: {{k.color}}; background: {{k.tint}}">{{k.badge}}</span></div>
+<div style="display: flex; align-items: baseline; gap: 6px"><span class="num" style="color: {{k.color}}">{{k.value}}</span><span class="mono" style="color: #9aa9ba; font-size: 13px">{{k.unit}}</span></div>
+<svg viewBox="0 0 120 36" preserveAspectRatio="none" style="width: 100%; height: 40px; display: block" aria-hidden="true">
+<path class="ln" d="{{k.area}}" fill="{{k.tint}}"></path>
+<path class="ln" d="{{k.line}}" fill="none" stroke="{{k.color}}" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+</svg>
+<span style="font-size: 12.5px; color: #9aa9ba">{{k.sub}}</span>
+</article>
+</sc-for>
+</div>
+
+<!-- DISPONIBILIDADE 30 DIAS -->
+<section class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .12s">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; align-items: flex-end">
+<div><h3 class="h3">Disponibilidade · últimos 30 dias</h3><span style="font-size: 12.5px; color: #9aa9ba">Cada barra é um dia. Verde: no ar o dia todo · amarelo: lento · azul: reiniciado · vermelho: fora do ar.</span></div>
+<div style="display: flex; gap: 26px; flex-wrap: wrap">
+<div><span class="lbl">No ar</span><div class="num" style="font-size: 24px; color: #34d399">99,96%</div></div>
+<div><span class="lbl">Quedas</span><div class="num" style="font-size: 24px">1 <span class="mono" style="font-size: 12px; color: #9aa9ba">· 14 min</span></div></div>
+<div><span class="lbl">Reinícios</span><div class="num" style="font-size: 24px">2</div></div>
+<div><span class="lbl">Volta em média</span><div class="num" style="font-size: 24px">7 <span class="mono" style="font-size: 12px; color: #9aa9ba">min</span></div></div>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 4px; height: 44px">
+<sc-for list="{{days30}}" as="d" hint-placeholder-count="30">
+<div class="grow" title="{{d.tip}}" style="border-radius: 4px; background-color: {{d.color}}; opacity: {{d.op}}; animation-delay: {{d.delay}}"></div>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; font: 500 10.5px 'IBM Plex Mono', monospace; color: #9aa9ba"><span>{{day0}}</span><span>{{day15}}</span><span>hoje</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #9aa9ba; border: 1px solid rgba(251,113,133,0.4); border-radius: 8px; padding: 7px 10px; background: rgba(251,113,133,0.06)"><span class="mono" style="color: #fb7185">09/11</span>Fora do ar 14 min · faltou energia, o nobreak segurou 22 min e desligou</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #9aa9ba; border: 1px solid #283444; border-radius: 8px; padding: 7px 10px; background: #101720"><span class="mono" style="color: #38bdf8">21/11</span>Reiniciado 3 min · atualização para o CutFlow 2.4</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #9aa9ba; border: 1px solid rgba(251,191,36,0.4); border-radius: 8px; padding: 7px 10px; background: rgba(251,191,36,0.05)"><span class="mono" style="color: #fbbf24">27/11</span>Lento 40 min · encaixe de 1.200 peças no horário de pico</span>
+</div>
+</section>
+
+<!-- CPU / MEMÓRIA + NÚCLEOS -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px">
+<section class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .15s">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center">
+<div><h3 class="h3">Consumo em tempo real</h3><span style="font-size: 12.5px; color: #9aa9ba">Processador e memória · últimos 90 segundos</span></div>
+<div style="display: flex; gap: 14px; font: 500 12px 'IBM Plex Mono', monospace; color: #9aa9ba">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 3px; border-radius: 2px; background: #38bdf8"></span>CPU {{cpuNow}}%</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 3px; border-radius: 2px; background: #818cf8"></span>RAM {{ramPct}}%</span>
+</div>
+</div>
+<div style="position: relative; height: 220px; border-radius: 8px; background: #101720; border: 1px solid #1b2633; overflow: hidden">
+<div style="position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 8px 0" aria-hidden="true">
+<div style="border-top: 1px dashed #243244"></div><div style="border-top: 1px dashed #243244"></div><div style="border-top: 1px dashed #243244"></div><div style="border-top: 1px dashed #243244"></div>
+</div>
+<div style="position: absolute; left: 0; right: 0; top: 18px; border-top: 1px dashed rgba(251,113,133,0.55)" aria-hidden="true"></div>
+<span class="mono" style="position: absolute; right: 8px; top: 2px; font-size: 10.5px; color: #fb7185">limite 90%</span>
+<svg viewBox="0 0 600 200" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%" role="img" aria-label="Gráfico de CPU {{cpuNow}}% e memória {{ramPct}}%">
+<defs>
+<linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8" stop-opacity=".35"></stop><stop offset="1" stop-color="#38bdf8" stop-opacity="0"></stop></linearGradient>
+<linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#818cf8" stop-opacity=".22"></stop><stop offset="1" stop-color="#818cf8" stop-opacity="0"></stop></linearGradient>
+</defs>
+<path class="ln" d="{{ramArea}}" fill="url(#gr)"></path>
+<path class="ln" d="{{ramLine}}" fill="none" stroke="#818cf8" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+<path class="ln" d="{{cpuArea}}" fill="url(#gc)"></path>
+<path class="ln" d="{{cpuLine}}" fill="none" stroke="#38bdf8" stroke-width="2.2" vector-effect="non-scaling-stroke"></path>
+</svg>
+<div class="sweep" aria-hidden="true" style="opacity: .5"></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<div><span class="lbl">Pico 1 h</span><div class="mono" style="font-size: 16px; color: #f1f5f9; margin-top: 2px">{{cpuPeak}}%</div></div>
+<div><span class="lbl">Média 1 h</span><div class="mono" style="font-size: 16px; color: #f1f5f9; margin-top: 2px">{{cpuAvg}}%</div></div>
+<div><span class="lbl">Processos</span><div class="mono" style="font-size: 16px; color: #f1f5f9; margin-top: 2px">server · motor · dwgconv</div></div>
+<div><span class="lbl">Swap</span><div class="mono" style="font-size: 16px; color: {{swapColor}}; margin-top: 2px">{{swap}} GB</div></div>
+</div>
+</section>
+
+<section class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .2s">
+<div style="display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap">
+<div><h3 class="h3">Núcleos e motor de encaixe</h3><span style="font-size: 12.5px; color: #9aa9ba">O motor Rust usa vários núcleos. Média agora: <span class="mono" style="color: #f1f5f9">{{coresAvg}}%</span></span></div>
+<span class="mono" style="font-size: 11.5px; padding: 4px 9px; border-radius: 99px; border: 1px solid #3a4a60; color: {{jobColor}}">{{jobBadge}}</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; height: 132px; align-items: end; padding: 10px; border-radius: 8px; background: #101720; border: 1px solid #1b2633">
+<sc-for list="{{cores}}" as="c" hint-placeholder-count="12">
+<div style="height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0">
+<div class="bar" style="width: 100%; height: {{c.pct}}%; min-height: 3px; border-radius: 3px 3px 1px 1px; background-color: {{c.color}}" title="Thread {{c.n}}: {{c.pct}}%"></div>
+<span class="mono" style="font-size: 9.5px; color: #9aa9ba">{{c.n}}</span>
+</div>
+</sc-for>
+</div>
+<div style="border: 1px solid #283444; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #101720">
+<div style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline">
+<span class="mono" style="color: #f1f5f9; font-size: 13px">{{jobLote}}</span>
+<span class="mono" style="color: #9aa9ba; font-size: 12px">{{jobInfo}}</span>
+</div>
+<div style="position: relative; height: 8px; border-radius: 99px; background: #1b2633; overflow: hidden">
+<div class="bar" style="position: absolute; left: 0; top: 0; bottom: 0; width: {{jobPct}}%; border-radius: 99px; background-color: #38bdf8"></div>
+<div class="sweep" aria-hidden="true"></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<div><span class="lbl">Progresso</span><div class="mono" style="font-size: 15px; margin-top: 2px">{{jobPct}}%</div></div>
+<div><span class="lbl">Chapas</span><div class="mono" style="font-size: 15px; margin-top: 2px">{{jobChapas}}</div></div>
+<div><span class="lbl">Aproveitamento</span><div class="mono" style="font-size: 15px; margin-top: 2px; color: #34d399">{{jobAprov}}</div></div>
+</div>
+</div>
+<span style="font-size: 12.5px; color: #9aa9ba">Fila do motor: <span class="mono" style="color: #f1f5f9">{{queue}}</span> · Durante o encaixe as outras telas ficam mais lentas. Ver Gargalos.</span>
+</section>
+</div>
+
+<!-- MAPA DO FLUXO DE REDE -->
+<section class="card" style="display: flex; flex-direction: column; gap: 16px; animation-delay: .25s">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center">
+<div><h3 class="h3">Caminho da requisição</h3><span style="font-size: 12.5px; color: #9aa9ba">Do aparelho até o arquivo gravado. A linha fica amarela onde demora e vermelha onde trava.</span></div>
+<div style="display: flex; gap: 14px; flex-wrap: wrap; font: 500 12px 'IBM Plex Mono', monospace; color: #9aa9ba">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 18px; height: 2px; background: #38bdf8"></span>fluindo</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 18px; height: 2px; background: #fbbf24"></span>lento</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 18px; height: 2px; background: #fb7185"></span>travando</span>
+</div>
+</div>
+<div style="overflow-x: auto; padding-bottom: 4px">
+<div style="display: flex; align-items: center; min-width: 980px; gap: 0">
+<!-- clientes -->
+<div style="display: flex; flex-direction: column; gap: 8px; flex: none; width: 188px">
+<sc-for list="{{clients}}" as="cl" hint-placeholder-count="3">
+<div style="border: 1px solid {{cl.border}}; border-radius: 10px; background: #101720; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px">
+<div style="display: flex; align-items: center; gap: 8px"><span class="dot" style="background: {{cl.color}}"></span><span style="font-weight: 600; font-size: 13px">{{cl.name}}</span></div>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">{{cl.info}}</span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 60px; padding: 0 6px"><span class="mono" style="font-size: 11px; color: #9aa9ba">{{lanLat}} ms</span><div class="flow" style="width: 100%"></div></div>
+<!-- rede -->
+<div style="flex: none; width: 168px; border: 1px solid #283444; border-radius: 10px; background: #101720; padding: 12px; display: flex; flex-direction: column; gap: 4px">
+<span class="lbl">Acesso pela rede</span>
+<span style="font-weight: 600">Wi-Fi + cabo</span>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">{{netIn}} ↓ · {{netOut}} ↑ Mbps</span>
+<span class="mono" style="font-size: 11.5px; color: #fbbf24">perda 3,8% no chão</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 60px; padding: 0 6px"><span class="mono" style="font-size: 11px; color: #9aa9ba">{{apiLat}} ms</span><div class="flow" style="width: 100%"></div></div>
+<!-- server -->
+<div style="flex: none; width: 184px; border: 1px solid #38bdf8; border-radius: 10px; background: rgba(56,189,248,0.07); padding: 14px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 0 0 4px rgba(56,189,248,0.06)">
+<span class="lbl" style="color: #38bdf8">server.py</span>
+<span style="font-weight: 600">API + segurança</span>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">{{rps}} req/s · {{apiConns}} conexões</span>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">sessões: {{users}}</span>
+</div>
+<!-- barramento -->
+<div style="flex: none; width: 28px; display: flex; align-items: center"><div class="flow" style="width: 100%"></div></div>
+<div style="flex: 1 1 340px; min-width: 340px; display: flex; flex-direction: column; gap: 8px; border-left: 2px solid #283444; padding: 4px 0">
+<sc-for list="{{targets}}" as="tg" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 0">
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 8px; min-width: 70px"><span class="mono" style="font-size: 11px; color: {{tg.color}}">{{tg.lat}}</span><div class="{{tg.flow}}" style="width: 100%"></div></div>
+<div style="flex: none; width: 236px; border: 1px solid {{tg.border}}; border-radius: 10px; background: {{tg.bg}}; padding: 8px 12px; display: flex; align-items: center; gap: 10px">
+<span class="dot" style="background: {{tg.color}}"></span>
+<div style="min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 600; font-size: 13px">{{tg.name}}</span><span class="mono" style="font-size: 11px; color: #9aa9ba">{{tg.info}}</span></div>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</section>
+
+<!-- ENDPOINTS + MAPA DE CALOR -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px">
+<section class="card" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .3s">
+<div><h3 class="h3">Rotas mais lentas</h3><span style="font-size: 12.5px; color: #9aa9ba">Tempo de resposta p95 · chamadas por minuto · erros na última hora</span></div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 460px; border-collapse: collapse; font-size: 13px">
+<thead><tr style="text-align: left">
+<th scope="col" class="lbl" style="padding: 6px 8px 8px 0; font-weight: 500">Rota</th>
+<th scope="col" class="lbl" style="padding: 6px 8px 8px; font-weight: 500; width: 38%">p95</th>
+<th scope="col" class="lbl" style="padding: 6px 8px 8px; font-weight: 500; text-align: right">/min</th>
+<th scope="col" class="lbl" style="padding: 6px 0 8px 8px; font-weight: 500; text-align: right">Erros</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{endpoints}}" as="e" hint-placeholder-count="8">
+<tr style="border-top: 1px solid #1b2633">
+<td class="mono" style="padding: 9px 8px 9px 0; color: #f1f5f9; font-size: 12.5px; white-space: nowrap"><span style="color: #9aa9ba">{{e.method}}</span> {{e.path}}</td>
+<td style="padding: 9px 8px"><div style="display: flex; align-items: center; gap: 8px"><div style="flex: 1; height: 6px; border-radius: 99px; background: #1b2633; overflow: hidden"><div class="bar" style="height: 100%; width: {{e.w}}%; border-radius: 99px; background-color: {{e.color}}"></div></div><span class="mono" style="width: 58px; text-align: right; color: {{e.color}}; font-size: 12px">{{e.p95}}</span></div></td>
+<td class="mono" style="padding: 9px 8px; text-align: right; color: #9aa9ba">{{e.rpm}}</td>
+<td class="mono" style="padding: 9px 0 9px 8px; text-align: right; color: {{e.errColor}}">{{e.err}}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="card" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .35s">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center">
+<div><h3 class="h3">Onde trava mais · dia × hora</h3><span style="font-size: 12.5px; color: #9aa9ba">Tempo médio de resposta nos últimos 7 dias. Picos na troca de turno e no fechamento de lote.</span></div>
+<div style="display: flex; align-items: center; gap: 6px; font: 500 11px 'IBM Plex Mono', monospace; color: #9aa9ba">40 ms<span style="width: 90px; height: 8px; border-radius: 99px; background: linear-gradient(90deg,#1b2633,#0369a1,#38bdf8,#fbbf24,#fb7185)"></span>600 ms</div>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 480px; display: flex; flex-direction: column; gap: 3px">
+<sc-for list="{{heat}}" as="row" hint-placeholder-count="7">
+<div style="display: grid; grid-template-columns: 34px repeat(24, minmax(0, 1fr)); gap: 3px; align-items: center">
+<span class="mono" style="font-size: 10.5px; color: #9aa9ba">{{row.day}}</span>
+<sc-for list="{{row.cells}}" as="cell" hint-placeholder-count="24">
+<div style="height: 22px; border-radius: 3px; background: {{cell.bg}}" title="{{row.day}} {{cell.h}}h · {{cell.v}} ms"></div>
+</sc-for>
+</div>
+</sc-for>
+<div style="display: grid; grid-template-columns: 34px repeat(8, minmax(0, 1fr)); gap: 3px; margin-top: 4px">
+<span></span><span class="mono" style="font-size: 10px; color: #9aa9ba">00h</span><span class="mono" style="font-size: 10px; color: #9aa9ba">03h</span><span class="mono" style="font-size: 10px; color: #9aa9ba">06h</span><span class="mono" style="font-size: 10px; color: #9aa9ba">09h</span><span class="mono" style="font-size: 10px; color: #9aa9ba">12h</span><span class="mono" style="font-size: 10px; color: #9aa9ba">15h</span><span class="mono" style="font-size: 10px; color: #9aa9ba">18h</span><span class="mono" style="font-size: 10px; color: #9aa9ba">21h</span>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 10px; flex-wrap: wrap">
+<span style="font-size: 12.5px; color: #9aa9ba; border: 1px solid #283444; border-radius: 8px; padding: 8px 10px; background: #101720">Pior horário: <span class="mono" style="color: #fb7185">ter 07h–08h · 540 ms</span></span>
+<span style="font-size: 12.5px; color: #9aa9ba; border: 1px solid #283444; border-radius: 8px; padding: 8px 10px; background: #101720">Mais calmo: <span class="mono" style="color: #34d399">madrugada · 45 ms</span></span>
+</div>
+</section>
+</div>
+
+<!-- USUÁRIOS + GARGALOS -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px">
+<section class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .4s">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start">
+<div><h3 class="h3">Usuários conectados</h3><span style="font-size: 12.5px; color: #9aa9ba">Simultâneos agora e ao longo do dia</span></div>
+<div style="display: flex; gap: 18px">
+<div style="text-align: right"><span class="lbl">Agora</span><div class="num" style="font-size: 26px; color: #38bdf8">{{users}}</div></div>
+<div style="text-align: right"><span class="lbl">Pico hoje</span><div class="num" style="font-size: 26px">23</div></div>
+</div>
+</div>
+<div style="position: relative; height: 112px">
+<svg viewBox="0 0 600 110" preserveAspectRatio="none" style="width: 100%; height: 100%; display: block" role="img" aria-label="Usuários simultâneos por hora hoje">
+<defs><linearGradient id="gu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6366f1" stop-opacity=".45"></stop><stop offset="1" stop-color="#6366f1" stop-opacity="0"></stop></linearGradient></defs>
+<path d="{{usersArea}}" fill="url(#gu)"></path>
+<path d="{{usersLine}}" fill="none" stroke="#818cf8" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+<line x1="{{nowX}}" y1="0" x2="{{nowX}}" y2="110" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></line>
+</svg>
+<div style="display: flex; justify-content: space-between; font: 500 10px 'IBM Plex Mono', monospace; color: #9aa9ba; margin-top: 2px"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>23h</span></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px">
+<div style="border: 1px solid #283444; border-radius: 8px; padding: 10px; background: #101720"><span class="lbl">Escritório</span><div class="mono" style="font-size: 18px; margin-top: 2px">{{uOffice}}</div><span style="font-size: 11.5px; color: #9aa9ba">PIN completo</span></div>
+<div style="border: 1px solid #283444; border-radius: 8px; padding: 10px; background: #101720"><span class="lbl">Chão de fábrica</span><div class="mono" style="font-size: 18px; margin-top: 2px">{{uFloor}}</div><span style="font-size: 11.5px; color: #9aa9ba">tablets e celulares</span></div>
+<div style="border: 1px solid #283444; border-radius: 8px; padding: 10px; background: #101720"><span class="lbl">Ociosos</span><div class="mono" style="font-size: 18px; margin-top: 2px">{{uIdle}}</div><span style="font-size: 11.5px; color: #9aa9ba">sem ação há 10 min</span></div>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 480px; border-collapse: collapse; font-size: 13px">
+<thead><tr style="text-align: left">
+<th scope="col" class="lbl" style="padding: 6px 8px 8px 0; font-weight: 500">Sessão</th>
+<th scope="col" class="lbl" style="padding: 6px 8px 8px; font-weight: 500">Tela</th>
+<th scope="col" class="lbl" style="padding: 6px 8px 8px; font-weight: 500">IP</th>
+<th scope="col" class="lbl" style="padding: 6px 0 8px 8px; font-weight: 500; text-align: right">Latência</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{sessions}}" as="s" hint-placeholder-count="6">
+<tr style="border-top: 1px solid #1b2633">
+<td style="padding: 8px 8px 8px 0"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 700 11px Inter, sans-serif; color: #04121c; background: {{s.av}}; flex: none">{{s.ini}}</span><div style="display: flex; flex-direction: column; min-width: 0"><span style="font-weight: 600">{{s.who}}</span><span class="mono" style="font-size: 11px; color: #9aa9ba">{{s.dev}} · {{s.since}}</span></div></div></td>
+<td style="padding: 8px; color: #9aa9ba">{{s.mod}}</td>
+<td class="mono" style="padding: 8px; color: #9aa9ba; font-size: 12px">{{s.ip}}</td>
+<td class="mono" style="padding: 8px 0 8px 8px; text-align: right; color: {{s.latColor}}">{{s.lat}} ms</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="card" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .45s">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center">
+<div><h3 class="h3">Gargalos encontrados</h3><span style="font-size: 12.5px; color: #9aa9ba">O que está deixando o sistema lento, em ordem de impacto</span></div>
+<span class="mono" style="font-size: 11.5px; padding: 4px 9px; border-radius: 99px; background: rgba(251,113,133,0.14); color: #fb7185">{{gargCount}}</span>
+</div>
+<sc-for list="{{gargalos}}" as="g" hint-placeholder-count="4">
+<article style="border: 1px solid #283444; border-radius: 10px; background: #101720; padding: 14px; display: flex; gap: 14px">
+<div style="flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: {{g.tint}}; color: {{g.color}}">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{g.icon}}"></path></svg>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline">
+<span style="font-weight: 600; font-size: 14.5px">{{g.title}}</span>
+<span class="mono" style="font-size: 12px; color: {{g.color}}">{{g.metric}}</span>
+</div>
+<span style="font-size: 13px; color: #9aa9ba; line-height: 1.5">{{g.body}}</span>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<div style="flex: 1; min-width: 120px; height: 5px; border-radius: 99px; background: #1b2633; overflow: hidden"><div class="bar" style="height: 100%; width: {{g.impact}}%; background-color: {{g.color}}; border-radius: 99px"></div></div>
+<span style="font-size: 12.5px; color: #f1f5f9">{{g.acao}}</span>
+</div>
+</div>
+</article>
+</sc-for>
+</section>
+</div>
+
+<!-- TRÁFEGO + DISCO + REGISTRO -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px">
+<section class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .5s">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center">
+<div><h3 class="h3">Tráfego e disco</h3><span style="font-size: 12.5px; color: #9aa9ba">Rede de entrada e saída · leitura e gravação na pasta data/</span></div>
+<div style="display: flex; gap: 14px; flex-wrap: wrap; font: 500 12px 'IBM Plex Mono', monospace; color: #9aa9ba">
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 3px; background: #38bdf8"></span>↓ {{netIn}} Mbps</span>
+<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 3px; background: #34d399"></span>↑ {{netOut}} Mbps</span>
+</div>
+</div>
+<div style="height: 120px; border-radius: 8px; background: #101720; border: 1px solid #1b2633; overflow: hidden">
+<svg viewBox="0 0 600 120" preserveAspectRatio="none" style="width: 100%; height: 100%; display: block" role="img" aria-label="Tráfego de rede">
+<path class="ln" d="{{netInLine}}" fill="none" stroke="#38bdf8" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+<path class="ln" d="{{netOutLine}}" fill="none" stroke="#34d399" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+</svg>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+<sc-for list="{{disks}}" as="d" hint-placeholder-count="3">
+<div style="border: 1px solid #283444; border-radius: 10px; padding: 12px; background: #101720; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; gap: 6px"><span class="lbl">{{d.name}}</span><span class="mono" style="font-size: 12px; color: {{d.color}}">{{d.pct}}%</span></div>
+<div style="height: 6px; border-radius: 99px; background: #1b2633; overflow: hidden"><div class="bar" style="height: 100%; width: {{d.pct}}%; background-color: {{d.color}}; border-radius: 99px"></div></div>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">{{d.info}}</span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section class="card" style="display: flex; flex-direction: column; gap: 10px; animation-delay: .55s">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center">
+<div><h3 class="h3">Registro ao vivo</h3><span style="font-size: 12.5px; color: #9aa9ba">O que o servidor está fazendo agora · data/logs/</span></div>
+<span style="display: inline-flex; align-items: center; gap: 8px; font: 500 12px 'IBM Plex Mono', monospace; color: #9aa9ba"><span class="dot" style="background: {{liveColor}}"></span>{{eventsTotal}} eventos hoje</span>
+</div>
+<div style="display: flex; flex-direction: column; border-radius: 8px; background: #0d131b; border: 1px solid #1b2633; padding: 4px 0; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px">
+<sc-for list="{{events}}" as="ev" hint-placeholder-count="9">
+<div class="evt" style="display: grid; grid-template-columns: 68px 74px minmax(0, 1fr); gap: 10px; padding: 7px 12px; border-bottom: 1px solid #151d27; align-items: baseline">
+<span style="color: #9aa9ba">{{ev.t}}</span>
+<span style="color: {{ev.color}}; font-size: 11px; letter-spacing: .06em">{{ev.tag}}</span>
+<span style="color: #f1f5f9; font-family: Inter, sans-serif; font-size: 13px">{{ev.msg}}</span>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<!-- ALERTAS + SEGURANÇA -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px">
+<section id="alertas" class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .6s; scroll-margin-top: 16px">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center">
+<div><h3 class="h3">Alertas e limites</h3><span style="font-size: 12.5px; color: #9aa9ba">O que está disparado agora e quando o sistema deve avisar</span></div>
+<span class="mono" style="font-size: 11.5px; padding: 4px 9px; border-radius: 99px; background: {{alertTint}}; color: {{alertColor}}">{{alertCount}} ativos</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{alerts}}" as="al" hint-placeholder-count="4">
+<div class="evt" style="display: flex; align-items: center; gap: 12px; border: 1px solid {{al.border}}; border-radius: 10px; padding: 10px 12px; background: #101720; opacity: {{al.op}}; transition: opacity .3s">
+<span class="dot" style="background: {{al.color}}"></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 600; font-size: 13.5px">{{al.title}}</span><span class="mono" style="font-size: 11.5px; color: #9aa9ba">{{al.meta}}</span></div>
+<button class="btn" onClick="{{al.ack}}" style="min-height: 34px; font-size: 12px">{{al.ackLabel}}</button>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; border-top: 1px solid #283444; padding-top: 6px">
+<span class="lbl" style="padding: 6px 0">Regras de aviso</span>
+<sc-for list="{{rules}}" as="r" hint-placeholder-count="6">
+<div style="display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #1b2633">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 4px 0"><span style="font-size: 13.5px; color: {{r.txt}}">{{r.name}}</span><span class="mono" style="font-size: 11px; color: #9aa9ba">{{r.canal}}</span></div>
+<button onClick="{{r.toggle}}" aria-pressed="{{r.on}}" aria-label="Ligar ou desligar: {{r.name}}" style="flex: none; width: 56px; height: 44px; border: 0; padding: 0; background: transparent; cursor: pointer; display: grid; place-items: center">
+<span class="sw" style="width: 42px; height: 24px; border-radius: 99px; background-color: {{r.track}}; padding: 3px; display: block"><span class="knob" style="width: 18px; height: 18px; border-radius: 50%; background: #f1f5f9; display: block; transform: translateX({{r.x}}px)"></span></span>
+</button>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .65s">
+<div><h3 class="h3">Segurança e acessos</h3><span style="font-size: 12.5px; color: #9aa9ba">Quem entrou, quem errou a senha e o que foi bloqueado · hoje</span></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+<div style="border: 1px solid #283444; border-radius: 8px; padding: 10px; background: #101720"><span class="lbl">Entradas</span><div class="num" style="font-size: 22px; margin-top: 4px">{{logins}}</div></div>
+<div style="border: 1px solid #283444; border-radius: 8px; padding: 10px; background: #101720"><span class="lbl">Senha errada</span><div class="num" style="font-size: 22px; margin-top: 4px; color: #fbbf24">7</div></div>
+<div style="border: 1px solid #283444; border-radius: 8px; padding: 10px; background: #101720"><span class="lbl">Bloqueados</span><div class="num" style="font-size: 22px; margin-top: 4px; color: #fb7185">1</div></div>
+<div style="border: 1px solid #283444; border-radius: 8px; padding: 10px; background: #101720"><span class="lbl">Aparelho novo</span><div class="num" style="font-size: 22px; margin-top: 4px; color: #38bdf8">1</div></div>
+</div>
+<div style="display: flex; flex-direction: column; border-radius: 8px; background: #0d131b; border: 1px solid #1b2633">
+<div style="display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #151d27"><span class="mono" style="color: #fb7185; font-size: 12px">08:12</span><span style="font-size: 13px">5 PINs errados seguidos de 192.168.0.77 · <span style="color: #fb7185">bloqueado por 15 min</span></span></div>
+<div style="display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #151d27"><span class="mono" style="color: #38bdf8; font-size: 12px">07:58</span><span style="font-size: 13px">Aparelho novo pediu acesso: celular em 192.168.0.64 · aguardando o admin</span></div>
+<div style="display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #151d27"><span class="mono" style="color: #9aa9ba; font-size: 12px">07:31</span><span style="font-size: 13px">PIN do chão de fábrica gerado de novo pelo admin</span></div>
+<div style="display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 9px 12px"><span class="mono" style="color: #9aa9ba; font-size: 12px">ontem</span><span style="font-size: 13px">4 sessões encerradas por inatividade às 18:02</span></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 13px">
+<span style="display: flex; gap: 8px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg>Licença válida até 30/06/2027</span>
+<span style="display: flex; gap: 8px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg>5 de 5 módulos com assinatura conferida</span>
+<span style="display: flex; gap: 8px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg>Porta 8080 aberta só na rede da fábrica</span>
+<span style="display: flex; gap: 8px; align-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"></path></svg>PIN completo não muda há 94 dias</span>
+</div>
+</section>
+</div>
+
+<!-- PROCESSOS + HARDWARE -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px">
+<section class="card" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .7s">
+<div><h3 class="h3">Processos na máquina</h3><span style="font-size: 12.5px; color: #9aa9ba">Quem está usando processador e memória agora</span></div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 480px; border-collapse: collapse; font-size: 13px">
+<thead><tr style="text-align: left">
+<th scope="col" class="lbl" style="padding: 6px 8px 8px 0; font-weight: 500">Processo</th>
+<th scope="col" class="lbl" style="padding: 6px 8px 8px; font-weight: 500; width: 28%">CPU</th>
+<th scope="col" class="lbl" style="padding: 6px 8px 8px; font-weight: 500; text-align: right">Memória</th>
+<th scope="col" class="lbl" style="padding: 6px 8px 8px; font-weight: 500; text-align: right">Threads</th>
+<th scope="col" class="lbl" style="padding: 6px 0 8px 8px; font-weight: 500; text-align: right">Tendência</th>
+</tr></thead>
+<tbody>
+<sc-for list="{{procs}}" as="p" hint-placeholder-count="6">
+<tr style="border-top: 1px solid #1b2633">
+<td style="padding: 9px 8px 9px 0"><div style="display: flex; flex-direction: column"><span style="font-weight: 600">{{p.name}}</span><span class="mono" style="font-size: 11px; color: #9aa9ba">{{p.exe}}</span></div></td>
+<td style="padding: 9px 8px"><div style="display: flex; align-items: center; gap: 8px"><div style="flex: 1; height: 6px; border-radius: 99px; background: #1b2633; overflow: hidden"><div class="bar" style="height: 100%; width: {{p.cpu}}%; border-radius: 99px; background-color: {{p.cpuColor}}"></div></div><span class="mono" style="width: 34px; text-align: right; font-size: 12px">{{p.cpu}}%</span></div></td>
+<td class="mono" style="padding: 9px 8px; text-align: right">{{p.ram}}</td>
+<td class="mono" style="padding: 9px 8px; text-align: right; color: #9aa9ba">{{p.thr}}</td>
+<td class="mono" style="padding: 9px 0 9px 8px; text-align: right; font-size: 12px; color: {{p.trendColor}}">{{p.trend}}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div style="display: flex; gap: 12px; border: 1px solid rgba(56,189,248,0.35); border-radius: 10px; padding: 12px; background: rgba(56,189,248,0.06)">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3Z"></path></svg>
+<span style="font-size: 13px; color: #9aa9ba; line-height: 1.5"><span style="color: #f1f5f9; font-weight: 600">O antivírus confere cada gravação na pasta data/.</span> Tirar essa pasta da verificação em tempo real deixa o store.json mais rápido. A memória do server.py sobe 38 MB a cada 3 dias: se continuar assim, reiniciar toda semana resolve até achar a causa.</span>
+</div>
+</section>
+
+<section class="card" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .75s">
+<div><h3 class="h3">Hardware e energia</h3><span style="font-size: 12.5px; color: #9aa9ba">Saúde dos discos, temperatura e nobreak</span></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px">
+<div style="border: 1px solid #283444; border-radius: 10px; padding: 14px; background: #101720; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span class="lbl">SSD do sistema · C:</span><span class="dot" style="background: #34d399"></span></div>
+<div style="display: flex; align-items: baseline; gap: 6px"><span class="num" style="font-size: 26px; color: #34d399">94%</span><span style="font-size: 12.5px; color: #9aa9ba">de saúde</span></div>
+<div style="height: 6px; border-radius: 99px; background: #1b2633; overflow: hidden"><div class="grow" style="height: 100%; width: 94%; background: #34d399; border-radius: 99px"></div></div>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">8.412 h ligado · 41 de 300 TB gravados · 0 setores ruins</span>
+</div>
+<div style="border: 1px solid rgba(251,191,36,0.5); border-radius: 10px; padding: 14px; background: rgba(251,191,36,0.05); display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span class="lbl">HD do backup · E:</span><span class="dot" style="background: #fbbf24"></span></div>
+<div style="display: flex; align-items: baseline; gap: 6px"><span class="num" style="font-size: 26px; color: #fbbf24">88%</span><span style="font-size: 12.5px; color: #9aa9ba">de saúde</span></div>
+<div style="height: 6px; border-radius: 99px; background: #1b2633; overflow: hidden"><div class="grow" style="height: 100%; width: 88%; background: #fbbf24; border-radius: 99px"></div></div>
+<span class="mono" style="font-size: 11.5px; color: #fbbf24">2 setores pendentes · copie os backups para outro disco</span>
+</div>
+<div style="border: 1px solid #283444; border-radius: 10px; padding: 14px; background: #101720; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span class="lbl">Temperatura</span><span class="dot" style="background: {{tempColor}}"></span></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<div><span class="mono" style="font-size: 11px; color: #9aa9ba">CPU</span><div class="num" style="font-size: 22px; color: {{tempColor}}">{{tempC}}°</div></div>
+<div><span class="mono" style="font-size: 11px; color: #9aa9ba">SSD</span><div class="num" style="font-size: 22px">41°</div></div>
+<div><span class="mono" style="font-size: 11px; color: #9aa9ba">Placa</span><div class="num" style="font-size: 22px">38°</div></div>
+</div>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">ventoinha {{fan}} rpm · limite da CPU 85 °C</span>
+</div>
+<div style="border: 1px solid #283444; border-radius: 10px; padding: 14px; background: #101720; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span class="lbl">Nobreak</span><span style="display: inline-flex; align-items: center; gap: 6px; font: 500 11.5px 'IBM Plex Mono', monospace; color: #34d399"><span class="dot" style="background: #34d399"></span>na tomada</span></div>
+<div style="display: flex; align-items: baseline; gap: 6px"><span class="num" style="font-size: 26px">22</span><span style="font-size: 12.5px; color: #9aa9ba">min de autonomia</span></div>
+<div style="position: relative; height: 6px; border-radius: 99px; background: #1b2633; overflow: hidden"><div style="height: 100%; width: 100%; background: #34d399; border-radius: 99px"></div><div class="sweep" aria-hidden="true"></div></div>
+<span class="mono" style="font-size: 11.5px; color: #9aa9ba">bateria 100% · carga 34% · última falta de luz 09/11</span>
+</div>
+</div>
+</section>
+</div>
+
+<!-- CAPACIDADE + INTEGRIDADE -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px">
+<section class="card" style="display: flex; flex-direction: column; gap: 14px; animation-delay: .8s">
+<div><h3 class="h3">Capacidade e previsão</h3><span style="font-size: 12.5px; color: #9aa9ba">Quanto ainda cabe e qual limite chega primeiro, no ritmo dos últimos 30 dias</span></div>
+<sc-for list="{{caps}}" as="cp" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline"><span style="font-weight: 600; font-size: 13.5px">{{cp.name}}</span><span class="mono" style="font-size: 12px; color: {{cp.color}}">{{cp.val}}</span></div>
+<div style="position: relative; height: 10px; border-radius: 99px; background: #1b2633; overflow: hidden">
+<div class="bar" style="position: absolute; left: 0; top: 0; bottom: 0; width: {{cp.pct}}%; border-radius: 99px; background-color: {{cp.color}}"></div>
+<div style="position: absolute; top: 0; bottom: 0; left: {{cp.mark}}%; width: 2px; background: #f1f5f9; opacity: .6"></div>
+</div>
+<span style="font-size: 12.5px; color: #9aa9ba">{{cp.note}}</span>
+</div>
+</sc-for>
+<div style="border: 1px solid #283444; border-radius: 10px; padding: 14px; background: #101720; display: flex; flex-direction: column; gap: 4px">
+<span class="lbl" style="color: #38bdf8">Resumo</span>
+<span style="font-size: 14px; line-height: 1.5">Aguenta a fábrica de hoje com folga. O primeiro limite é a <span style="color: #fbbf24; font-weight: 600">memória</span>: com mais 10 usuários no horário de pico, passa de 16 GB. Depois vem o disco, em cerca de 9 meses.</span>
+</div>
+</section>
+
+<section class="card" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .85s">
+<div><h3 class="h3">Integridade dos dados</h3><span style="font-size: 12.5px; color: #9aa9ba">Se os arquivos estão inteiros e se dá para voltar um backup</span></div>
+<div style="display: flex; flex-direction: column; border-radius: 10px; border: 1px solid #283444; background: #101720">
+<div style="display: flex; gap: 12px; align-items: center; padding: 11px 14px; border-bottom: 1px solid #1b2633"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg><div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 13.5px">store.json inteiro</div><div class="mono" style="font-size: 11.5px; color: #9aa9ba">3,4 MB · gravado há {{storeAgo}} s · cópia .bak conferida</div></div></div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 11px 14px; border-bottom: 1px solid #1b2633"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg><div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 13.5px">Pasta data/ sem arquivo quebrado</div><div class="mono" style="font-size: 11.5px; color: #9aa9ba">186 arquivos · 2,1 GB · conferidos às 03:05</div></div></div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 11px 14px; border-bottom: 1px solid #1b2633"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg><div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 13.5px">Backup de hoje conferido</div><div class="mono" style="font-size: 11.5px; color: #9aa9ba">03:00 · .cfbak criptografado · 48 MB · 14 cópias</div></div></div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 11px 14px; border-bottom: 1px solid #1b2633; background: rgba(251,191,36,0.05)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"></path></svg><div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 13.5px">Restauração testada há 41 dias</div><div class="mono" style="font-size: 11.5px; color: #fbbf24">teste uma restauração por mês, numa pasta separada</div></div><button class="btn" style="min-height: 34px; font-size: 12px">Testar agora</button></div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 11px 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg><div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 13.5px">Registro do servidor girando</div><div class="mono" style="font-size: 11.5px; color: #9aa9ba">data/logs/ · 3 de 3 arquivos de 1 MB · o mais velho sai sozinho</div></div></div>
+</div>
+<span class="lbl" style="margin-top: 4px">Erros do servidor · últimas 24 h, agrupados</span>
+<div style="display: flex; flex-direction: column; border-radius: 8px; background: #0d131b; border: 1px solid #1b2633">
+<div style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 62px; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #151d27; align-items: baseline"><span class="mono" style="color: #fbbf24; font-size: 13px">14×</span><span style="font-size: 13px">Conexão caiu no meio · tablets perdendo o Wi-Fi</span><span class="mono" style="font-size: 11.5px; color: #9aa9ba; text-align: right">08:21</span></div>
+<div style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 62px; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #151d27; align-items: baseline"><span class="mono" style="color: #fbbf24; font-size: 13px">3×</span><span style="font-size: 13px">Tempo esgotado em /api/nest/poll durante encaixe grande</span><span class="mono" style="font-size: 11.5px; color: #9aa9ba; text-align: right">27/11</span></div>
+<div style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 62px; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #151d27; align-items: baseline"><span class="mono" style="color: #fb7185; font-size: 13px">2×</span><span style="font-size: 13px">Gravação do store.json recusada · arquivo em uso pelo antivírus</span><span class="mono" style="font-size: 11.5px; color: #9aa9ba; text-align: right">07:44</span></div>
+<div style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 62px; gap: 10px; padding: 9px 12px; align-items: baseline"><span class="mono" style="color: #9aa9ba; font-size: 13px">1×</span><span style="font-size: 13px">DWG ilegível: versão de 2004 não suportada</span><span class="mono" style="font-size: 11.5px; color: #9aa9ba; text-align: right">ontem</span></div>
+</div>
+</section>
+</div>
+
+<p class="mono" style="margin: 8px 0 0; font-size: 11.5px; color: #9aa9ba">Mockup · dados simulados · atualiza a cada 1,5 s · módulo local <span style="color: #f1f5f9">local/monitoramento/</span> · rota prevista /api/local/monitoramento</p>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4900}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    const N = 60;
+    const s = { tick: 0, paused: false, period: '15 min', cpu: [], ram: [], nin: [], nout: [], cores: [], users: 14, temp: 58,
+      job: { n: 1010, pct: 34, pecas: 412, chapas: 3, aprov: 84.6, run: true, idle: 0 }, lat: {}, seq: 6, total: 1284, events: [], acked: {},
+      rules: { cpu: true, ram: true, slow: true, wifi: true, smart: true, backup: true } };
+    let c = 38, r = 58, i1 = 18, o1 = 6;
+    for (let i = 0; i < N; i++) {
+      c = this.walk(c, 9, 12, 96); r = this.walk(r, 2, 48, 78); i1 = this.walk(i1, 6, 2, 80); o1 = this.walk(o1, 3, 1, 40);
+      s.cpu.push(c); s.ram.push(r); s.nin.push(i1); s.nout.push(o1);
+    }
+    for (let i = 0; i < 12; i++) s.cores.push(70 + Math.random() * 28);
+    s.events = [
+      this.ev('MOTOR', '#38bdf8', 'Encaixe do PLANEJAMENTO-LOTE1010 iniciado · 412 peças · 12 threads', -4),
+      this.ev('ENTRADA', '#34d399', 'Tablet Chão 02 entrou com o PIN do chão de fábrica', -19),
+      this.ev('LENTO', '#fbbf24', 'POST /api/store levou 412 ms · 3 gravações ao mesmo tempo', -41),
+      this.ev('EXPORT', '#818cf8', 'EPS conferido: 01-18MM-LOTE1009.eps · 7 chapas', -66),
+      this.ev('DWG', '#38bdf8', 'dwgconv converteu ENCOSTO-RETO.dwg em 2,8 s', -102),
+      this.ev('REDE', '#fbbf24', 'Tablet Chão 01 sem resposta por 6 s · reconectou', -140),
+      this.ev('BACKUP', '#34d399', 'Backup .cfbak conferido · 48 MB · 14 cópias guardadas', -188),
+      this.ev('ENTRADA', '#34d399', 'Projetista entrou pelo Notebook (escritório)', -240),
+      this.ev('SISTEMA', '#9aa9ba', 'server.py ligado · módulos: Produção, Demandas, Custos, Indicadores, Monitoramento', -300)
+    ];
+    this.state = Object.assign({}, this.state || {}, s);
+  }
+  componentDidMount() { this.timer = setInterval(() => this.step(), 1500); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  walk(v, st, mn, mx) { v += (Math.random() * 2 - 1) * st; return Math.max(mn, Math.min(mx, v)); }
+  hhmmss(d) { return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':'); }
+  ev(tag, color, msg, secs) { const d = new Date(Date.now() + (secs || 0) * 1000); this._id = (this._id || 0) + 1; return { id: this._id, t: this.hhmmss(d), tag, color, msg }; }
+  f1(x) { return x.toFixed(1).replace('.', ','); }
+  line(a, mx, w, h, pad) { pad = pad || 6; return a.map((v, i) => (i ? 'L' : 'M') + (i * w / (a.length - 1)).toFixed(1) + ' ' + (pad + (h - pad * 2) * (1 - Math.min(v, mx) / mx)).toFixed(1)).join(' '); }
+  area(a, mx, w, h, pad) { return this.line(a, mx, w, h, pad) + ' L' + w + ' ' + h + ' L0 ' + h + ' Z'; }
+  lvl(v, w, b) { return v >= b ? '#fb7185' : v >= w ? '#fbbf24' : '#34d399'; }
+  tint(c) { return c === '#fb7185' ? 'rgba(251,113,133,0.14)' : c === '#fbbf24' ? 'rgba(251,191,36,0.14)' : c === '#34d399' ? 'rgba(52,211,153,0.13)' : 'rgba(56,189,248,0.14)'; }
+  step() {
+    if (this.state.paused) { this.setState({ tick: this.state.tick + 1 }); return; }
+    const s = this.state, job = Object.assign({}, s.job);
+    const busy = job.run;
+    let ev = null;
+    if (job.run) {
+      job.pct = Math.min(100, job.pct + 2 + Math.random() * 4);
+      job.chapas = Math.max(1, Math.round(7 * job.pct / 100));
+      job.aprov = Math.min(91, 82 + job.pct * 0.05 + Math.random());
+      if (job.pct >= 100) { job.run = false; job.idle = 6; ev = this.ev('MOTOR', '#34d399', 'PLANEJAMENTO-LOTE' + job.n + ' encaixado em 7 chapas de 18 mm · aproveitamento ' + this.f1(job.aprov) + '%'); }
+    } else if (--job.idle <= 0) {
+      job.n += 1; job.pct = 0; job.run = true; job.pecas = 280 + Math.round(Math.random() * 220); job.chapas = 0;
+      ev = this.ev('MOTOR', '#38bdf8', 'Encaixe do PLANEJAMENTO-LOTE' + job.n + ' iniciado · ' + job.pecas + ' peças · 12 threads');
+    }
+    const target = busy ? 82 : 28;
+    const last = s.cpu[s.cpu.length - 1];
+    const cpu = Math.max(6, Math.min(98, last + (target - last) * 0.35 + (Math.random() * 2 - 1) * 8));
+    const ram = this.walk(s.ram[s.ram.length - 1] + (busy ? 0.4 : -0.3), 1.6, 48, 82);
+    const nin = this.walk(s.nin[s.nin.length - 1], 9, 2, 92), nout = this.walk(s.nout[s.nout.length - 1], 4, 1, 45);
+    const cores = s.cores.map((v, i) => busy && i < 11 ? Math.max(70, Math.min(99, v + (Math.random() * 2 - 1) * 9 + 6)) : Math.max(4, Math.min(60, (busy ? v : v * 0.55) + (Math.random() * 2 - 1) * 10)));
+    const users = Math.max(8, Math.min(22, s.users + Math.round(Math.random() * 2 - 1)));
+    if (!ev && Math.random() < 0.38) {
+      const pool = [
+        ['ENTRADA', '#34d399', 'PCP abriu o Planejamento pelo computador do escritório'],
+        ['LENTO', '#fbbf24', 'POST /api/store levou ' + (300 + Math.round(Math.random() * 160)) + ' ms · fila de gravação do store.json'],
+        ['DEMANDA', '#818cf8', 'Nova solicitação da Marcenaria para o Corte · prioridade Alta'],
+        ['PRODUÇÃO', '#38bdf8', 'Chapa 3 de 7 do LOTE1009 apontada como concluída · Tablet Chão 01'],
+        ['REDE', '#fbbf24', 'Tablet Chão 02 com perda de pacotes de 4% no Wi-Fi'],
+        ['SAÍDA', '#9aa9ba', 'Sessão do Celular Encarregado encerrada por inatividade'],
+        ['EXPORT', '#818cf8', 'DXF gerado: 02-15MM-LOTE1009.dxf · 4 chapas']
+      ];
+      const p = pool[Math.floor(Math.random() * pool.length)];
+      ev = this.ev(p[0], p[1], p[2]);
+    }
+    const events = ev ? [ev].concat(s.events).slice(0, 9) : s.events;
+    this.setState({ tick: s.tick + 1, job, users, cores, events, total: s.total + (ev ? 1 : 0), temp: this.walk(s.temp + (busy ? 0.6 : -0.6), 0.8, 46, 78),
+      cpu: s.cpu.slice(1).concat(cpu), ram: s.ram.slice(1).concat(ram), nin: s.nin.slice(1).concat(nin), nout: s.nout.slice(1).concat(nout) });
+  }
+  renderVals() {
+    const s = this.state, j = s.job, now = new Date();
+    const cpuNow = Math.round(s.cpu[s.cpu.length - 1]), ramPct = Math.round(s.ram[s.ram.length - 1]);
+    const ramGB = 16 * ramPct / 100, nin = s.nin[s.nin.length - 1], nout = s.nout[s.nout.length - 1];
+    const cpuC = this.lvl(cpuNow, 70, 90), ramC = this.lvl(ramPct, 75, 90);
+    const jit = (b, p) => Math.round(b * (1 + (Math.random() * 2 - 1) * (p || 0.12)));
+    const busy = j.run ? 1 : 0;
+    const storeP = jit(busy ? 360 : 210), nestP = jit(busy ? 520 : 140), epsP = jit(260), dwgP = jit(2800, 0.08);
+    const score = Math.max(40, Math.min(99, Math.round(100 - Math.max(0, cpuNow - 55) * 0.45 - Math.max(0, ramPct - 60) * 0.5 - (storeP > 300 ? 6 : 2) - 3)));
+    const scoreC = score >= 85 ? '#34d399' : score >= 70 ? '#fbbf24' : '#fb7185';
+    const avg = Math.round(s.cpu.reduce((a, b) => a + b, 0) / s.cpu.length), peak = Math.round(Math.max.apply(null, s.cpu));
+    const sp = (a, mx) => ({ line: this.line(a.slice(-30), mx, 120, 36, 3), area: this.area(a.slice(-30), mx, 120, 36, 3) });
+    const uArr = s.cpu.map((v, i) => 9 + (v / 100) * 8 + Math.sin(i / 6) * 2);
+    const disk = [61, 61.2, 61.2, 61.3, 61.5, 61.5, 61.6, 61.8, 62, 62, 62.1, 62.3, 62.4, 62.4, 62.6, 62.7, 62.7, 62.8, 63, 63, 63.1, 63.2, 63.2, 63.4, 63.5, 63.6, 63.6, 63.7, 63.8, 64];
+    const k = (label, value, unit, badge, color, sub, d, spark) => Object.assign({ label, value, unit, badge, color, tint: this.tint(color), sub, delay: d }, spark);
+    const kpis = [
+      k('Processador', String(cpuNow), '%', cpuNow >= 90 ? 'crítico' : cpuNow >= 70 ? 'alto' : 'normal', cpuC, '12 threads · ' + Math.round(s.temp) + ' °C', '.02s', sp(s.cpu, 100)),
+      k('Memória', this.f1(ramGB), 'de 16 GB', ramPct + '%', ramC, 'motor ' + this.f1(ramGB * 0.38) + ' GB · server ' + this.f1(ramGB * 0.12) + ' GB', '.06s', sp(s.ram, 100)),
+      k('Armazenamento', '305', 'de 480 GB', '64%', '#34d399', 'data/ 2,1 GB · backups/ 0,7 GB · enche em ~9 meses', '.1s', sp(disk, 100)),
+      k('Rede', this.f1(nin), 'Mbps ↓', this.f1(nout) + ' ↑', '#38bdf8', s.users + ' conexões · 1 Gbps no cabo', '.14s', sp(s.nin, 100)),
+      k('Usuários ativos', String(s.users), 'agora', 'pico 23', '#818cf8', 'escritório ' + Math.round(s.users * 0.43) + ' · chão de fábrica ' + (s.users - Math.round(s.users * 0.43)), '.18s', sp(uArr, 24))
+    ];
+    const cores = s.cores.map((v, i) => ({ n: i + 1, pct: Math.round(v), color: v >= 90 ? '#fb7185' : v >= 70 ? '#38bdf8' : '#3a6a8c' }));
+    const coresAvg = Math.round(s.cores.reduce((a, b) => a + b, 0) / 12);
+    const ep = (method, path, p95, rpm, err) => { const c = this.lvl(p95, 250, 450); return { method, path, p95: p95 >= 1000 ? this.f1(p95 / 1000) + ' s' : p95 + ' ms', w: Math.min(100, Math.round(p95 / 6)), color: c, rpm, err, errColor: err > 0 ? '#fb7185' : '#9aa9ba' }; };
+    const endpoints = [
+      ep('POST', '/api/dwg', dwgP, 3, 0), ep('GET', '/api/nest/poll', nestP, 48, 0), ep('POST', '/api/store', storeP, 31, 2),
+      ep('POST', '/api/eps', epsP, 4, 0), ep('POST', '/api/cdr', jit(240), 1, 1), ep('GET', '/api/local/producao', jit(95), 62, 0),
+      ep('GET', '/api/local/demandas', jit(70), 40, 0), ep('POST', '/api/presence', jit(18), 210, 0)
+    ];
+    const seed = (d, h) => { const x = Math.sin(d * 12.9898 + h * 78.233) * 43758.5453; return x - Math.floor(x); };
+    const days = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+    const heat = days.map((day, d) => ({ day, cells: Array.from({ length: 24 }, (_, h) => {
+      const work = d < 5 ? 1 : d === 5 ? 0.45 : 0.08;
+      let v = 45 + seed(d, h) * 30;
+      if (h >= 7 && h <= 17) v += work * (140 + seed(d + 9, h) * 120);
+      if (h === 7 || h === 13) v += work * 220;
+      if (h === 16 || h === 17) v += work * 150;
+      if (d === 1 && h === 7) v = 540;
+      v = Math.round(v);
+      const t = Math.min(1, (v - 40) / 560);
+      const bg = t < 0.15 ? '#1b2633' : t < 0.32 ? '#0c4a6e' : t < 0.5 ? '#0369a1' : t < 0.66 ? '#38bdf8' : t < 0.82 ? '#fbbf24' : '#fb7185';
+      return { h, v, bg };
+    }) }));
+    const uH = [2, 1, 1, 1, 1, 2, 6, 17, 21, 22, 21, 19, 12, 23, 21, 20, 19, 16, 7, 3, 2, 2, 1, 1];
+    const hNow = now.getHours();
+    const uToday = uH.slice(0, hNow + 1); if (uToday.length) uToday[uToday.length - 1] = s.users;
+    const uw = 600 * (uToday.length - 1) / 23;
+    const usersLine = uToday.length > 1 ? this.line(uToday, 26, uw, 110, 4) : 'M0 110';
+    const sess = [
+      ['Projetista', 'PJ', 'Notebook', 'Editor de Peças', '192.168.0.21', 12, '2 h 14 min', '#38bdf8'],
+      ['PCP', 'PC', 'Escritório 01', 'Planejamento', '192.168.0.14', 9, '1 h 52 min', '#818cf8'],
+      ['Operador CNC', 'OC', 'PC da CNC', 'Exportar', '192.168.0.30', 15, '47 min', '#34d399'],
+      ['Tablet Chão 01', 'T1', 'Tablet · Wi-Fi', 'Produção', '192.168.0.52', 48, '3 h 05 min', '#fbbf24'],
+      ['Tablet Chão 02', 'T2', 'Tablet · Wi-Fi', 'Demandas', '192.168.0.53', 186, '58 min', '#fbbf24'],
+      ['Encarregado', 'EN', 'Celular · Wi-Fi', 'Demandas', '192.168.0.61', 64, '12 min', '#f1f5f9']
+    ];
+    const sessions = sess.map((x) => { const lat = jit(x[5], 0.25); return { who: x[0], ini: x[1], dev: x[2], mod: x[3], ip: x[4], lat, latColor: this.lvl(lat, 80, 150), since: x[6], av: x[7] }; });
+    const clients = [
+      { name: 'Escritório', info: Math.round(s.users * 0.43) + ' aparelhos · cabo · ' + jit(4) + ' ms', color: '#34d399', border: '#283444' },
+      { name: 'Chão de fábrica', info: (s.users - Math.round(s.users * 0.43)) + ' tablets · Wi-Fi · ' + jit(58) + ' ms', color: '#fbbf24', border: 'rgba(251,191,36,0.5)' },
+      { name: 'Electron local', info: 'mesma máquina · 1 ms', color: '#34d399', border: '#283444' }
+    ];
+    const T = (name, info, lat, st) => { const color = st === 'bad' ? '#fb7185' : st === 'warn' ? '#fbbf24' : '#34d399'; return { name, info, lat, color, flow: st === 'ok' ? 'flow' : 'flow ' + st, border: st === 'ok' ? '#283444' : color === '#fb7185' ? 'rgba(251,113,133,0.6)' : 'rgba(251,191,36,0.55)', bg: st === 'bad' ? 'rgba(251,113,133,0.07)' : st === 'warn' ? 'rgba(251,191,36,0.06)' : '#101720' }; };
+    const targets = [
+      T('motor/ (Rust)', j.run ? 'encaixando · ' + coresAvg + '% dos núcleos' : 'livre · aguardando lote', j.run ? nestP + ' ms' : '9 ms', j.run ? 'bad' : 'ok'),
+      T('store.py · JSON', 'gravação atômica · fila ' + (storeP > 300 ? 3 : 1), storeP + ' ms', storeP > 300 ? 'warn' : 'ok'),
+      T('eps.py · conferência', 'EPS relido e conferido', epsP + ' ms', epsP > 280 ? 'warn' : 'ok'),
+      T('tools/dwgconv', 'conversor DWG · fila 2', this.f1(dwgP / 1000) + ' s', 'warn'),
+      T('backup.py · .cfbak', 'próximo às 03:00', '—', 'ok')
+    ];
+    const services = [
+      { name: 'server.py', val: jit(14) + ' ms', color: '#34d399' },
+      { name: 'motor', val: j.run ? 'ocupado' : 'livre', color: j.run ? '#fbbf24' : '#34d399' },
+      { name: 'store', val: storeP + ' ms', color: storeP > 300 ? '#fbbf24' : '#34d399' },
+      { name: 'dwgconv', val: 'fila 2', color: '#fbbf24' },
+      { name: 'backup', val: 'ok', color: '#34d399' },
+      { name: 'licença', val: 'válida', color: '#34d399' }
+    ];
+    const G = (sev, title, metric, body, acao, impact, icon) => { const color = sev === 'bad' ? '#fb7185' : sev === 'warn' ? '#fbbf24' : '#38bdf8'; return { title, metric, body, acao, impact, icon, color, tint: this.tint(color) }; };
+    const gargalos = [
+      G(j.run ? 'bad' : 'warn', 'Encaixe ocupa quase todo o processador', coresAvg + '% em 12 threads', 'Enquanto o motor encaixa o LOTE' + j.n + ', as outras telas respondem até 2,4× mais devagar. O chão de fábrica sente primeiro.', 'Reservar 2 threads para a API', j.run ? 92 : 55, 'M9 3v2M15 3v2M9 19v2M15 19v2M3 9h2M3 15h2M19 9h2M19 15h2M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 9h6v6H9Z'),
+      G('warn', 'Gravações do store.json em fila', 'p95 ' + storeP + ' ms', 'Três pessoas salvando ao mesmo tempo esperam a vez: o store.py grava o JSON inteiro de uma vez para não corromper.', 'Gravar por arquivo de produto', 68, 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3ZM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6'),
+      G('warn', 'Wi-Fi fraco no chão de fábrica', 'perda 3,8% · 186 ms', 'O Tablet Chão 02 perde pacotes perto da serra. Apontamentos chegam atrasados e às vezes repetem.', 'Repetidor perto da CNC', 54, 'M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0M12 20h.01'),
+      G('info', 'Conversão de DWG demorada', this.f1(dwgP / 1000) + ' s por arquivo', 'Arquivos com muitas SPLINE levam quase 3 segundos no dwgconv. Duas importações na fila agora.', 'Otimizar na importação', 36, 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8ZM14 3v5h5M9 14h6M9 17h4')
+    ];
+    const disks = [
+      { name: 'Sistema · C:', pct: 64, color: '#34d399', info: '305 de 480 GB · SSD' },
+      { name: 'Gravação', pct: Math.round(18 + s.cpu[s.cpu.length - 1] * 0.4), color: '#38bdf8', info: this.f1(2 + s.cpu[s.cpu.length - 1] / 18) + ' MB/s · data/' },
+      { name: 'Backup · E:', pct: 41, color: '#34d399', info: '14 cópias · 672 MB' }
+    ];
+    const up = 3 * 86400 + 7 * 3600 + 42 * 60 + s.tick * 1.5;
+    const periods = ['15 min', '1 h', '24 h', '7 dias'].map((label) => ({ label, on: s.period === label ? 'true' : 'false', style: s.period === label ? 'background: #38bdf8; color: #04121c' : '', pick: () => this.setState({ period: label }) }));
+    const gc = gargalos.filter((g) => g.color !== '#38bdf8').length;
+    const inc = { 7: ['#fb7185', 'fora do ar 14 min'], 19: ['#38bdf8', 'reiniciado 3 min'], 25: ['#fbbf24', 'lento 40 min'] };
+    const dl = (i) => { const d = new Date(now.getTime() - (29 - i) * 86400000); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); };
+    const days30 = Array.from({ length: 30 }, (_, i) => { const x = inc[i]; return { color: x ? x[0] : '#34d399', op: x ? '1' : '0.8', tip: dl(i) + ' · ' + (x ? x[1] : '100% no ar'), delay: (0.3 + i * 0.025).toFixed(3) + 's' }; });
+    const R = s.rules, acked = s.acked || {};
+    const A = (id, sev, title, meta) => { const color = sev === 'bad' ? '#fb7185' : '#fbbf24'; const ack = !!acked[id]; return { title, meta, color, ack: ack, border: ack ? '#283444' : (sev === 'bad' ? 'rgba(251,113,133,0.5)' : 'rgba(251,191,36,0.45)'), op: ack ? '0.5' : '1', ackLabel: ack ? 'Reconhecido' : 'Reconhecer', onAck: () => this.setState({ acked: Object.assign({}, acked, { [id]: !ack }) }) }; };
+    const alertsRaw = [];
+    if (R.cpu && j.run) alertsRaw.push(A('cpu', 'bad', 'Processador alto durante o encaixe', 'agora · LOTE' + j.n + ' · ' + coresAvg + '% · regra: acima de 85% por 5 min'));
+    if (R.slow && storeP > 300) alertsRaw.push(A('slow', 'warn', 'Gravação lenta no store.json', 'agora · ' + storeP + ' ms · regra: resposta acima de 300 ms'));
+    if (R.wifi) alertsRaw.push(A('wifi', 'warn', 'Tablet Chão 02 com sinal fraco', 'desde 07:58 · perda 3,8% · regra: perda acima de 2%'));
+    if (R.smart) alertsRaw.push(A('smart', 'warn', 'HD do backup com 2 setores pendentes', 'desde ontem 22:10 · regra: aviso de saúde do disco'));
+    if (R.ram && ramPct >= 90) alertsRaw.push(A('ram', 'bad', 'Memória acima de 90%', 'agora · ' + ramPct + '%'));
+    const alerts = alertsRaw.map((a) => Object.assign({}, a, { ack: a.onAck }));
+    const alertCount = alertsRaw.filter((a) => !a.ack).length;
+    const alertColor = alertsRaw.some((a) => !a.ack && a.color === '#fb7185') ? '#fb7185' : alertCount ? '#fbbf24' : '#34d399';
+    const ruleDefs = [['cpu', 'Processador acima de 85% por 5 min', 'aviso na tela'], ['ram', 'Memória acima de 90%', 'aviso na tela · som'], ['slow', 'Resposta acima de 300 ms', 'aviso na tela'],
+      ['wifi', 'Aparelho perdendo sinal (acima de 2%)', 'aviso na tela'], ['smart', 'Disco com aviso de saúde', 'aviso na tela · som'], ['backup', 'Backup falhou ou não rodou', 'aviso na tela · som · fura o silêncio']];
+    const rules = ruleDefs.map((d) => ({ name: d[1], canal: R[d[0]] ? d[2] : 'desligado', on: R[d[0]] ? 'true' : 'false', track: R[d[0]] ? '#38bdf8' : '#3a4a60', x: R[d[0]] ? 18 : 0, txt: R[d[0]] ? '#f1f5f9' : '#9aa9ba',
+      toggle: () => this.setState({ rules: Object.assign({}, R, { [d[0]]: !R[d[0]] }) }) }));
+    const P = (name, exe, cpu, ram, thr, trend, trendColor) => ({ name, exe, cpu: Math.max(0, Math.min(100, Math.round(cpu))), cpuColor: this.lvl(cpu, 50, 80) === '#34d399' ? '#38bdf8' : this.lvl(cpu, 50, 80), ram, thr, trend, trendColor });
+    const procs = [
+      P('Motor de encaixe', 'motor (Rust)', j.run ? coresAvg : 0, j.run ? this.f1(1.4 + j.pct / 100) + ' GB' : '38 MB', j.run ? 12 : 1, j.run ? 'encaixando' : 'parado', '#9aa9ba'),
+      P('Antivírus', 'MsMpEng.exe', jit(11, 0.4), '264 MB', 41, 'verificando data/', '#fbbf24'),
+      P('server.py', 'python.exe', jit(busy ? 9 : 5, 0.3), Math.round(312 + s.tick * 0.05) + ' MB', 18, '+38 MB em 3 dias', '#fbbf24'),
+      P('Conversor DWG', 'dwgconv.exe', jit(6, 0.4), '182 MB', 4, 'fila 2', '#9aa9ba'),
+      P('Janela do CutFlow', 'Electron', jit(2, 0.5), '418 MB', 31, 'estável', '#34d399'),
+      P('Windows e outros', 'sistema', jit(4, 0.4), '3,1 GB', 212, 'estável', '#34d399')
+    ];
+    const capUsers = Math.round(s.users / 35 * 100);
+    const caps = [
+      { name: 'Usuários ao mesmo tempo', val: s.users + ' de ~35', pct: capUsers, mark: 66, color: '#38bdf8', note: 'Acima de ~35 a resposta passa de 300 ms. A marca branca é o pico de hoje (23).' },
+      { name: 'Memória no horário de pico', val: '13,1 de 16 GB', pct: 82, mark: Math.min(99, ramPct), color: '#fbbf24', note: 'A marca branca é o uso agora. Com 32 GB, sobra para dois encaixes ao mesmo tempo.' },
+      { name: 'Disco', val: '305 de 480 GB', pct: 64, mark: 85, color: '#34d399', note: 'Cresce ~2 GB por semana. Chega em 85% (a marca) em cerca de 9 meses.' },
+      { name: 'Encaixes ao mesmo tempo', val: j.run ? '1 rodando · 1 na fila' : 'nenhum agora', pct: j.run ? 100 : 0, mark: 50, color: j.run ? '#818cf8' : '#34d399', note: 'O motor encaixa um lote por vez usando todos os núcleos. O resto espera na fila.' }
+    ];
+    return {
+      days30, day0: dl(0), day15: dl(14), alerts, alertCount, alertColor, alertTint: this.tint(alertColor), alertBg: alertColor, rules, procs, caps,
+      logins: 38 + Math.floor(s.tick / 20), storeAgo: Math.round((s.tick * 1.5) % 18) + 1,
+      tempColor: this.lvl(s.temp, 70, 82), fan: Math.round(900 + s.temp * 6),
+      clock: this.hhmmss(now), liveTxt: s.paused ? 'Pausado' : 'Ao vivo · a cada 1,5 s', liveColor: s.paused ? '#9aa9ba' : '#34d399',
+      pauseLabel: s.paused ? 'Retomar' : 'Pausar', togglePause: () => this.setState({ paused: !s.paused }), periods,
+      score, scoreColor: scoreC, ringOffset: (389.6 * (1 - score / 100)).toFixed(1),
+      scoreTitle: score >= 85 ? 'Estável. Tudo respondendo.' : score >= 70 ? 'Estável, com um ponto de atenção.' : 'Sobrecarregado agora.',
+      scoreBody: j.run ? 'O motor está encaixando o LOTE' + j.n + ' e usa quase todo o processador. A API segue no ar, mas as telas do chão de fábrica ficam mais lentas até o encaixe terminar.' : 'Motor livre, memória folgada e rede estável. O único ponto lento é a gravação do store.json quando várias pessoas salvam juntas.',
+      services, uptime: Math.floor(up / 86400) + ' d ' + Math.floor(up % 86400 / 3600) + ' h ' + String(Math.floor(up % 3600 / 60)).padStart(2, '0') + ' min', tempC: Math.round(s.temp),
+      kpis, cpuNow, ramPct, cpuPeak: Math.max(peak, 94), cpuAvg: avg, swap: this.f1(Math.max(0, (ramPct - 70) * 0.08)), swapColor: ramPct > 75 ? '#fbbf24' : '#34d399',
+      cpuLine: this.line(s.cpu, 100, 600, 200, 4), cpuArea: this.area(s.cpu, 100, 600, 200, 4), ramLine: this.line(s.ram, 100, 600, 200, 4), ramArea: this.area(s.ram, 100, 600, 200, 4),
+      cores, coresAvg, jobBadge: j.run ? 'encaixando' : 'livre', jobColor: j.run ? '#38bdf8' : '#34d399',
+      jobLote: 'PLANEJAMENTO-LOTE' + j.n, jobInfo: j.pecas + ' peças · MDF 18 mm · 1850 × 2750', jobPct: Math.round(j.pct), jobChapas: j.chapas + ' de 7', jobAprov: this.f1(j.aprov) + '%',
+      queue: j.run ? '1 rodando · 1 aguardando' : 'vazia',
+      clients, targets, lanLat: jit(busy ? 38 : 22), apiLat: jit(busy ? 160 : 24), rps: jit(busy ? 26 : 18), apiConns: s.users + 3, users: s.users,
+      netIn: this.f1(nin), netOut: this.f1(nout), endpoints, heat,
+      usersLine, usersArea: uToday.length > 1 ? usersLine + ' L' + uw.toFixed(1) + ' 110 L0 110 Z' : 'M0 110', nowX: uw.toFixed(1),
+      uOffice: Math.round(s.users * 0.43), uFloor: s.users - Math.round(s.users * 0.43) - 2, uIdle: 2, sessions,
+      gargalos, gargCount: gc + ' pedem ação',
+      netInLine: this.line(s.nin, 100, 600, 120, 6), netOutLine: this.line(s.nout, 100, 600, 120, 6), disks,
+      events: s.events, eventsTotal: s.total.toLocaleString('pt-BR')
+    };
+  }
+}
+</script>
+</body>
+</html>

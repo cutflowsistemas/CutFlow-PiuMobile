@@ -1,0 +1,24 @@
+/* tema-demais: NFS-e, Simulador, Créditos, Ajuda e Gestão (simulador.css e telas.css). Só cor. */
+
+/* Texto e barras de estado: no claro o tom é escurecido para dar contraste sobre fundo branco. */
+html:root{--demais-ok-tx:var(--cf-ok);--demais-warn-tx:var(--cf-warn);--demais-bad-tx:var(--cf-bad);--demais-ac-soft:color-mix(in srgb,var(--cf-ac) 12%,var(--cf-sf))}
+html:root[data-theme="light"]{--demais-ok-tx:color-mix(in srgb,var(--cf-ok) 55%,var(--cf-tx));--demais-warn-tx:color-mix(in srgb,var(--cf-warn) 50%,var(--cf-tx));--demais-bad-tx:color-mix(in srgb,var(--cf-bad) 65%,var(--cf-tx))}
+
+/* ---------- Simulador ---------- */
+html:root .step.done .n{background:var(--cf-ok);border-color:var(--cf-ok);color:var(--cf-bg)}
+html:root[data-theme="light"] .step.done .n{background:var(--demais-ok-tx);border-color:var(--demais-ok-tx);color:var(--cf-sf)}
+html:root .step.cur .n{color:var(--cf-on)}
+html:root .opt[aria-pressed="true"]{background:var(--demais-ac-soft)}
+html:root .stage .err-msg{color:var(--demais-bad-tx)}
+/* claro: bloco escuro, como a tinta do original; temas escuros: bloco tingido pelo destaque */
+html:root .verdict{background:color-mix(in srgb,var(--cf-ac) 14%,var(--cf-sf));color:var(--cf-tx)}
+html:root[data-theme="light"] .verdict{background:var(--cf-tx);color:var(--cf-bg2)}
+html:root .verdict b{color:inherit}
+
+/* ---------- Créditos, filtros e avisos ---------- */
+html:root .kpi.good strong{color:var(--demais-ok-tx)}
+html:root .kpi.warn strong{color:var(--demais-warn-tx)}
+html:root .kpi.bad strong{color:var(--demais-bad-tx)}
+html:root .chip{background:var(--demais-ac-soft);color:var(--cf-ac)}
+html:root .chip button:hover{background:color-mix(in srgb,var(--cf-ac) 20%,transparent)}
+html:root .bell-item.unread{background:var(--demais-ac-soft)}

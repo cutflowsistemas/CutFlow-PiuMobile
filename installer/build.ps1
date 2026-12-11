@@ -39,12 +39,14 @@ Pop-Location
 # local/ (modulos locais) nao entra nesta lista e nao vai no instalador; nenhum .py vai junto (o servidor sai compilado)
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $srv "editor") | Out-Null
-foreach ($f in "index.html", "README.md", "login-fonte.woff2") { Copy-Item (Join-Path $root $f) $srv }
+foreach ($f in "index.html", "README.md", "login-fonte.woff2", "piu-montserrat.woff") { Copy-Item (Join-Path $root $f) $srv }
 # JS/CSS minificados so na copia do build (o repositorio fica como esta); a pagina vai para navegadores, entao
 # isto so encurta o codigo, nao esconde. Mesmos arquivos que o server.py serve (app.js, geomopt e EDITOR_FILES).
 $esbuild = "esbuild@0.28.2"
 & npx -y $esbuild (Join-Path $root "app.js") --minify --charset=utf8 "--outfile=$(Join-Path $srv 'app.js')"
 if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (app.js)." }
+& npx -y $esbuild (Join-Path $root "tema.js") --minify --charset=utf8 "--outfile=$(Join-Path $srv 'tema.js')"
+if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (tema.js)." }
 & npx -y $esbuild (Join-Path $root "geomopt.js") (Join-Path $root "geomopt.worker.js") --minify --charset=utf8 "--outdir=$srv"
 if ($LASTEXITCODE -ne 0) { throw "O esbuild falhou (geomopt)." }
 $ed = Join-Path $root "editor"
@@ -81,15 +83,23 @@ $mods = "store", "engine", "geom", "eps", "backup", "assinatura", "licenca", "mo
 # Troca: incluir a stdlib inteira (--include-package de cada pacote) deixaria o build lento e a pasta bem maior;
 # um modulo que importe algo fora disto falha ao carregar (fica no log) e o nome entra aqui no proximo build.
 $stdlib = "datetime", "decimal", "fractions", "statistics", "csv", "uuid", "base64", "zipfile", "dataclasses",
-    "textwrap", "unicodedata", "calendar", "bisect", "heapq", "random", "copy"
+    "textwrap", "unicodedata", "calendar", "bisect", "heapq", "random", "copy",
+    # modulo Fiscal: banco SQLite, leitura de XML, consultas por HTTPS e fila. zlib fica fora: no Windows e embutido na
+    # python3X.dll (sempre vai junto) e o Nuitka nao o localiza como modulo a incluir.
+    "sqlite3", "xml.etree.ElementTree", "xml.parsers.expat", "urllib.request", "ssl", "queue",
+    "urllib.parse", "urllib.error", "collections", "functools", "typing", "struct"
 $nuitka = Join-Path $build "nuitka"
 $nargs = @("-m", "nuitka", "--standalone", "--assume-yes-for-downloads", "--windows-console-mode=disable",
-    "--output-dir=$nuitka", "--product-name=CutFlow", "--file-description=CutFlow servidor",
+    "--output-dir=$nuitka", "--product-name=Piu Core", "--file-description=Piu Core servidor",
     "--file-version=$Version", "--product-version=$Version")
 $nargs += ($mods + $stdlib) | ForEach-Object { "--include-module=$_" }
 & $py @nargs (Join-Path $root "server.py")
 if ($LASTEXITCODE -ne 0) { throw "O Nuitka nao compilou o servidor." }
 Copy-Item (Join-Path $nuitka "server.dist\*") $srv -Recurse
+# trava: o banco dos modulos (e do backup) depende destes dois; sem eles o programa instalado nao abre o fiscal.db
+foreach ($f in "_sqlite3.pyd", "sqlite3.dll") {
+    if (-not (Get-ChildItem $srv -Recurse -File -Filter $f)) { throw "$f nao saiu no servidor compilado (SQLite)." }
+}
 # trava: nada de codigo-fonte, chave privada ou pasta de desenvolvimento no que vai para o cliente
 $vazou = Get-ChildItem $srv -Recurse -File -Include *.py, *.pyc, *.key, cfchave* | Select-Object -First 5
 if ($vazou -or (Test-Path (Join-Path $srv "local")) -or (Test-Path (Join-Path $srv "tests"))) {

@@ -8,6 +8,9 @@ local/*
 !local/custos/
 !local/indicadores/
 !local/demandas/
+!local/fiscal/
+!local/monitoramento/
+!local/inventario/
 
 __pycache__/
 *.pyc

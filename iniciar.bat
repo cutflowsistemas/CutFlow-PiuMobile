@@ -1,13 +1,13 @@
 @echo off
-rem Liga o CutFlow e abre no navegador. Feche esta janela para desligar.
+rem Liga o Piu Core e abre no navegador. Feche esta janela para desligar.
 cd /d "%~dp0"
-title CutFlow - servidor (nao feche)
+title Piu Core - servidor (nao feche)
 
 rem Liga os modulos de local\<nome>\ (producao, demandas, custos, indicadores).
 set "NEST_LOCAL=1"
 
 rem Modo hospedado (Cloudflare Tunnel): o dominio publico fica em local\hospedado.txt, uma linha (fora do Git).
-rem Sem esse arquivo o CutFlow roda so local. O cloudflared e um servico do Windows.
+rem Sem esse arquivo o Piu Core roda so local. O cloudflared e um servico do Windows.
 set "NEST_HOSTS="
 if exist "%~dp0local\hospedado.txt" (
   set /p NEST_HOSTS=<"%~dp0local\hospedado.txt"
@@ -18,7 +18,7 @@ if defined NEST_HOSTS (
   if errorlevel 1 (
     echo AVISO: o servico do tunel ^(cloudflared^) nao esta rodando.
     echo        Abra o PowerShell como administrador e rode: Start-Service Cloudflared
-    echo        O CutFlow abre so na maquina ate o tunel subir.
+    echo        O Piu Core abre so na maquina ate o tunel subir.
   )
 )
 

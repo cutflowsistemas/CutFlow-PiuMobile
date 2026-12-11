@@ -21,6 +21,9 @@ Comandos (raiz do projeto, Windows: `py -3`; CI: `python`):
 
 Ferramentas de desenvolvimento: `requirements-dev.txt` (coverage, ruff, mutmut). Nunca vão para o instalador.
 
+A mutação usa no máximo 4 processos por padrão, porque a carga de todos os núcleos por muito tempo derrubava a
+máquina de desenvolvimento; `-j N` pede outro número. Os demais comandos seguem com núcleos - 1.
+
 Como a mutação fica rápida sem deixar de ser completa:
 - cada mutante roda **só os arquivos de teste que executam a linha dele** (a cobertura do `cover` grava qual
   teste executou cada linha); se o `cover` estiver velho, a mutação mede antes a cobertura só dos testes do alvo;

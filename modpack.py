@@ -202,13 +202,15 @@ def processar_pendentes(destino_modulos) -> list:
 
 
 def empacotar(pasta, chave_privada: bytes, versao: str, saida, min_app: str = "0") -> dict:
-    """Monta e assina o .cfmod de uma pasta de módulo. Fica de fora: testes, .bak, subpastas e
-    tudo que não for .py/.js/.css/.json (usado só pela ferramenta do emissor e pelos testes)."""
+    """Monta e assina o .cfmod de uma pasta de módulo. Fica de fora: testes, o contrato.json (documento que só os
+    testes leem), .bak, subpastas e tudo que não for .py/.js/.css/.json/.woff2 (usado só pela ferramenta do emissor
+    e pelos testes)."""
     pasta = Path(pasta)
     files = {}
     conteudo = {}
     for p in sorted(pasta.iterdir()):
-        if p.is_file() and _nome_ok(p.name) and not (p.name.startswith("test_") and p.suffix == ".py"):
+        teste = (p.name.startswith("test_") and p.suffix == ".py") or p.name == "contrato.json"
+        if p.is_file() and _nome_ok(p.name) and not teste:
             conteudo[p.name] = p.read_bytes()
             files[p.name] = _sha(conteudo[p.name])
     if not NAME_RE.match(pasta.name) or pasta.name in RESERVADOS or "api.py" not in files:

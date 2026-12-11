@@ -5,7 +5,7 @@ const {JSDOM}=require('jsdom'),{spawn,spawnSync}=require('child_process'),fs=req
 // nada em editor/ nem em data/ é tocado.
 const REPO=path.resolve(__dirname,'..');
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'nest-ed-data-')),root=fs.mkdtempSync(path.join(os.tmpdir(),'nest-ed-root-'));
-for(const f of ['index.html','app.js'])if(fs.existsSync(path.join(REPO,f)))fs.copyFileSync(path.join(REPO,f),path.join(root,f));
+for(const f of ['index.html','app.js','tema.js'])if(fs.existsSync(path.join(REPO,f)))fs.copyFileSync(path.join(REPO,f),path.join(root,f));
 fs.mkdirSync(path.join(root,'editor'));
 for(const f of ['editor.js','editor.css','sketch.js','esboco.js'])fs.writeFileSync(path.join(root,'editor',f),'/* falso */');
 fs.writeFileSync(path.join(root,'editor','esboco_bg.wasm'),Buffer.from([0,0x61,0x73,0x6d]));

@@ -6,8 +6,8 @@ import * as G from './sketch.js';
 
 /* ---------- carga do solver ---------- */
 const ST={ready:false,initErr:'',open:false};
-// com tema do CutFlow (Sistema › Tema) o editor segue o tema do app: escuro nos temas escuros, claro no Claro; sem tema vale o botão de modo escuro
-const peDark=()=>{const t=document.documentElement.dataset.tema;return t?t!=='claro':!!ST.dark};
+// com tema do Piu Core (Sistema › Tema) o editor segue o tema do app: escuro nos temas escuros, claro no Claro e no Piu Core; sem tema vale o botão de modo escuro
+const peDark=()=>{const t=document.documentElement.dataset.tema;return t?!/^(claro|piucore)$/.test(t):!!ST.dark};
 document.addEventListener('cf-tema',()=>{if(ST.open&&ST.R)ST.R.root.classList.toggle('pe-dark',peDark())});
 const ready=(async()=>{try{await init();ST.ready=true}catch(e){ST.initErr=String(e&&e.message||e)}})();
 

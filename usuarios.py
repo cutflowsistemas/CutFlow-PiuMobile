@@ -23,8 +23,8 @@ PESSOA_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")   # id de pessoa nas Demandas
 SENHA_MIN, SENHA_MAX = 8, 128
 NOME_MAX = 60
 MAX_USUARIOS = 200
-CORE = ("produtos", "planejamento", "encaixe", "export", "presets")   # núcleo: telas do próprio CutFlow
-LOCAIS = ("producao", "demandas", "custos", "indicadores")           # módulos de fábrica (local/<nome>/)
+CORE = ("produtos", "planejamento", "encaixe", "export", "presets")   # núcleo: telas do próprio Piu Core
+LOCAIS = ("producao", "demandas", "custos", "indicadores", "fiscal")   # módulos de fábrica (local/<nome>/)
 SCRYPT = (2 ** 14, 8, 1)   # n, r, p: ~16 MB e algumas dezenas de ms por conferência
 _CACHE: dict = {}          # (mtime_ns, size) -> lista; relida quando o arquivo muda
 
@@ -146,7 +146,7 @@ def _limpa_nome(nome, login) -> str:
 
 def publico(u: dict) -> dict:
     """O que a tela vê: nunca o hash."""
-    return {"login": u["login"], "nome": u.get("nome") or u["login"], "modulos": list(u["modulos"]),
+    return {"login": u["login"], "id": u["id"] if isinstance(u.get("id"), str) and u["id"] else None, "nome": u.get("nome") or u["login"], "modulos": list(u["modulos"]),
             "ativo": u.get("ativo", True) is True, "chao": u.get("chao") is True, "admin": u.get("admin") is True,
             "pessoa": u.get("pessoa") if isinstance(u.get("pessoa"), str) and u.get("pessoa") else None,
             "criado": u.get("criado"), "ultimo": u.get("ultimo")}
@@ -176,7 +176,8 @@ def criar(body: dict, conhecidos, pessoas=None) -> dict:
             raise UsuarioErro("Já existe um usuário com esse nome de acesso.")
         if len(lista) >= MAX_USUARIOS:
             raise UsuarioErro("Limite de usuários atingido.")
-        u = {"login": login, "nome": _limpa_nome(body.get("nome"), login), "hash": hash_senha(_limpa_senha(body.get("senha"))),
+        # "id": aleatório e nunca muda; um login excluído e criado de novo é outro cadastro (o Fiscal se liga a ele)
+        u = {"login": login, "id": secrets.token_hex(16), "nome": _limpa_nome(body.get("nome"), login), "hash": hash_senha(_limpa_senha(body.get("senha"))),
              "modulos": _limpa_modulos(body.get("modulos", []), conhecidos), "ativo": body.get("ativo", True) is not False,
              "chao": body.get("chao") is True, "admin": body.get("admin") is True, "criado": time.strftime("%Y-%m-%d %H:%M"), "ultimo": None}
         u["pessoa"] = _limpa_pessoa(body.get("pessoa"), pessoas, lista, login)

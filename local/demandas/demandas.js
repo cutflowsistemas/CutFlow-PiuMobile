@@ -513,7 +513,7 @@ async function logout(){
   await loadPub();
   render();
 }
-/* Login do CutFlow ligado a uma pessoa: o servidor já sabe quem é, então entra direto, sem "Quem é você?" nem código. */
+/* Login do Piu Core ligado a uma pessoa: o servidor já sabe quem é, então entra direto, sem "Quem é você?" nem código. */
 async function entrarFixo(){
   D.fixoErr = '';
   let r = null;
@@ -525,7 +525,7 @@ async function entrarFixo(){
   take(r);
   return true;
 }
-const naoTroca = () => {toast('Este login está ligado a ' + (D.eu && D.eu.nome || 'uma pessoa') + '. Para entrar como outra pessoa, saia do CutFlow e entre com outro usuário.')};
+const naoTroca = () => {toast('Este login está ligado a ' + (D.eu && D.eu.nome || 'uma pessoa') + '. Para entrar como outra pessoa, saia do Piu Core e entre com outro usuário.')};
 function lost(m){
   if(D.fixo){   // o servidor dá outro token na hora; se a pessoa foi desativada, a tela explica
     become(null);
@@ -2002,7 +2002,7 @@ function symbols(host){
   S('dm-i-admin', '0 0 16 16', [['path', {d: 'M1.2 4.6H14.8'}], ['rect', {x: '4.2', y: '2.6', width: '3.2', height: '4'}], ['path', {d: 'M1.2 11.4H14.8'}], ['rect', {x: '8.6', y: '9.4', width: '3.2', height: '4'}]]);
 }
 const SKELETON = '<div class="dm-scroll" id="dm-scroll"><div class="dm-wrap">'
-  + '<header class="dm-top"><div><h1 class="dm-h1">Central de demandas</h1><p class="dm-bfn">CutFlow · módulo Demandas</p><p class="dm-sub0" id="dm-sub"></p></div>'
+  + '<header class="dm-top"><div><h1 class="dm-h1">Central de demandas</h1><p class="dm-bfn">Piu Core · módulo Demandas</p><p class="dm-sub0" id="dm-sub"></p></div>'
   + '<div class="dm-acts"><span class="dm-clock" id="dm-clock"></span><button type="button" class="dm-uchip" data-act="who" id="dm-uchip" aria-label="Quem é você"></button>'
   + '<button type="button" class="dm-btn dm-bell" id="dm-bell" data-act="bell" aria-label="Notificações">🔔<b id="dm-badge" hidden>0</b></button>'
   + '<button type="button" class="dm-btn" data-act="theme" aria-label="Alternar tema">◐ Tema</button>'
@@ -2034,10 +2034,10 @@ const SKELETON = '<div class="dm-scroll" id="dm-scroll"><div class="dm-wrap">'
   const main = document.querySelector('main');
   root = document.createElement('section');
   root.className = 'board'; root.id = 'dmboard'; root.setAttribute('aria-label', 'Demandas');
-  // com tema do CutFlow ativo (Sistema › Tema) o quadro segue o tema do app; sem tema, segue o sistema operacional
+  // com tema do Piu Core ativo (Sistema › Tema) o quadro segue o tema do app; sem tema, segue o sistema operacional
   const dmTheme = () => {
     const t = document.documentElement.dataset.tema;
-    if(t) return t === 'claro' ? 'light' : 'dark';
+    if(t) return t === 'claro' || t === 'piucore' ? 'light' : 'dark';
     return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   };
   const dmApply = () => {

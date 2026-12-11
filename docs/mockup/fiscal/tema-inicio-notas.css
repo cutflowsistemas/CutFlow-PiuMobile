@@ -1,0 +1,110 @@
+/* tema-inicio-notas: identidade CutFlow no Inicio, no diagnostico da nota (gaveta + XML) e nos vereditos.
+   So cores. Notas (notas.css) ja usa apenas os tokens remapeados e nao precisa de ajuste. */
+
+/* Cores de texto de situacao: puras nos temas escuros, escurecidas no claro para manter contraste. */
+html:root{
+  --nt-ok:var(--cf-ok);
+  --nt-warn:var(--cf-warn);
+  --nt-bad:var(--cf-bad);
+  --nt-shadow:rgba(0,0,0,.55);
+  --nt-scrim:color-mix(in srgb,var(--cf-bg) 72%,transparent);
+}
+html:root[data-theme="light"]{
+  --nt-ok:color-mix(in srgb,var(--cf-ok) 45%,var(--cf-tx));
+  --nt-warn:color-mix(in srgb,var(--cf-warn) 45%,var(--cf-tx));
+  --nt-bad:color-mix(in srgb,var(--cf-bad) 60%,var(--cf-tx));
+  --nt-shadow:color-mix(in srgb,var(--cf-tx) 28%,transparent);
+  --nt-scrim:color-mix(in srgb,var(--cf-tx) 45%,transparent);
+}
+
+/* ---------- Inicio: tabela --db-* ---------- */
+html:root .db{
+  --db-ok:var(--cf-ac);
+  --db-err:var(--cf-bad);
+  --db-err-2:color-mix(in srgb,var(--cf-bad) 60%,var(--cf-warn));
+  --db-canc:var(--cf-mu);
+  --db-canc-2:var(--cf-ln2);
+  --db-good:var(--cf-ok);
+  --db-warn:var(--cf-warn);
+  --db-warn-t:var(--nt-warn);
+  --db-err-t:var(--nt-bad);
+  --db-glow:color-mix(in srgb,var(--cf-ac) 55%,var(--cf-bg));
+  --db-ref:var(--cf-sf2);
+  --db-tip:var(--cf-sf2);
+  --db-s1:color-mix(in srgb,var(--cf-tx) 4%,transparent);
+  --db-s2:color-mix(in srgb,var(--cf-tx) 8%,transparent);
+  --db-s3:var(--cf-ln2);
+  --db-s4:color-mix(in srgb,var(--cf-tx) 45%,transparent);
+}
+html:root[data-theme="light"] .db{
+  --db-glow:var(--cf-ac);
+  --db-tip:var(--cf-sf);
+  --db-s1:color-mix(in srgb,var(--cf-tx) 3%,transparent);
+  --db-s2:color-mix(in srgb,var(--cf-tx) 7%,transparent);
+  --db-s3:var(--cf-ln);
+  --db-s4:color-mix(in srgb,var(--cf-tx) 35%,transparent);
+}
+/* No Rubi o destaque e quase a cor de erro: a serie "em conformidade" vira um tom claro dele. */
+html:root[data-tema="rubi"] .db{--db-ok:color-mix(in srgb,var(--cf-ac) 25%,var(--cf-tx))}
+
+html:root .db .db-seg-pill{background:color-mix(in srgb,var(--cf-ac) 22%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cf-ac) 35%,transparent)}
+html:root .db .db-btn.is-pri{color:var(--cf-on)}
+html:root .db .db-live{box-shadow:0 0 0 0 color-mix(in srgb,var(--cf-ok) 60%,transparent);animation-name:cf-db-live}
+@keyframes cf-db-live{
+  70%{box-shadow:0 0 0 8px color-mix(in srgb,var(--cf-ok) 0%,transparent)}
+  100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--cf-ok) 0%,transparent)}
+}
+html:root .db .db-tip{box-shadow:0 18px 40px -10px var(--nt-shadow)}
+html:root .db .db-tile:not(.is-on){background:color-mix(in srgb,var(--cf-tx) 2.5%,transparent)}
+html:root .db .db-mini{background:color-mix(in srgb,var(--cf-tx) 2%,transparent)}
+html:root .db .db-pill.p-g{background:color-mix(in srgb,var(--cf-ok) 14%,transparent);color:var(--nt-ok)}
+html:root .db .db-pill.p-w{background:color-mix(in srgb,var(--cf-warn) 14%,transparent);color:var(--nt-warn)}
+html:root .db .db-pill.p-r{background:color-mix(in srgb,var(--cf-bad) 13%,transparent);color:var(--nt-bad)}
+
+/* Cartao da reforma: continua escuro em todos os temas, inclusive no claro. */
+html:root .db .db-ref{
+  --db-ref-ink:var(--cf-tx);
+  --db-ref-muted:color-mix(in srgb,var(--cf-tx) 75%,transparent);
+  --text:var(--db-ref-ink);
+  --muted:var(--db-ref-muted);
+  --db-s1:color-mix(in srgb,var(--db-ref-ink) 4%,transparent);
+  --db-s2:color-mix(in srgb,var(--db-ref-ink) 8%,transparent);
+  --db-s3:color-mix(in srgb,var(--db-ref-ink) 14%,transparent);
+  color:var(--db-ref-ink);
+  background:color-mix(in srgb,var(--cf-ac) 10%,var(--cf-sf2));
+  border-color:color-mix(in srgb,var(--cf-ac) 25%,transparent);
+}
+html:root[data-theme="light"] .db .db-ref{
+  --db-ref-ink:var(--cf-bg);
+  --db-ref-muted:color-mix(in srgb,var(--cf-bg) 78%,transparent);
+  background:color-mix(in srgb,var(--cf-ac) 25%,var(--cf-tx));
+}
+html:root .db .db-ref .db-rate{background:color-mix(in srgb,var(--cf-bg) 45%,transparent)}
+html:root[data-theme="light"] .db .db-ref .db-rate{background:color-mix(in srgb,var(--cf-tx) 45%,transparent)}
+
+/* ---------- Gaveta do diagnostico ---------- */
+html:root .scrim{background:var(--nt-scrim)}
+html:root .drawer{box-shadow:0 30px 80px -30px var(--nt-shadow)}
+html:root .finding.erro .st{color:var(--nt-bad)}
+html:root .finding.atencao .st{color:var(--nt-warn)}
+html:root .finding.ok .st{color:var(--nt-ok)}
+html:root .cmp .is{background:color-mix(in srgb,var(--cf-bad) 12%,transparent)}
+html:root .cmp .should{background:color-mix(in srgb,var(--cf-ok) 12%,transparent)}
+html:root .cmp .is small,html:root .cmp .is .mono{color:var(--nt-bad)}
+html:root .cmp .should small,html:root .cmp .should .mono{color:var(--nt-ok)}
+
+/* Leitor de XML: fundo escuro em todos os temas. */
+html:root .xml{background:var(--cf-bg);color:color-mix(in srgb,var(--cf-tx) 85%,var(--cf-bg))}
+html:root .xml .k{color:var(--cf-ac)}
+html:root .xml .c{color:color-mix(in srgb,var(--cf-mu) 80%,var(--cf-bg))}
+html:root .xml .hl{background:color-mix(in srgb,var(--cf-bad) 28%,transparent)}
+html:root[data-theme="light"] .xml{background:var(--cf-tx);color:color-mix(in srgb,var(--cf-bg) 85%,var(--cf-tx))}
+html:root[data-theme="light"] .xml .k{color:color-mix(in srgb,var(--cf-ac) 45%,var(--cf-bg))}
+html:root[data-theme="light"] .xml .c{color:color-mix(in srgb,var(--cf-bg) 55%,var(--cf-tx))}
+
+/* ---------- Veredito ---------- */
+html:root .vrow.erro strong{color:var(--nt-bad)}
+html:root .vrow.atencao strong{color:var(--nt-warn)}
+html:root .vbanner.ok{background:color-mix(in srgb,var(--cf-ok) 12%,transparent);color:var(--nt-ok)}
+html:root .vbanner.atencao{background:color-mix(in srgb,var(--cf-warn) 12%,transparent);color:var(--nt-warn)}
+html:root .vbanner.erro{background:color-mix(in srgb,var(--cf-bad) 12%,transparent);color:var(--nt-bad)}

@@ -1,0 +1,16 @@
+/* Estilos portados de design/nay-fiscal-mockup.html (fonte da verdade do visual). */
+/* Cores, fontes e curvas do mockup ficam em tokens.css (gerado). Aqui, so os tempos de movimento do login. */
+:root{
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --dur-fast:.15s;
+  --dur-base:.25s;
+  --dur-slow:.45s;
+  --dur-enter:.7s;
+  --stagger:45ms;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--body);font-size:14.5px;line-height:1.5;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;transition:background .3s,color .3s}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--uva);outline-offset:2px;border-radius:8px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

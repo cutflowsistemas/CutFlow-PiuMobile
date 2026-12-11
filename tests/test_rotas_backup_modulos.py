@@ -160,6 +160,37 @@ class BackupRoutes(Base):
         self.assertEqual((doc["nome"], doc["rev"]), ("A", 1))
         self.assertEqual(self.ok(self.post("/api/presence", watch))["watchRev"], 1)
 
+    def test_fiscal_com_problema_o_backup_sai_sem_ele_e_avisa(self):
+        self.ok(self.config())
+        self.ok(self.post("/api/history", {"kind": "nota", "detail": {}}))
+        self.assertIsNone(self.ok(self.post("/api/backup/agora"))["aviso"])
+        for p in self.dest.iterdir():
+            p.unlink()
+        (self.data / "fiscal.db").write_bytes(b"lixo" * 1000)
+        out = self.ok(self.post("/api/backup/agora"))
+        self.assertTrue(out["arquivo"].endswith("-sem-fiscal.cfbak"), out)
+        self.assertIn("ficou de fora", out["aviso"])
+        self.assertEqual([(b["arquivo"], b["sem_fiscal"]) for b in self.ok(self.get("/api/backup"))["arquivos"]],
+                         [(out["arquivo"], True)])
+        self.ok(self.post("/api/backup/restaurar", {"arquivo": out["arquivo"], "senha": SENHA}))
+        self.assertEqual((self.data / "fiscal.db").read_bytes(), b"lixo" * 1000)
+
+    def test_backup_automatico_sem_o_fiscal_avisa_uma_vez_no_registro(self):
+        self.ok(self.config(auto=True, intervalo_h=24))
+        self.ok(self.post("/api/history", {"kind": "nota", "detail": {}}))
+        (self.data / "fiscal.db").write_bytes(b"lixo" * 1000)
+        agora = time.time()
+        self.assertTrue(server.backup_tick(agora))
+        ultimo = self.ok(self.get("/api/backup"))["ultimo"]
+        self.assertEqual((ultimo["ok"], ultimo["erro"]), (True, None))
+        self.assertIn("ficou de fora", ultimo["aviso"])
+        self.assertTrue(server.backup_tick(agora + 25 * 3600))   # o mesmo problema não enche o registro
+        registro = (self.data / "logs" / "server.log").read_text(encoding="utf-8")
+        self.assertEqual(registro.count("backup automático sem o Fiscal:"), 1)
+        (self.data / "fiscal.db").unlink()   # resolvido: o aviso some
+        self.assertTrue(server.backup_tick(agora + 50 * 3600))
+        self.assertIsNone(self.ok(self.get("/api/backup"))["ultimo"]["aviso"])
+
     def test_restaurar_limpa_sessoes(self):
         self.ok(self.config())
         self.ok(self.post("/api/history", {"kind": "nota", "detail": {}}))   # backup sem nenhum dado é recusado

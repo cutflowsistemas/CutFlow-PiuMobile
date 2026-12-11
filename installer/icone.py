@@ -1,43 +1,46 @@
-"""Gera installer/icone.ico (simbolo CutFlow: capitone sobre a chapa) so com a biblioteca padrao.
+"""Gera installer/icone.ico (símbolo PIÚ branco sobre preto, o ícone do Piu Core) só com a biblioteca padrão.
 
-Mesmo desenho de docs/marca/svg/cutflow.svg, em grade de 48 unidades.
+Mesmo desenho de docs/marca/svg/piu-core.svg (installer/marca_piu.py), em grade de 1000 unidades.
 Uso: python installer/icone.py
 """
 import struct
+import sys
 import zlib
 from pathlib import Path
 
-SHEET, AC, TX = (27, 38, 51), (56, 189, 248), (241, 245, 249)
-SEGS = [((24, 8), (40, 24)), ((40, 24), (24, 40)), ((24, 40), (8, 24)), ((8, 24), (24, 8)),
-        ((16, 16), (32, 32)), ((32, 16), (16, 32))]
-DOTS = [(16, 16), (32, 16), (16, 32), (32, 32), (24, 24)]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import marca_piu  # noqa: E402
+
+PRETO, BRANCO = (0, 0, 0), (255, 255, 255)
+ESC, TX0, TY0 = 0.6207, 180.0, 316.5
+POLIGONOS = [[(TX0 + (x - marca_piu.SIM_X) * ESC, TY0 + (y - marca_piu.SIM_Y) * ESC) for x, y in pol] for pol in marca_piu.poligonos()]
+CAIXAS = [((min(x for x, _ in pol), min(y for _, y in pol), max(x for x, _ in pol), max(y for _, y in pol)), pol) for pol in POLIGONOS]
 SS = 4  # amostras por eixo (antisserrilhado)
 
 
-def _seg_d2(x, y, a, b):
-    (ax, ay), (bx, by) = a, b
-    dx, dy = bx - ax, by - ay
-    t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
-    return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2
+def _dentro(x, y, pol):
+    """Número de enrolamento (regra não-zero do SVG) do ponto no polígono."""
+    w = 0
+    for (ax, ay), (bx, by) in zip(pol, pol[1:] + pol[:1]):
+        lado = (bx - ax) * (y - ay) - (x - ax) * (by - ay)
+        if ay <= y < by and lado > 0:
+            w += 1
+        elif by <= y < ay and lado < 0:
+            w -= 1
+    return w != 0
 
 
 def sample(x, y):
-    """Cor RGBA do simbolo no ponto (x, y) em unidades 0..48, ou None fora do tile."""
-    cx, cy = min(max(x, 12), 36), min(max(y, 12), 36)
-    if (x - cx) ** 2 + (y - cy) ** 2 > 144:
-        return None
-    if any((x - a) ** 2 + (y - b) ** 2 <= 2.4 ** 2 for a, b in DOTS):
-        return TX
-    if any(_seg_d2(x, y, a, b) <= 1.25 ** 2 for a, b in SEGS):
-        return TX
-    if abs(x - 32) + abs(y - 24) <= 8:
-        return AC
-    return SHEET
+    """Cor RGB do ícone no ponto (x, y), em unidades 0..1000."""
+    for (x0, y0, x1, y1), pol in CAIXAS:      # fora da caixa do polígono não há o que testar
+        if x0 <= x <= x1 and y0 <= y <= y1 and _dentro(x, y, pol):
+            return BRANCO
+    return PRETO
 
 
 def png(size: int) -> bytes:
     rows = []
-    k = 48 / size / SS
+    k = 1000 / size / SS
     for py in range(size):
         row = bytearray([0])
         for px in range(size):

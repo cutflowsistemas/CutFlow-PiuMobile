@@ -2,15 +2,15 @@
 
 CONTRATO DE LICENÇA DE USO DO SOFTWARE CUTFLOW (EULA)
 
-Leia com atenção. Ao clicar em "Eu aceito" e instalar, copiar ou usar o CutFlow, você (pessoa física ou jurídica, "Cliente") concorda com este contrato. Se não concordar, não instale nem use o software.
+Leia com atenção. Ao clicar em "Eu aceito" e instalar, copiar ou usar o Piu Core, você (pessoa física ou jurídica, "Cliente") concorda com este contrato. Se não concordar, não instale nem use o software.
 
 1. PARTES E ACEITE
-1.1. Licenciante: [RAZÃO SOCIAL], inscrita no CNPJ sob o nº [CNPJ], com sede em [ENDEREÇO], titular dos direitos do software CutFlow ("Licenciante").
+1.1. Licenciante: [RAZÃO SOCIAL], inscrita no CNPJ sob o nº [CNPJ], com sede em [ENDEREÇO], titular dos direitos do software Piu Core ("Licenciante").
 1.2. Cliente: quem instala ou usa o software, diretamente ou por meio de seus empregados e prestadores.
 1.3. O aceite eletrônico neste instalador tem a mesma validade de uma assinatura. Quem aceita em nome de uma empresa declara ter poderes para isso.
 
 2. DEFINIÇÕES
-2.1. Software: o programa CutFlow, incluindo o motor de encaixe, o conversor de arquivos, a interface, a documentação e as atualizações fornecidas.
+2.1. Software: o programa Piu Core, incluindo o motor de encaixe, o conversor de arquivos, a interface, a documentação e as atualizações fornecidas.
 2.2. Módulos: funcionalidades adicionais entregues em pacotes assinados (arquivos .cfmod), como Produção, Custos, Indicadores ou módulos feitos sob medida.
 2.3. Licença: o arquivo .cflic emitido pelo Licenciante, que indica a máquina, a validade e os Módulos liberados.
 2.4. Código da máquina: identificador gerado pelo Software para vincular a Licença a um computador.
@@ -34,7 +34,7 @@ d) alterar, remover ou contornar a Licença, a assinatura dos Módulos ou qualqu
 e) remover avisos de direitos autorais e marcas.
 
 6. PROPRIEDADE INTELECTUAL
-6.1. O Software, os Módulos, a marca CutFlow e a documentação são protegidos pela Lei nº 9.609/1998 (Lei do Software), pela Lei nº 9.610/1998 (Direitos Autorais) e por tratados internacionais.
+6.1. O Software, os Módulos, a marca Piu Core e a documentação são protegidos pela Lei nº 9.609/1998 (Lei do Software), pela Lei nº 9.610/1998 (Direitos Autorais) e por tratados internacionais.
 6.2. Desenhos, produtos, planejamentos e demais arquivos criados pelo Cliente pertencem ao Cliente.
 
 7. DADOS DO CLIENTE

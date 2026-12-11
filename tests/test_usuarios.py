@@ -36,6 +36,11 @@ class CadastroTests(unittest.TestCase):
         self.assertIsNone(usuarios.entrar("ninguem", "Gu5tavo!2026"))
         self.assertIsNone(usuarios.entrar(None, None))
 
+    def test_fiscal_e_modulo_de_fabrica_liberavel_antes_de_instalado(self):
+        self.assertIn("fiscal", usuarios.LOCAIS)
+        u = usuarios.criar({"login": "nota", "senha": "senha-boa-1", "modulos": ["fiscal"]}, usuarios.modulos_conhecidos())
+        self.assertEqual(u["modulos"], ["fiscal"])
+
     def test_sal_proprio_por_usuario(self):
         self.assertNotEqual(usuarios.hash_senha("mesma-senha"), usuarios.hash_senha("mesma-senha"))
 
@@ -194,9 +199,41 @@ class RegrasTests(unittest.TestCase):
         self.assertIsNone(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "pessoa": ""})["pessoa"])
         self.assertIsNone(usuarios.publico({"login": "x", "hash": "h", "modulos": [], "pessoa": 3})["pessoa"])
 
+    def test_cada_criacao_ganha_um_id_aleatorio_que_nao_muda(self):
+        ana = self.novo("ana", id="escolhido-pelo-pedido")
+        bia = self.novo("bia")
+        self.assertRegex(ana["id"], r"^[0-9a-f]{32}$")
+        self.assertNotEqual(ana["id"], bia["id"])
+        self.assertEqual(usuarios.obter("ana")["id"], ana["id"])
+        usuarios.editar("ana", {"senha": "outra-senha-9", "nome": "Ana", "id": "outro"}, usuarios.modulos_conhecidos())
+        self.assertTrue(usuarios.entrar("ana", "outra-senha-9"))
+        self.assertEqual((usuarios.obter("ana")["id"], usuarios.listar()[0]["id"]), (ana["id"], ana["id"]))
+        usuarios.excluir("ana")
+        self.assertNotEqual(self.novo("ana")["id"], ana["id"])
+
+    def test_lista_mostra_o_ultimo_acesso_e_nao_repete_as_demandas(self):
+        u = usuarios.criar({"login": "ana", "senha": "senha-boa-1", "modulos": ["demandas"], "pessoa": "p1"},
+                           usuarios.modulos_conhecidos(), {"p1"})
+        self.assertEqual(u["modulos"], ["demandas"])
+        usuarios.entrar("ana", "senha-boa-1")
+        self.assertEqual(usuarios.listar()[0]["ultimo"], usuarios.obter("ana")["ultimo"])
+        self.assertTrue(usuarios.listar()[0]["ultimo"])
+
+    def test_cadastro_antigo_sem_id_continua_sem_id(self):
+        for ruim in ({}, {"id": 5}, {"id": ""}):
+            self.assertIsNone(usuarios.publico({"login": "x", "hash": "h", "modulos": [], **ruim})["id"], ruim)
+        self.novo("ana")
+        lista = [dict(u) for u in usuarios._ler()]
+        del lista[0]["id"]
+        usuarios._gravar(lista)
+        usuarios.editar("ana", {"senha": "outra-senha-9"}, usuarios.modulos_conhecidos())
+        self.assertTrue(usuarios.entrar("ana", "outra-senha-9"))
+        self.assertNotIn("id", usuarios.obter("ana"))
+
     def test_registro_criado_tem_todos_os_campos(self):
         u = self.novo(nome="Ana Souza", modulos=["demandas"], chao=True)
-        self.assertEqual(sorted(u), ["admin", "ativo", "chao", "criado", "login", "modulos", "nome", "pessoa", "ultimo"])
+        self.assertEqual(sorted(u), ["admin", "ativo", "chao", "criado", "id", "login", "modulos", "nome", "pessoa",
+                                     "ultimo"])
         self.assertEqual((u["login"], u["nome"], u["modulos"], u["ativo"], u["chao"], u["ultimo"]), ("ana", "Ana Souza", ["demandas"], True, True, None))
         self.assertRegex(u["criado"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         padrao = self.novo("bia")
@@ -408,6 +445,7 @@ class HostedUsuariosTests(unittest.TestCase):
         self.assertIn(b"/api/login", js)
         self.assertEqual(self.req("GET", "/login-fonte.woff2")[0], 200)
         self.assertEqual(self.req("GET", "/app.js")[0], 401)         # o resto continua fechado
+        self.assertEqual(self.req("GET", "/tema.js")[0], 401)
 
     def test_login_certo_e_errado(self):
         st, h, body = self.entrar()
@@ -437,7 +475,8 @@ class HostedUsuariosTests(unittest.TestCase):
         eu = json.loads(self.req("GET", "/api/eu", ck)[2])
         self.assertEqual((eu["papel"], eu["usuario"], eu["modulos"]), ("completo", "gustavo", ["demandas"]))
         self.assertEqual(self.req("GET", "/", ck)[0], 200)
-        self.assertEqual(self.req("GET", "/app.js", ck)[0], 200)
+        for estatico in ("/app.js", "/tema.js", "/geomopt.js", "/geomopt.worker.js", "/piu-montserrat.woff"):   # o que a página precisa (ROTAS_BASE)
+            self.assertEqual(self.req("GET", estatico, ck)[0], 200, estatico)
         for path in ("/api/store", "/api/project/x", "/api/product/x", "/api/plan/x"):
             self.assertEqual(self.req("GET", path, ck)[0], 403, path)
         self.assertEqual(self.post("/api/nest/start", {}, ck)[0], 403)

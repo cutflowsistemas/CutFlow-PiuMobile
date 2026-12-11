@@ -37,6 +37,7 @@ class Base(unittest.TestCase):
         (self.src / "demo.js").write_text("console.log(1)\n", encoding="utf-8")
         (self.src / "seed.json").write_text("{}", encoding="utf-8")
         (self.src / "test_demo.py").write_text("x = 1\n", encoding="utf-8")
+        (self.src / "contrato.json").write_text("{}", encoding="utf-8")   # documento: só os testes leem
         (self.src / "api.py.bak").write_text("velho\n", encoding="utf-8")
         (self.src / "__pycache__").mkdir()
 
@@ -67,7 +68,7 @@ class Base(unittest.TestCase):
 class PacoteTest(Base):
     def test_valido_instala_e_confere(self):
         m = modpack.verificar_pacote(self.pacote())
-        self.assertEqual(sorted(m["files"]), ["api.py", "demo.js", "seed.json"])   # sem teste, .bak, cache
+        self.assertEqual(sorted(m["files"]), ["api.py", "demo.js", "seed.json"])   # sem teste, contrato, .bak, cache
         self.assertEqual(modpack.instalar(self.pacote(), self.mods), "demo")
         self.assertEqual(modpack.verificar_instalado(self.mods / "demo")["version"], "1.0")
         self.assertEqual(sorted(p.name for p in self.mods.iterdir()), ["demo"])   # sem .tmp/.old

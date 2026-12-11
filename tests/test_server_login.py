@@ -334,6 +334,17 @@ class ArquivosEPorteiroHttp(unittest.TestCase):
         # só GET/HEAD: outro verbo cai no 401 como qualquer rota
         self.assertEqual(self.cab(self.remoto("POST", "/login.js", extra="Content-Length: 0\r\n"))[0].split(" ")[1], "401")
 
+    def test_montserrat_do_tema_piu_core_sai_sem_sessao(self):
+        resp = self.remoto("GET", "/piu-montserrat.woff")
+        st, h = self.cab(resp)
+        self.assertEqual((resp.count(b"HTTP/1."), st.split(" ")[1]), (1, "200"))
+        self.assertEqual(h["content-type"], "font/woff")
+        self.assertEqual(self.corpo(resp), (server.ROOT / "piu-montserrat.woff").read_bytes())
+        self.assertEqual(self.corpo(resp)[:4], b"wOFF")
+        self.assertEqual(self.corpo(self.remoto("HEAD", "/piu-montserrat.woff")), b"")
+        with tempfile.TemporaryDirectory() as vazio, mock.patch.object(server, "ROOT", Path(vazio)):
+            self.assertEqual(self.cab(self.remoto("GET", "/piu-montserrat.woff"))[0].split(" ")[1], "404")
+
     def test_fonte_ausente_e_404_uma_vez_so(self):
         with tempfile.TemporaryDirectory() as vazio, mock.patch.object(server, "ROOT", Path(vazio)):
             resp = self.remoto("GET", "/login-fonte.woff2")
@@ -425,6 +436,87 @@ class ModuloLocalEstatico(unittest.TestCase):
             self.assertEqual(h["cache-control"], "private, no-cache", caminho)
         resp, (st, h), _ = self.pedir("GET", "/api/eu")
         self.assertEqual(h["cache-control"], "no-store")   # API nunca fica guardada
+
+
+class CtxDoModulo(unittest.TestCase):
+    """ctx que o handle() do módulo recebe: quem está logado vem só da sessão do servidor, nunca do pedido."""
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        tmp = Path(tempfile.mkdtemp(prefix="nest-sl-ctx-"))
+        (tmp / "local" / "eco").mkdir(parents=True)
+        (tmp / "local" / "eco" / "api.py").write_text(
+            'def handle(m, r, b, c):\n    return {k: c[k] for k in ("usuario", "nome", "admin", "papel", "pessoa")}\n',
+            encoding="utf-8")
+        (tmp / "data").mkdir()
+        self._env = mock.patch.dict(os.environ, {"NEST_DATA": str(tmp / "data"), "NEST_LOCAL_DIR": str(tmp / "local"),
+                                                 "NEST_LOCAL": "1", "NEST_HOSTS": DOM})
+        self._env.start()
+        os.environ.pop("NEST_MODULES", None)
+        self._net = server.NET_ON
+        server.NET_ON = False
+        server._LOCAL_MODS.clear()
+        server._lm_zerar()
+        server.SESSIONS.clear()
+        server.FAILS.clear()
+        usuarios._CACHE.clear()
+
+    def tearDown(self):
+        server.NET_ON = self._net
+        server._LOCAL_MODS.clear()
+        server._lm_zerar()
+        server.SESSIONS.clear()
+        usuarios._CACHE.clear()
+        self._env.stop()
+
+    def sessao(self, login, nome=None, admin=False):
+        conhecidos = usuarios.modulos_conhecidos(["eco"])
+        usuarios.criar({"login": login, "nome": nome, "senha": _remoto.SENHA, "modulos": ["eco"], "admin": admin}, conhecidos)
+        token, st = server.login_usuario("200.1.2.3", login, _remoto.SENHA)
+        self.assertEqual(st, "ok")
+        return "Cookie: %s=%s\r\n" % (server.COOKIE, token)
+
+    def pedir(self, metodo, remoto=True, extra="", corpo=b"", caminho="/api/local/eco"):
+        host = DOM if remoto else "127.0.0.1:%d" % self.port
+        if remoto:
+            extra = "Cf-Connecting-Ip: 200.1.2.3\r\n" + extra
+        if metodo == "POST":
+            extra += "Content-Length: %d\r\n" % len(corpo)
+        req = ("%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n%s\r\n" % (metodo, caminho, host, extra)).encode() + corpo
+        resp = bruto(self.port, req)
+        self.assertEqual(resp.split(b" ")[1], b"200", resp)
+        return json.loads(ArquivosEPorteiroHttp.corpo(resp))
+
+    FALSO = "X-Usuario: root\r\nX-Nome: Root\r\nX-Admin: true\r\n"
+    CORPO = json.dumps({"usuario": "root", "nome": "Root", "admin": True, "papel": "maquina", "ctx": {"admin": True}}).encode()
+
+    def test_maquina_sem_sessao_nao_tem_usuario_nem_e_admin(self):
+        vazio = {"usuario": None, "nome": None, "admin": False, "papel": "maquina", "pessoa": None}
+        self.assertEqual(self.pedir("GET", remoto=False), vazio)
+        cookie = self.sessao("chefe", "Chefe", admin=True)   # a máquina não lê o cookie
+        self.assertEqual(self.pedir("POST", remoto=False, extra=self.FALSO + cookie, corpo=self.CORPO,
+                                    caminho="/api/local/eco/x?usuario=root&admin=1"), vazio)
+
+    def test_usuario_comum_vem_da_sessao_e_o_pedido_nao_muda(self):
+        cookie = self.sessao("ana", "Ana Maria")
+        esperado = {"usuario": "ana", "nome": "Ana Maria", "admin": False, "papel": "completo", "pessoa": None}
+        self.assertEqual(self.pedir("GET", extra=cookie), esperado)
+        self.assertEqual(self.pedir("POST", extra=cookie + self.FALSO, corpo=self.CORPO,
+                                    caminho="/api/local/eco/x?usuario=root&admin=1"), esperado)
+
+    def test_administrador_logado(self):
+        cookie = self.sessao("chefe", admin=True)
+        self.assertEqual(self.pedir("GET", extra=cookie),
+                         {"usuario": "chefe", "nome": "chefe", "admin": True, "papel": "completo", "pessoa": None})
 
 
 class LogEBackup(unittest.TestCase):

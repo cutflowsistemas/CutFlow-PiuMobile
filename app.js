@@ -255,13 +255,13 @@ async function goApply(rows){for(const r of rows){if(!r.go)continue;const res=aw
   if(!res||res.err||!res.parts||res.parts.length!==r.parts.length)continue;
   res.parts.forEach((q,i)=>{if(res.report.parts[i].status==='otimizada')r.parts[i].rings=q.rings});
   const p=res.report;if(p.changed)hist('geomopt',{file:r.name,before:p.before,after:p.after,pct:p.pct,maxDev:p.maxDev,reverted:p.reverted.length,ms:p.ms})}}
-async function analyze(f){
+async function analyze(f,corel){
   const ext=f.name.split('.').pop().toLowerCase(),row={f,name:f.name,ext,size:f.size,include:true,warn:[],parts:[],err:'',model:'',dup:'',contours:0,unitKnown:true};
   try{
     const buf=await f.arrayBuffer();row.hash=await sha256(buf);let r;
     if(ext==='svg')r=parseSVG(new TextDecoder().decode(buf));
     else if(ext==='dxf'||ext==='dwg'||ext==='cdr'){let txt;   // DWG e CDR: o servidor converte em DXF
-      if(ext!=='dxf'){const res=await sfetch('/api/'+ext,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:buf});if(!res.ok)throw Error(await res.text());txt=await res.text()}else txt=new TextDecoder().decode(buf);
+      if(ext!=='dxf'){const res=await sfetch('/api/'+ext,{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name),...(corel?{'X-Cdr-Corel':'1'}:{})},body:buf});if(!res.ok)throw Error(await res.text());row.rapido=res.headers.get('X-Cdr-Leitor')==='tracedraw';txt=await res.text()}else txt=new TextDecoder().decode(buf);
       r=parseDXF(txt,$('#unit').value)}
     else throw Error('formato não suportado');
     const c=chain(r.segs,+$('#tol').value||.05);
@@ -303,15 +303,17 @@ function impRender(){
       <div class="imp-hd"><input type="checkbox" data-k="include" ${r.include?'checked':''} ${r.err?'disabled':''} aria-label="Importar ${esc(r.name)}">
         <div class="imp-name"><b title="SHA-256 ${esc(r.hash||'')}">${esc(r.name)}</b><span class="imp-meta">${esc(r.ext)} · ${Math.max(1,Math.round(r.size/1024))} KB · ${r.contours} contorno(s) → ${r.parts.length} peça(s)${r.marks?` · ${r.marks} pique(s)`:''}</span></div>
         <div class="imp-st">${st}${w}${!st&&!w?'<span class="tag ok">pronto</span>':''}</div></div>
+      ${r.rapido?`<div class="imp-sep"><button type="button" data-corel="${i}"${r.relendo?' disabled':''}>${r.relendo?'Lendo pelo CorelDRAW…':'Reler pelo CorelDRAW'}</button><span class="imp-meta">Lido pelo leitor rápido: confira as peças. Se faltar ou sobrar alguma, releia.</span></div>`:''}
       ${r.err||r.parts.length<2?'':sepResumo(r,i)}
       <div class="imp-fields">
         <label class="f"><span class="imp-lb">Material ${src(r.matSrc)}</span><select data-k="mat">${matOptions(r.mat)}</select></label>
         <label class="f"><span class="imp-lb">Espessura ${src(r.thSrc)}</span>${thField(r.mat,r.th,'data-k="th"')}</label>
         <label class="f"><span class="imp-lb">Modelo${r.model?'':' <span class="tag pend">pendente</span>'}</span><select data-k="model"><option value="">Sem modelo</option>${mods.replace(`value="${esc(r.model)}"`,`value="${esc(r.model)}" selected`)}</select></label>
       </div></div>`}).join('');
+  const lendo=IMP.rows.some(r=>r.relendo);
   const n=IMP.rows.filter(r=>r.include).length,p=curProj(),dest=IMP_TARGET==='product'&&PR.doc?'produto '+PR.doc.name:'área de encaixe';
   $('#impModal').classList.toggle('prod',IMP_TARGET==='product');
-  $('#impHead').textContent=`Destino: ${dest}. ${n} de ${IMP.rows.length} arquivo(s) serão importados.`;$('#impOk').disabled=!n}
+  $('#impHead').textContent=`Destino: ${dest}. ${n} de ${IMP.rows.length} arquivo(s) serão importados.`;$('#impOk').disabled=!n||lendo}
 /* Linha da revisão: botão do visualizador e, se já separada, os grupos (material e espessura abaixo valem para o resto). */
 function sepResumo(r,i){const ps=loadPresets(),cont=new Map();let fora=0,sem=0;
   r.asg.forEach(a=>{if(a==='skip')fora++;else if(!a||!ps.some(p=>p.id===a))sem++;else cont.set(a,(cont.get(a)||0)+1)});
@@ -322,6 +324,16 @@ function sepResumo(r,i){const ps=loadPresets(),cont=new Map();let fora=0,sem=0;
 /* Espessura da barra em lote: dentro das do material escolhido. */
 function fitBulk(){const B=IMP.bulk,ts=presetThicknesses(B.mat);if(ts.length&&!ts.includes(+B.th))B.th=ts[0]}
 $('#impBody').addEventListener('click',e=>{const b=IMP&&e.target.closest('[data-sep]');if(b)sepOpen(+b.dataset.sep)});
+$('#impBody').addEventListener('click',e=>{const b=IMP&&e.target.closest('[data-corel]');if(b)relerCorel(+b.dataset.corel)});
+/* Relê pelo CorelDRAW um CDR lido pelo leitor rápido: mantém o que foi escolhido na linha; se falhar, a linha fica como estava. */
+async function relerCorel(i){const imp=IMP,old=imp.rows[i];if(old.relendo)return;old.relendo=true;impRender();
+  const row=await analyze(old.f,true);old.relendo=false;
+  if(IMP!==imp)return;
+  if(row.err){impRender();toast(row.err,'bad');return}
+  for(const k of['mat','matSrc','th','thSrc','model'])row[k]=old[k];
+  imp.rows[i]=row;
+  if(row.parts.length>1){const s=sugestao(row,sepPresets());if(s.n>=2)row.asg=s.asg}
+  impRender()}
 $('#impBody').addEventListener('click',e=>{if(!IMP||!e.target.closest('[data-bulk-apply]'))return;
   const B=IMP.bulk,use=IMP.rows.filter(r=>r.include&&!r.err);
   for(const r of use){r.mat=B.mat;r.matSrc='em lote';if(+B.th>0){r.th=+B.th;r.thSrc='em lote'}if(B.model!=='__keep')r.model=B.model}
@@ -804,9 +816,10 @@ $('#netOn').onchange=async e=>{try{const n=await api('/api/rede',{on:e.target.ch
 const U={lista:[],mods:[],pessoas:[],bloq:0,edit:null,q:'',fil:'todos',carregado:false};
 const uPessoaNome=id=>{const p=U.pessoas.find(x=>x.id===id);return p?p.nome:id};
 const U_ROT={produtos:['Produtos','Cadastro de produtos e peças'],planejamento:['Planejamento','Lotes e planejamento'],encaixe:['Encaixar','Encaixe nas chapas'],export:['Exportar','Exportar para corte'],
-  presets:['Presets','Presets de corte'],producao:['Produção','Apontamento no chão de fábrica'],demandas:['Demandas','Demandas, agenda e avisos'],custos:['Custos','Custos e orçamento'],indicadores:['Indicadores','Indicadores da fábrica']};
-const U_GRP=[['Núcleo',['produtos','planejamento','encaixe','export']],['Módulos de fábrica',['producao','demandas','custos','indicadores']],['Configurações',['presets']]];
-const uRot=m=>(U_ROT[m]||[m,''])[0];
+  presets:['Presets','Presets de corte'],producao:['Produção','Apontamento no chão de fábrica'],demandas:['Demandas','Demandas, agenda e avisos'],custos:['Custos','Custos e orçamento'],indicadores:['Indicadores','Indicadores da fábrica'],fiscal:['Fiscal','Notas fiscais e auditoria']};
+const U_GRP=[['Núcleo',['produtos','planejamento','encaixe','export']],['Módulos de fábrica',['producao','demandas','custos','indicadores','fiscal']],['Configurações',['presets']]];
+const modInfo=m=>((MODS.local||[]).find(x=>x.name===m)||{}).info||{};   // módulo local que se apresenta (docs/MODULOS.md)
+const uRot=m=>U_ROT[m]?U_ROT[m][0]:modInfo(m).nome||m;
 const uIc=n=>`<svg class="ic" aria-hidden="true"><use href="#${n}"/></svg>`;
 async function usrAbrir(){U.edit=null;await usrCarregar();usrRender()}
 async function usrCarregar(){try{const r=await api('/api/usuarios');U.lista=r.usuarios||[];U.mods=r.modulos||[];U.pessoas=r.pessoas||[];U.bloq=r.bloqueados||0;U.carregado=true}catch(e){U.carregado=false;toast(e.message||'Não foi possível carregar os usuários.','bad')}}
@@ -833,9 +846,9 @@ function usrForm(){
   const novo=U.edit==='',u=novo?{login:'',nome:'',modulos:[],ativo:true,chao:false,admin:false}:U.lista.find(x=>x.login===U.edit);
   if(!u){U.edit=null;return usrLista()}
   const grupos=U_GRP.map(([g,ks])=>{const ok=ks.filter(k=>U.mods.includes(k));return ok.length?`<div class="u-g"><span>${g}</span><div class="u-mgrid">${ok.map(k=>
-    `<label class="u-mod">${uIc('i-'+({produtos:'box',planejamento:'plan',encaixe:'nest',export:'export',presets:'presets',producao:'box',demandas:'plan',custos:'box',indicadores:'plan'}[k]||'box'))}<span><b>${esc(uRot(k))}</b><small>${esc((U_ROT[k]||[])[1]||'')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:''}).join('');
+    `<label class="u-mod">${uIc('i-'+({produtos:'box',planejamento:'plan',encaixe:'nest',export:'export',presets:'presets',producao:'box',demandas:'plan',custos:'box',indicadores:'plan',fiscal:'export'}[k]||'box'))}<span><b>${esc(uRot(k))}</b><small>${esc((U_ROT[k]||[])[1]||'')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:''}).join('');
   const extras=U.mods.filter(k=>!U_GRP.some(g=>g[1].includes(k)));
-  const outros=extras.length?`<div class="u-g"><span>Outros módulos</span><div class="u-mgrid">${extras.map(k=>`<label class="u-mod"><span><b>${esc(k)}</b><small>Módulo local</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`).join('')}</div></div>`:'';
+  const outros=extras.length?`<div class="u-g"><span>Outros módulos</span><div class="u-mgrid">${extras.map(k=>{const i=modInfo(k);return `<label class="u-mod">${uIc(esc(i.icone||'i-box'))}<span><b>${esc(uRot(k))}</b><small>${esc(i.descricao||'Módulo local')}</small></span><input type="checkbox" name="umod" value="${esc(k)}"${u.modulos.includes(k)?' checked':''}></label>`}).join('')}</div></div>`:'';
   return `<div class="u-crumb"><button type="button" id="uVolta">‹ Usuários</button><span>/</span><span>${novo?'Novo usuário':'Editar usuário'}</span></div>
     <div class="u-hd"><h3>${novo?'Novo usuário':esc(u.nome)}</h3></div>
     <div class="u-cols"><div class="u-box"><h4>${uIc('i-lock')} Dados de acesso</h4>
@@ -905,8 +918,8 @@ const fmtBytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).
 const b64=async f=>{const u=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 function renderBk(d){const c=d.config||{},u=d.ultimo;$('#bkAuto').checked=!!c.auto;$('#bkInt').value=c.intervalo_h||'';$('#bkKeep').value=c.manter||'';$('#bkDir').value=c.destino||'';
   $('#bkPw').value='';$('#bkPw').placeholder=c.tem_senha?'deixe em branco para manter':'obrigatória para criar o backup';
-  $('#bkMsg').className='msg'+(u&&!u.ok?' w':'');$('#bkMsg').textContent=!u?'Nenhum backup automático ainda.':u.ok?'Último backup automático: '+whenLabel(u.quando):'Último backup automático falhou ('+whenLabel(u.quando)+'): '+(u.erro||'erro');
-  $('#bkList').innerHTML=(d.arquivos||[]).map(a=>`<div class="pair"><span>${esc(whenLabel(a.data)||a.arquivo)} · ${esc(fmtBytes(+a.bytes||0))}</span><button type="button" data-bk="${esc(a.arquivo)}">Restaurar</button></div>`).join('')||'<div class="msg">Nenhum backup na pasta.</div>'}
+  $('#bkMsg').className='msg'+(u&&(!u.ok||u.aviso)?' w':'');$('#bkMsg').textContent=!u?'Nenhum backup automático ainda.':!u.ok?'Último backup automático falhou ('+whenLabel(u.quando)+'): '+(u.erro||'erro'):u.aviso?'Último backup automático ('+whenLabel(u.quando)+') sem o Fiscal: '+u.aviso:'Último backup automático: '+whenLabel(u.quando);
+  $('#bkList').innerHTML=(d.arquivos||[]).map(a=>`<div class="pair"><span>${esc(whenLabel(a.data)||a.arquivo)} · ${esc(fmtBytes(+a.bytes||0))}${a.sem_fiscal?' <span class="tag pend">sem o Fiscal</span>':''}</span><button type="button" data-bk="${esc(a.arquivo)}"${a.sem_fiscal?' data-sf="1"':''}>Restaurar</button></div>`).join('')||'<div class="msg">Nenhum backup na pasta.</div>'}
 function renderMods(d){$('#modList').innerHTML=(d.modulos||[]).map(m=>`<div class="pair"><span>${esc(m.nome)} ${esc(m.versao||'')} <span class="tag ${m.ok?'on':'pend'}">${m.ok?'ok':'erro'}</span>${m.erro?' '+esc(m.erro):''}</span><button type="button" class="danger" data-mod="${esc(m.nome)}">Remover</button></div>`).join('')||'<div class="msg">Nenhum módulo instalado.</div>'}
 function renderLic(l){S.licMaq=l.maquina||'';
   $('#licInfo').innerHTML=(l.ok?'':`<span class="msg w">${esc(l.erro||'Sem licença válida.')}</span>`)+`<span>Cliente: ${esc(l.cliente||'—')}</span><span>Validade: ${esc(l.validade||'—')}</span><span>Módulos liberados: ${esc((l.modulos||[]).join(', ')||'nenhum')}</span><span>Código da máquina:</span><code>${esc(S.licMaq)}</code>`}
@@ -918,9 +931,9 @@ $('#bkPick').onclick=async()=>{const p=await pickDir();if(p)$('#bkDir').value=p}
 $('#bkSave').onclick=async()=>{const b={auto:$('#bkAuto').checked,intervalo_h:+$('#bkInt').value,manter:+$('#bkKeep').value,destino:$('#bkDir').value.trim()},pw=$('#bkPw').value;if(pw)b.senha=pw;
   try{renderBk(await api('/api/backup/config',b));toast('Configuração do backup salva.','ok')}catch(x){toast(x.message,'bad')}};
 $('#bkNow').onclick=async e=>{const B=e.currentTarget,pw=$('#bkPw').value;B.disabled=true;
-  try{const r=await api('/api/backup/agora',pw?{senha:pw}:{});$('#bkPw').value='';toast('Backup criado: '+r.arquivo,'ok')}catch(x){toast(x.message,'bad')}finally{B.disabled=false;loadMaq()}};
+  try{const r=await api('/api/backup/agora',pw?{senha:pw}:{});$('#bkPw').value='';toast(r.aviso?'Backup criado sem o Fiscal: '+r.arquivo+'. '+r.aviso:'Backup criado: '+r.arquivo,r.aviso?'bad':'ok')}catch(x){toast(x.message,'bad')}finally{B.disabled=false;loadMaq()}};
 $('#bkList').onclick=async e=>{const b=e.target.closest('[data-bk]');if(!b)return;
-  const senha=await ask('Restaurar o backup '+b.dataset.bk+'?\nOs dados atuais vão para uma cópia de segurança e serão substituídos.\nDigite a senha do backup:','Restaurar',true,true);if(senha===false)return;
+  const senha=await ask('Restaurar o backup '+b.dataset.bk+'?\n'+(b.dataset.sf?'Ele não tem o Fiscal: os dados atuais do Fiscal continuam como estão.\n':'')+'Os dados atuais vão para uma cópia de segurança e serão substituídos.\nDigite a senha do backup:','Restaurar',true,true);if(senha===false)return;
   try{await api('/api/backup/restaurar',{arquivo:b.dataset.bk,senha});toast('Backup restaurado. Recarregando…','ok');setTimeout(()=>location.reload(),900)}catch(x){toast(x.message,'bad')}};
 $('#modAdd').onclick=()=>$('#modFile').click();
 $('#modFile').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
@@ -2103,7 +2116,7 @@ function patPreview(){const k=S.tab||Object.keys(S.groups)[0]||'Material · 15 m
    por duas abas no topo. Cada tela tem o próprio login (operador da produção; setor e pessoa das demandas).
    O servidor recusa o resto (403); aqui a tela nem pede. /api/eu ausente ou com erro: segue o programa inteiro, como antes. */
 const OPER_TELAS=[['producao','🏭 Chão de fábrica'],['demandas','📋 Demandas']];
-const OPER_ROT={producao:'🏭 Chão de fábrica',demandas:'📋 Demandas',custos:'💰 Custos',indicadores:'📊 Indicadores'};
+const OPER_ROT={producao:'🏭 Chão de fábrica',demandas:'📋 Demandas',custos:'💰 Custos',indicadores:'📊 Indicadores',fiscal:'🧾 Fiscal'};
 const CORE_VIEWS=['produtos','planejamento','encaixe','export','presets'];
 let OPER=false,EU=null;
 async function sair(){try{await api('/api/logout',{})}catch(e){}location.reload()}
@@ -2114,6 +2127,7 @@ function acesso(eu){
     if(v==='usuarios')b.hidden=!(eu&&(eu.papel==='maquina'||eu.admin));
     else if(rem&&!eu.admin&&v==='sistema')b.hidden=true;
     else if(mods&&CORE_VIEWS.includes(v)&&!mods.includes(v))b.hidden=true});
+  navMobile();
   if(rem){$('#who').hidden=false;$('#whoAv').textContent=(eu.nome||eu.usuario||'?').slice(0,1).toUpperCase();$('#whoNome').textContent=eu.nome||eu.usuario;
     $('#whoSub').textContent=eu.admin?'administrador':eu.papel==='operador'?'chão de fábrica':(mods&&mods.length?mods.length+' módulo(s)':'sem módulos');$('#logout').onclick=sair}}
 function operTabs(telas){
@@ -2132,7 +2146,7 @@ function operTabs(telas){
     const inst=new Set((MODS.local||[]).map(x=>x.name));
     const quer=(eu.papel==='operador'?OPER_TELAS.map(t=>t[0]).filter(v=>!eu.modulos||eu.modulos.includes(v)):eu.modulos).filter(v=>inst.has(v));
     for(let i=0;i<150&&!quer.every(v=>NestLocal.views[v]);i++)await new Promise(r=>setTimeout(r,100));   // o script do módulo registra a tela ao carregar
-    const telas=quer.filter(v=>NestLocal.views[v]).map(v=>[v,OPER_ROT[v]||v]);
+    const telas=quer.filter(v=>NestLocal.views[v]).map(v=>[v,OPER_ROT[v]||modInfo(v).nome||v]);
     if(!telas.length){toast('Nenhum módulo liberado está disponível neste aparelho.','bad');if(eu.usuario&&!$('.oper-tabs')){operTabs([]);}return}
     showView(telas[0][0]);
     if(telas.length>1)operTabs(telas)(telas[0][0]);
@@ -2162,7 +2176,8 @@ const TEMAS=[
   {id:'rubi',nome:'Rubi',cores:['#14080d','#7a2a42','#ff3d6e','#ffe9ef'],bar:'#200c13'},
   {id:'violeta',nome:'Violeta',cores:['#0e0a1f','#4b3a8c','#a78bfa','#ede9fe'],bar:'#15102c'},
   {id:'esmeralda',nome:'Esmeralda',cores:['#06140f','#1f5a46','#22d39a','#e6fff6'],bar:'#091c16'},
-  {id:'claro',nome:'Claro',cores:['#f5f6f8','#cdd3dc','#4f46e5','#111827'],bar:'#ffffff'}];
+  {id:'claro',nome:'Claro',cores:['#f5f6f8','#cdd3dc','#4f46e5','#111827'],bar:'#ffffff'},
+  {id:'piucore',nome:'Piu Core',cores:['#ebebeb','#58585b','#000000','#000000'],bar:'#ebebeb'}];
 const temaAtual=()=>{const t=document.documentElement.dataset.tema||'';return TEMAS.some(x=>x.id===t)?t:''};
 function aplicarTema(id){
   const t=TEMAS.find(x=>x.id===id)||TEMAS[0],el=document.documentElement;
@@ -2194,7 +2209,36 @@ function showView(v,toggle){
   document.querySelectorAll('.sec[data-view]').forEach(el=>{el.hidden=el.dataset.view!==v});
   document.querySelectorAll('.nav[data-view]').forEach(b=>{const on=open&&b.dataset.view===v;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
   $('#panelToggle').setAttribute('aria-expanded',open);
+  navMobile();
   if(changed){kickView();roUI();beat()}}
+/* Celular: a barra de baixo mostra Produtos, Planejamento e a última tela aberta; o resto vai na folha "Mais".
+   A folha é montada a cada abertura a partir dos botões do menu (os módulos de local/ criam os deles), então tela nova entra sozinha. */
+const M_FAV=['produtos','planejamento'];let mUlt=null;
+function navMobile(){
+  const v=mainEl.dataset.view;if(v&&!M_FAV.includes(v))mUlt=v;
+  const navs=[...document.querySelectorAll('.rail .nav[data-view]')],livres=navs.filter(b=>!b.hidden);
+  const terc=livres.find(b=>b.dataset.view===mUlt)||livres.find(b=>!M_FAV.includes(b.dataset.view));
+  navs.forEach(b=>b.classList.toggle('m-fav',M_FAV.includes(b.dataset.view)||b===terc))}
+const M_GRUPOS=['Início','Produção','Módulos','Configurações'];
+function maisAbrir(){
+  const body=document.querySelector('#maisSheet .ms-body'),grupos=new Map(M_GRUPOS.map(g=>[g,[]]));
+  document.querySelectorAll('.rail .navgrp').forEach(g=>{const rot=(g.querySelector('.navlbl')||{}).textContent;
+    g.querySelectorAll('.nav[data-view]').forEach(b=>{if(!b.hidden)(grupos.get(b.dataset.local?'Módulos':rot)||grupos.get('Módulos')).push(b)})});
+  let i=0;body.replaceChildren();
+  for(const[nome,bs]of grupos){if(!bs.length)continue;
+    const h=document.createElement('h4');h.textContent=nome;const grid=document.createElement('div');grid.className='ms-grid';
+    for(const b of bs){const it=document.createElement('button');it.type='button';it.className='ms-it'+(b.classList.contains('on')?' on':'');it.dataset.view=b.dataset.view;it.style.setProperty('--i',i++);
+      const ic=b.querySelector('.ic');if(ic)it.append(ic.cloneNode(true));
+      const sp=document.createElement('span');sp.textContent=b.getAttribute('aria-label')||(b.querySelector('span')||b).textContent;it.append(sp);
+      it.onclick=()=>{maisFechar(false);b.click()};grid.append(it)}
+    body.append(h,grid)}
+  const sh=$('#maisSheet');sh.hidden=false;$('#navMais').setAttribute('aria-expanded','true');
+  const on=body.querySelector('.on')||body.querySelector('.ms-it');if(on)on.focus()}
+function maisFechar(volta=true){const sh=$('#maisSheet');if(sh.hidden)return;sh.hidden=true;$('#navMais').setAttribute('aria-expanded','false');if(volta)$('#navMais').focus()}
+$('#navMais').onclick=maisAbrir;
+$('#maisSheet').addEventListener('click',e=>{if(e.target.closest('[data-fechar]'))maisFechar()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#maisSheet').hidden){maisFechar();e.stopPropagation()}},true);
+navMobile();
 kickView();
 $('.rail').addEventListener('click',e=>{const b=e.target.closest('.nav[data-view]');if(!b)return;
   // menu Produtos / Planejamento: sempre volta para a lista (tela inicial da aba)
@@ -2553,7 +2597,7 @@ async function loadModules(){let m={};try{m=await api('/api/modules')}catch(e){}
   MODS=m;   // o editor de peças (~770 KB) só baixa ao abrir: ensureEditor
   if(PR.doc)renderProduct();if(S.ready)render();   // botões de chapa no encaixe dependem de MODS.editor
   const loc=new Set((m.local||[]).map(x=>x.name));   // módulos de local/: cada um cria o próprio botão (.nav[data-local]) e tela
-  document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});
+  document.querySelectorAll('.nav[data-local]').forEach(b=>{b.hidden=!loc.has(b.dataset.local)});navMobile();
   if(NestLocal.views[mainEl.dataset.view]&&!loc.has(mainEl.dataset.view))showView('produtos');
   for(const x of m.local||[])for(const src of x.page||[]){if($('script[src="'+src+'"],link[href="'+src+'"]'))continue;
     if(src.endsWith('.css')){const ln=document.createElement('link');ln.rel='stylesheet';ln.href=src;document.head.appendChild(ln)}
